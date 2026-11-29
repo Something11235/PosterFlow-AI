@@ -1,5 +1,10 @@
+import base64
+import io
+import json
 import unittest
 from unittest.mock import Mock, patch
+
+from PIL import Image
 
 from backend import server
 
@@ -94,6 +99,84 @@ class AnnouncementRouteTests(unittest.TestCase):
             response = self.client.post("/api/admin/announcements", json={"title": "", "content": "内容"})
         self.assertEqual(response.status_code, 400)
         self.gateway.create_announcement.assert_not_called()
+
+    def test_real_image_upload_is_normalized_before_atomic_save(self):
+        image = io.BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6
+        exif[315] = "private test metadata"
+        Image.new("RGB", (80, 30), "purple").save(image, "JPEG", exif=exif)
+        row = {"id": ANNOUNCEMENT_ID, "image_version": ANNOUNCEMENT_ID}
+        self.gateway.create_announcement.return_value = {"ok": True, "announcement": row}
+        payload = {"title": "有图公告", "content": "内容", "is_popup": True}
+        with patch.object(server, "require_admin_user", return_value=(self.user, self.gateway)):
+            response = self.client.post("/api/admin/announcements", data={
+                "payload": json.dumps(payload), "image": (io.BytesIO(image.getvalue()), "手机图片", "application/octet-stream")
+            })
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["announcement"]["image_url"], f"/api/admin/announcements/{ANNOUNCEMENT_ID}/image?v={ANNOUNCEMENT_ID}")
+        data = base64.b64decode(self.gateway.create_announcement.call_args.kwargs["image_base64"])
+        with Image.open(io.BytesIO(data)) as stored:
+            self.assertEqual((stored.size, stored.format), ((30, 80), "WEBP"))
+            self.assertFalse(stored.getexif())
+
+    def test_invalid_and_conflicting_images_are_rejected_without_saving(self):
+        png = io.BytesIO()
+        Image.new("RGB", (2, 2)).save(png, "PNG")
+        animation = io.BytesIO()
+        Image.new("RGB", (2, 2)).save(animation, "WEBP", save_all=True, append_images=[Image.new("RGB", (2, 2), "red")], duration=100)
+        form = {"title": "test", "content": "test"}
+        with patch.object(server, "require_admin_user", return_value=(self.user, self.gateway)):
+            for content, fields in ((b"<svg/>", {}), (animation.getvalue(), {}), (png.getvalue()[:25], {}),
+                                    (png.getvalue(), {"image_action": "remove"})):
+                with self.subTest(length=len(content), fields=fields):
+                    response = self.client.post("/api/admin/announcements", data={
+                        "payload": json.dumps({**form, **fields}), "image": (io.BytesIO(content), "image.png")
+                    })
+                    self.assertEqual(response.status_code, 400)
+            with patch.object(server.announcement_images, "MAX_PIXELS", 3):
+                response = self.client.post("/api/admin/announcements", data={
+                    "payload": json.dumps(form), "image": (io.BytesIO(png.getvalue()), "image.png")})
+                self.assertEqual(response.status_code, 400)
+            with patch.object(server.announcement_images, "MAX_UPLOAD_BYTES", len(png.getvalue()) - 1):
+                response = self.client.post("/api/admin/announcements", data={
+                    "payload": json.dumps(form), "image": (io.BytesIO(png.getvalue()), "image.png")})
+                self.assertEqual(response.status_code, 400)
+        self.gateway.create_announcement.assert_not_called()
+
+    def test_remove_and_keep_use_distinct_edits(self):
+        form = {"title": "t", "content": "c"}
+        url = f"/api/admin/announcements/{ANNOUNCEMENT_ID}"
+        with patch.object(server, "require_admin_user", return_value=(self.user, self.gateway)):
+            self.assertEqual(self.client.patch(url, json=form).status_code, 200)
+            self.assertEqual(self.gateway.update_announcement.call_args.kwargs, {})
+            self.assertEqual(self.client.patch(url, json={**form, "image_action": "remove"}).status_code, 200)
+            self.assertEqual(self.gateway.update_announcement.call_args.kwargs, {"image_base64": ""})
+
+    def test_only_admin_can_access_draft_image_and_public_image_rechecks_version(self):
+        version = "00000000-0000-0000-0000-000000000002"
+        row = {"id": ANNOUNCEMENT_ID, "image_version": version}
+        url = f"/api/announcements/{ANNOUNCEMENT_ID}/image?v={version}"
+        admin_url = url.replace("/api/", "/api/admin/")
+        self.gateway.public_announcements.return_value = [row]
+        self.gateway.pending_popup_announcements.return_value = [row]
+        self.gateway.announcement_image.return_value = b"image-bytes"
+        with patch.object(server, "SupabaseGateway", return_value=self.gateway), patch.object(server, "is_supabase_configured", return_value=True):
+            for route in ("/api/announcements", "/api/announcements/popups"):
+                self.assertEqual(self.client.get(route).json["announcements"][0], {"id": ANNOUNCEMENT_ID, "image_url": url})
+            response = self.client.get(url + "&admin=true")
+            self.assertEqual(response.data, b"image-bytes")
+            self.assertEqual(response.mimetype, "image/webp")
+            self.assertTrue(response.cache_control.no_store)
+            self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+            self.gateway.announcement_image.assert_called_once_with(ANNOUNCEMENT_ID, version, admin=False)
+            self.gateway.announcement_image.return_value = None
+            self.assertEqual(self.client.get(url).status_code, 404)
+            with patch.object(server, "require_admin_user", side_effect=server.ProviderError("ADMIN_REQUIRED", "没有管理员权限", 403)):
+                self.assertEqual(self.client.get(admin_url).status_code, 403)
+            with patch.object(server, "require_admin_user", return_value=(self.user, self.gateway)):
+                self.assertEqual(self.client.get(admin_url).status_code, 404)
+                self.gateway.announcement_image.assert_called_with(ANNOUNCEMENT_ID, version, admin=True)
 
     def test_non_admin_is_rejected(self):
         error = server.ProviderError("ADMIN_REQUIRED", "没有管理员权限", 403, "该操作仅对管理员开放。")

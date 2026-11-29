@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>社区权限验收 · PosterFlow</title>
+<style>
+  html {color-scheme:dark; background:#0c1420; color:#e2ecfb; font: 16px/1.6 system-ui,sans-serif}
+  main {max-width:34rem; margin:12vh auto; padding:24px}
+  h1 {font-size:25px;font-weight:500}
+  button {min-height:44px; padding:8px 16px; margin:4px; color:inherit;background:#233852;border:1px solid #536981;border-radius:6px;cursor:pointer}
+</style>
+<main><h1>社区权限验收</h1><p>选择本机测试账号并打开作品广场。</p>
+  <button type="button" value="admin">打开管理员验收</button>
+  <button type="button" value="creator">返回普通账号</button>
+  <p role="status"></p>
+</main>
+<script>
+  const buttons = document.querySelectorAll("button");
+  async function switchAccount(account) {
+    const response = await fetch("/api/community/session", {
+      method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({account})
+    });
+    const data = await response.json();
+    if (!response.ok || !data.viewer?.local) throw Error(data.error || "请用独立的浏览器窗口进行本地验收。");
+    if (window.BroadcastChannel) {
+      const channel = new BroadcastChannel("posterflow.community.session");
+      channel.postMessage("changed");
+      channel.close();
+    }
+  }
+  for (const button of buttons) button.addEventListener("click", async () => {
+    buttons.forEach(item => item.disabled = true);
+    try {
+      if (navigator.locks) await navigator.locks.request("posterflow.community.local-session", () => switchAccount(button.value));
+      else await switchAccount(button.value);
+      location.replace("/?area=community");
+    } catch (error) {
+      document.querySelector('[role="status"]').textContent = error.message;
+      buttons.forEach(item => item.disabled = false);
+    }
+  });
+</script>
+</html>

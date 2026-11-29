@@ -271,3 +271,5 @@
 .tv-user-avatar strong { display: block; font-size: 14px; margin-bottom: 12px; }.tv-user-avatar .tv-export-buttons { align-items: center; margin-bottom: 8px; }
 .tv-user-avatar-upload { position: relative; overflow: hidden; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 44px; padding: 8px 12px; border: 1px solid var(--tv-d-border); border-radius: 9px; color: var(--tv-d-secondary); background: var(--tv-d-surface); font-size: 13px; cursor: pointer; }
 .tv-user-avatar-upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }.tv-user-avatar-upload:focus-within { outline: 2px solid var(--tv-d-blue); outline-offset: 2px; }
+
+.tv-prompt-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }

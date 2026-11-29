@@ -1,14 +1,12 @@
 import { FLUX3, FLUX_RATIOS } from './flux3.js';
 import { isMinimaxH3, MINIMAX_H3_MAX } from './minimaxH3.js';
 import { OMNI_FLASH } from './omniFlash.js';
-import { apimartImageModel, imageResolutionSpec, MAX_REFERENCE_IMAGES } from './provider.js';
+import { IMAGE_RATIOS, imageRatioKeys, imageResolutionSpec, MAX_REFERENCE_IMAGES, usesApimartImageRatios } from './provider.js';
 import { SEEDANCE20, SEEDANCE20_FAST } from './seedance20.js';
 import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25 } from './seedance25.js';
 import { defaultVideoForModel, VIDEO_SIZES } from './video.js';
 import { WAN30 } from './wan30.js';
 
-const imageRatios = { square_1_1: '1:1', landscape_16_9: '16:9', portrait_9_16: '9:16',
-  landscape_4_3: '4:3', portrait_3_4: '3:4', landscape_3_2: '3:2', portrait_2_3: '2:3', wide_21_9: '21:9' };
 const labels = { auto: '自动', adaptive: '自适应', quality: '由模型决定', generate: '正式生成', draft: '生成样片',
   frames: '首帧 / 首尾帧', reference: '参考素材', keyframes: '有序关键帧', edit: '视频编辑', extend: '视频续写',
   text_to_video: '文生视频', image_to_video: '图生视频', reference_to_video: '参考素材创作', '-1': '自动时长' };
@@ -23,13 +21,12 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
     // The generic adapter enforces a reference upload limit but cannot know a custom model's size or resolution options.
     if (!spec) return { defaults:{}, controls:[], maxImages:MAX_REFERENCE_IMAGES, maxVideos:0, maxAudios:0, maxDocuments:0, referenceSupport:'unknown' };
     const ext = model === 'grok-imagine-2.0-ext';
-    const directGpt = model.startsWith('gpt-image-2.6-') && service.billingMode === 'own_key' && service.providerOrigin === 'https://api.apimart.ai';
-    const usesRatios = Boolean(apimartImageModel(model)) && (!model.startsWith('gpt-image-2.6-') || directGpt);
-    const ratios = Object.keys(imageRatios).filter(key => (!model.startsWith('grok-') || key !== 'wide_21_9')
-      && (usesRatios || !['landscape_3_2','portrait_2_3'].includes(key)));
+    const usesRatios = usesApimartImageRatios(model,service);
+    const directGpt = model.startsWith('gpt-image-2.6-') && usesRatios;
+    const ratios = imageRatioKeys(model,service);
     const allowAuto = usesRatios && !ext;
     const defaults = { resolution:spec.resolutions[0], size:allowAuto ? '' : 'square_1_1' };
-    const controls = [select('size', '画幅', allowAuto ? ['', ...ratios] : ratios, { ...imageRatios, '': '自动' })];
+    const controls = [select('size', '画幅', allowAuto ? ['', ...ratios] : ratios, { ...IMAGE_RATIOS, '': '自动' })];
     if (!spec.automaticResolution) controls.unshift(select('resolution', '清晰度', directGpt ? ['1K'] : spec.resolutions));
     return { defaults, controls, maxImages: spec.maxReferences, maxVideos: 0, maxAudios: 0, maxDocuments: 0 };
   }

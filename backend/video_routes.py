@@ -11,12 +11,14 @@ from flask import Blueprint, current_app, g, jsonify, request
 
 try:
     from backend.music_provider import MusicError
+    from backend.prompt_history import creation_result_metadata
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from backend.video_provider import (MODEL, TASK_ID, ASSET_URL, VideoError, normalized_video_parameters,
         video_payload, video_fingerprint, video_price, video_request, normalize_video_task, submit_video, video_endpoints, API)
     from backend import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3
 except ModuleNotFoundError:
     from music_provider import MusicError
+    from prompt_history import creation_result_metadata
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from video_provider import (MODEL, TASK_ID, ASSET_URL, VideoError, normalized_video_parameters,
         video_payload, video_fingerprint, video_price, video_request, normalize_video_task, submit_video, video_endpoints, API)
@@ -368,7 +370,8 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         else:applied=store.apply(owner,rid,event,error_code=result['error_code'],assets=assets)
         visible=applied['job'];settled=visible.get('billing_status') in {'settled','not_applicable'}
         warning='生成已完成，正在等待最终计费结果，请刷新原任务。' if applied.get('billing_pending') else '生成已完成，积分不足以完成差额结算，请补足后刷新原任务。' if visible.get('billing_status')=='awaiting_balance' else None
+        videos = result['videos'] if status=='completed' and job['operation']=='generate' and settled else []
         return jsonify(success=True,job=public_job(applied['job']),progress=result['progress'],failure_reason=result['failure_reason'],
-            videos=result['videos'] if status=='completed' and job['operation']=='generate' and settled else [],credit_balance=applied.get('balance'),warning=warning)
+            videos=videos,credit_balance=applied.get('balance'),warning=warning, **({'creation': creation_result_metadata(job)} if videos else {}))
 
     return bp

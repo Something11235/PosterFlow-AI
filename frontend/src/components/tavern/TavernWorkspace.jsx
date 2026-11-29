@@ -1,3 +1,6 @@
+import PromptAssistButton from "../PromptAssistButton";
+import CommunityPublishButton from '../community/CommunityPublishButton';
+import { communityBookDraft, communityCharacterDraft, importCommunityWork } from '../../lib/tavernCommunity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, ArrowUpRight, BookOpen, Check, ChevronRight, CircleHelp, Copy, Download, Heart, ImagePlus, LoaderCircle, MessageCircle, MessagesSquare, MoreHorizontal, Music2, Pencil, Pin, Plus, ReceiptText, RefreshCw, Search, Send, Settings2, ShieldCheck, Sparkles, Square, Trash2, Upload, X } from 'lucide-react';
 import { BUILTIN_CHARACTERS, RETIRED_TAVERN_CHARACTERS, buildTavernMessages, createTavernSession, exportCharacter, renderCharacterMacros } from '../../lib/tavern';
@@ -47,7 +50,7 @@ function downloadOriginalPng(character) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export default function TavernWorkspace({ active, authReady, onGuideResourcesChange, identity = 'guest', authHeaders, onStartImage, onStartMusic, bgmImport, backgroundImport, onBackgroundImportHandled, session: authSession, account, accountLoading, onLogin, onAccountRefresh }) {
+export default function TavernWorkspace({ active, authReady, onGuideResourcesChange, identity = 'guest', authHeaders, onStartImage, onStartMusic, bgmImport, backgroundImport, onBackgroundImportHandled, communityImport, onCommunityImportHandled, session: authSession, account, accountLoading, onLogin, onAccountRefresh }) {
   const [state, setState] = useState(emptyState);
   const [bgmOpen,setBgmOpen]=useState(false),[bgmBySession,setBgmBySession]=useState({});
   const bgmAudio=useRef(null),importedBgm=useRef('');
@@ -87,6 +90,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
   const controller = useRef(null), operation = useRef(false), saveQueue = useRef(Promise.resolve()), mounted = useRef(true), bottom = useRef(null), composer = useRef(null);
   const stateRef = useRef(state); stateRef.current = state;
   const importingBackground = useRef(null), backgroundCallbacks = useRef(null);
+  const importingCommunity = useRef(null);
   backgroundCallbacks.current = { authHeaders, onBackgroundImportHandled, addBackground };
   const availableCharacters = [...BUILTIN_CHARACTERS, ...state.characters];
   const characters = [...availableCharacters, ...RETIRED_TAVERN_CHARACTERS];
@@ -131,6 +135,36 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
     saveQueue.current = saveQueue.current.catch(() => {}).then(() => saveTavernState(identity, state)).then(() => { if (mounted.current && stateRef.current === state) { setSaveStatus('已保存到此浏览器'); setStorageError(''); } }).catch(error => { if (mounted.current) { setStorageError(error.message); setSaveStatus('未保存'); } });
   }, [state, identity, ready]);
   useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(''), 4500); return () => clearTimeout(timer); } }, [notice]);
+  useEffect(() => {
+    if (!active || !ready || pending || !communityImport || communityImport.identity !== identity || importingCommunity.current === communityImport.id) return;
+    importingCommunity.current = communityImport.id;
+    void (async () => {
+      try {
+        const { post } = communityImport;
+        const previous = stateRef.current;
+        const imported = importCommunityWork(previous, post);
+        if (!imported.existing) {
+          if (!commitState(() => imported.state)) throw new Error('未能导入，请检查个人角色、世界书数量和本地可用容量。');
+          const pendingState = stateRef.current;
+          try {
+            await persistCurrent();
+          } catch (error) {
+            if (mounted.current && stateRef.current === pendingState) {
+              stateRef.current = previous;
+              setState(previous);
+            }
+            throw error;
+          }
+        }
+        if (!mounted.current) return;
+        setSelectedId(null);
+        if (post.kind === 'character') { setTab('mine'); setQuery(''); }
+        else setLoreLibrary({ characterId: null });
+        setNotice(imported.existing ? '已在个人库中找到《' + imported.name + '》。' : '已从作品广场导入《' + imported.name + '》。');
+      } catch (error) { if (mounted.current) setNotice(error.message); }
+      finally { onCommunityImportHandled?.(communityImport.id); }
+    })();
+  }, [active, ready, pending, communityImport, identity, onCommunityImportHandled]);
   const messageCount = session?.messages.length || 0;
   useEffect(() => {
     if (active && selectedId && window.matchMedia('(max-width: 1023px)').matches) {
@@ -212,7 +246,8 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
   function saveCharacter(person, selectedBooks = []) {
     if (!commitState(previous => ({
       ...previous,
-      characters: previous.characters.some(item => item.id === person.id) ? previous.characters.map(item => item.id === person.id ? person : item) : [...previous.characters, person],
+      characters: previous.characters.some(item => item.id === person.id) ? previous.characters.map(item => item.id === person.id
+        ? { ...person, ...(item.communityCredit ? { communityCredit: item.communityCredit } : {}) } : item) : [...previous.characters, person],
       ...(selectedBooks.length ? { lorebooks: previous.lorebooks.map(book => selectedBooks.includes(book.id)
         ? { ...book, characterIds: [...new Set([...book.characterIds, person.id])] } : book) } : {}),
     }))) return false;
@@ -236,7 +271,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
     }
   }
   function importLorebook(parsed, characterId) {
-    const book = { id: crypto.randomUUID(), name: parsed.name, entries: parsed.entries, characterIds: characterId ? [characterId] : [] };
+    const book = { id: crypto.randomUUID(), name: parsed.name, entries: parsed.entries, communityCredit: parsed.communityCredit, characterIds: characterId ? [characterId] : [] };
     return changeLoreLibrary(books => [...books, book]);
   }
   function setBookBinding(bookId, characterId, enabled) {
@@ -536,11 +571,20 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
       {tab !== 'recent' ? <div className="tavern-character-grid">{visibleCharacters.map((person) => <article key={person.id} className="tavern-character-card">
         <div className="tavern-card-art"><img src={person.avatar || '/ai-companions/claude-01.jpg'} alt={person.name} loading="lazy" /><div className="tavern-card-shade" /><button type="button" className="tavern-card-intro-trigger" onClick={() => setIntroCharacter(person)} aria-label={`查看${person.name}的角色介绍`}><span>角色介绍<ArrowUpRight size={13} aria-hidden="true" /></span></button><button type="button" className={`tavern-favorite${state.favorites.includes(person.id) ? ' is-active' : ''}`} aria-label={`${state.favorites.includes(person.id) ? '取消收藏' : '收藏'}${person.name}`} aria-pressed={state.favorites.includes(person.id)} disabled={!writable} onClick={() => commitState(previous => ({ ...previous, favorites: previous.favorites.includes(person.id) ? previous.favorites.filter(id => id !== person.id) : [...previous.favorites, person.id] }))}><Heart size={17} /></button><div className="tavern-card-name"><span>{person.subtitle}</span><h3>{person.name}</h3></div></div>
         <div className="tavern-card-body"><div className="tavern-tags">{person.tags.slice(0, 3).map(tag => <span key={tag}>{tag}</span>)}</div><p>{characterOverview(person, 120)}</p>
+          {person.communityCredit && <div className="tavern-card-credit">
+            <span>原作 · {person.communityCredit.originalCreator}</span>
+            {person.communityCredit.adapter && <span>改编 · {person.communityCredit.adapter}</span>}
+            {person.communityCredit.url ? <a href={person.communityCredit.url} target="_blank" rel="noopener noreferrer">{person.communityCredit.platform}<ArrowUpRight size={12}/></a> : <span>{person.communityCredit.platform}</span>}
+          </div>}
           {person.sourcePage && <div className="tavern-card-credit">
             {person.sourcePage.originalCreator && <span>原作 · {person.sourcePage.originalCreator}</span>}
-            <a href={person.sourcePage.url} target="_blank" rel="noopener noreferrer" aria-label={`在${person.sourcePage.platform}查看${person.name}的原卡`}>来源 · {person.sourcePage.platform}<ArrowUpRight size={12} aria-hidden="true" /></a>
+            {person.sourcePage.adapter && <span>改编 · {person.sourcePage.adapter}</span>}
+            {person.sourcePage.url ? <a href={person.sourcePage.url} target="_blank" rel="noopener noreferrer" aria-label={`在${person.sourcePage.platform}查看${person.name}的原卡`}>来源 · {person.sourcePage.platform}<ArrowUpRight size={12} aria-hidden="true" /></a> : <span>{person.sourcePage.platform}</span>}
           </div>}
-          <div className="tavern-card-actions"><button type="button" disabled={!writable} onClick={() => startChat(person)}>开始对话<ArrowUpRight size={17} /></button><details className="tavern-card-menu"><summary aria-label={`${person.name}的更多操作`}><MoreHorizontal size={19} /></summary><div><button type="button" disabled={!writable || (!state.characters.some(item => item.id === person.id) && state.characters.length >= 30)} onClick={() => setEditor(state.characters.some(item => item.id === person.id) ? person : { ...person, id: crypto.randomUUID(), name: person.name + ' · 我的版本' })}><Pencil size={15} />{state.characters.some(item => item.id === person.id) ? '编辑角色' : '另存我的版本'}</button><button type="button" disabled={!writable} onClick={event => { event.currentTarget.closest('details').open = false; setLoreLibrary({ characterId: person.id }); }}><BookOpen size={15} />绑定世界书</button><button type="button" onClick={() => setExportSelection({ character: person })}><Download size={15} />导出角色卡 / 世界书</button>{person.avatar?.startsWith('data:image/png;base64,') && <button type="button" title="保存原始 PNG 中的全部资料，不包含导入后的编辑" onClick={() => downloadOriginalPng(person)}><Download size={15} />下载 PNG 原图</button>}{state.characters.some(item => item.id === person.id) && <button type="button" disabled={!writable || pending} onClick={() => setConfirmation({ type: 'character', id: person.id, name: person.name })}><Trash2 size={15} />删除角色</button>}</div></details></div></div>
+          <div className="tavern-card-actions"><button type="button" disabled={!writable} onClick={() => startChat(person)}>开始对话<ArrowUpRight size={17} /></button><details className="tavern-card-menu"><summary aria-label={`${person.name}的更多操作`}><MoreHorizontal size={19} /></summary><div>
+            <CommunityPublishButton getDraft={() => communityCharacterDraft(person)}>发布角色卡到广场</CommunityPublishButton>
+            {person.loreEntries?.length > 0 && <CommunityPublishButton getDraft={() => communityBookDraft(person)}>发布内嵌世界书</CommunityPublishButton>}
+            <button type="button" disabled={!writable || (!state.characters.some(item => item.id === person.id) && state.characters.length >= 30)} onClick={() => setEditor(state.characters.some(item => item.id === person.id) ? person : { ...person, id: crypto.randomUUID(), name: person.name + ' · 我的版本' })}><Pencil size={15} />{state.characters.some(item => item.id === person.id) ? '编辑角色' : '另存我的版本'}</button><button type="button" disabled={!writable} onClick={event => { event.currentTarget.closest('details').open = false; setLoreLibrary({ characterId: person.id }); }}><BookOpen size={15} />绑定世界书</button><button type="button" onClick={() => setExportSelection({ character: person })}><Download size={15} />导出角色卡 / 世界书</button>{person.avatar?.startsWith('data:image/png;base64,') && <button type="button" title="保存原始 PNG 中的全部资料，不包含导入后的编辑" onClick={() => downloadOriginalPng(person)}><Download size={15} />下载 PNG 原图</button>}{state.characters.some(item => item.id === person.id) && <button type="button" disabled={!writable || pending} onClick={() => setConfirmation({ type: 'character', id: person.id, name: person.name })}><Trash2 size={15} />删除角色</button>}</div></details></div></div>
       </article>)}</div> : <div className="tavern-recent-list">{visibleSessions.map(item => { const person = characters.find(person => person.id === item.characterId); return <div key={item.id}><button type="button" disabled={pending} onClick={() => { setSelectedId(item.id); setChatError(''); }}><img src={person?.avatar || '/ai-companions/claude-01.jpg'} alt="" /><span><strong>{item.title}</strong><small>{person?.name} · {item.messages.length} 条消息 · {timeLabel(item.updatedAt)}</small></span><ChevronRight size={18} /></button>{sessionActions(item)}</div>; })}</div>}
       {(tab === 'recent' ? !visibleSessions.length : !visibleCharacters.length) && <div className="tavern-empty"><BookOpen size={30} /><h3>{query ? '还没有找到这位角色' : tab === 'recent' ? '第一页，留给下一次相遇。' : tab === 'favorites' ? '把喜欢的角色留在这里' : '你的第一个角色，正在等你创造。'}</h3><p>{query ? '试试其他关键词，或清除搜索。' : '选择一位角色开始对话，或导入你喜欢的角色卡。'}</p><button type="button" className="tavern-button" onClick={() => { setTab('discover'); setQuery(''); }}>浏览角色<ArrowRight size={16} /></button></div>}
       <footer className="tavern-lobby-footer"><span><ShieldCheck size={15} />聊天存档保存在本机 · 平台输入与回复保留3天 · {saveStatus}</span><span>一个角色，一段尚未发生的故事。</span></footer>
@@ -562,7 +606,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
               <TavernStreamingReply preview={streamPreview.current} waitingText={`${character.name}正在构思回复…`} />
             </div></article>}
           <div ref={bottom} /></div>
-        <div className="tavern-composer-area">{bgm && <div className="tavern-bgm-player"><span><Music2 size={14}/>{bgm.title}</span><audio key={bgm.audio_url} ref={bgmAudio} controls loop preload="none" src={bgm.audio_url} aria-label="故事 BGM 播放器" onError={()=>setNotice('BGM 临时链接可能已过期，请在音乐任务中刷新链接，或下载后使用本地播放器播放。')}/><button type="button" className="tavern-icon-button" aria-label="移除当前 BGM" onClick={()=>setBgmBySession(previous=>{const next={...previous};delete next[selectedId];return next;})}><X size={15}/></button></div>}{chatError && <p className="tavern-chat-error" role="alert">{chatError}</p>}<div className="tavern-composer"><textarea ref={composer} value={draft} onChange={event => setDrafts(previous => ({ ...previous, [session.id]: event.target.value }))} maxLength={6000} rows={3} placeholder={`对${character.name}说些什么，或描述你的行动…`} aria-label="对话内容" disabled={pending || !writable} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(max-width: 760px)').matches) { event.preventDefault(); if (draft.trim()) send(); } }} /><div className="tavern-composer-tools">{onStartMusic && <button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={()=>setBgmOpen(true)}><Music2 size={15}/>剧情 BGM</button>}<button type="button" className="tavern-text-button tavern-assist-button" onClick={assistDraft} disabled={pending || !writable || Boolean(unsavedReply)} title="根据当前剧情代拟或润色你的草稿；单独计Token费用，不自动发送"><Sparkles size={15} />{pending && pendingKind === 'assist' ? '正在助写…' : 'AI 助写'}</button>{assistUndo?.sessionId === session.id && draft === assistUndo.generated && <button type="button" className="tavern-text-button" disabled={pending} onClick={() => { setDrafts(previous => ({ ...previous, [session.id]: assistUndo.original })); setAssistUndo(null); composer.current?.focus(); }}>恢复原草稿</button>}<button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={() => setImagePrompt({ type: 'scene' })}><ImagePlus size={15} />画面创作</button><button type="button" className="tavern-text-button" onClick={() => setContextOpen(true)}><BookOpen size={15} />世界与记忆</button><span>{draft.length} / 6000</span>{pending ? <button type="button" className="tavern-button" onClick={() => controller.current?.abort()}><Square size={15} />停止等待</button> : <button type="button" className="tavern-button is-primary" disabled={!draft.trim() || !writable} onClick={() => send()}><Send size={16} />发送</button>}</div></div><div className="tavern-composer-note"><span>默认简体中文回复 · AI助写另计用量 · {settings.billingMode === 'platform' ? (platformReady ? '先预留积分，按实际 Token 结算 · 摘要另计' : '平台服务接入后开放 · 按 Token 计费') : '不扣网站积分 · 上游按你的 API 账户计费'}</span><button type="button" onClick={() => downloadJson({ version: 2, character: exportCharacter(character), session }, session.title)}><Download size={13} />导出对话</button></div></div>
+        <div className="tavern-composer-area">{bgm && <div className="tavern-bgm-player"><span><Music2 size={14}/>{bgm.title}</span><audio key={bgm.audio_url} ref={bgmAudio} controls loop preload="none" src={bgm.audio_url} aria-label="故事 BGM 播放器" onError={()=>setNotice('BGM 临时链接可能已过期，请在音乐任务中刷新链接，或下载后使用本地播放器播放。')}/><button type="button" className="tavern-icon-button" aria-label="移除当前 BGM" onClick={()=>setBgmBySession(previous=>{const next={...previous};delete next[selectedId];return next;})}><X size={15}/></button></div>}{chatError && <p className="tavern-chat-error" role="alert">{chatError}</p>}<div className="tavern-composer"><textarea ref={composer} value={draft} onChange={event => setDrafts(previous => ({ ...previous, [session.id]: event.target.value }))} maxLength={6000} rows={3} placeholder={`对${character.name}说些什么，或描述你的行动…`} aria-label="对话内容" disabled={pending || !writable} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(max-width: 760px)').matches) { event.preventDefault(); if (draft.trim()) send(); } }} /><div className="tavern-composer-tools"><PromptAssistButton key={session.id} purpose="tavern" fieldLabel="玩家的对话或行动" value={draft} onApply={text => setDrafts(previous => ({ ...previous, [session.id]: text }))} maxLength={6000} disabled={pending || !writable || Boolean(unsavedReply)} />{onStartMusic && <button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={()=>setBgmOpen(true)}><Music2 size={15}/>剧情 BGM</button>}<button type="button" className="tavern-text-button tavern-assist-button" onClick={assistDraft} disabled={pending || !writable || Boolean(unsavedReply)} title="根据当前剧情代拟或润色你的草稿；单独计Token费用，不自动发送"><Sparkles size={15} />{pending && pendingKind === 'assist' ? '正在代写…' : '剧情代写'}</button>{assistUndo?.sessionId === session.id && draft === assistUndo.generated && <button type="button" className="tavern-text-button" disabled={pending} onClick={() => { setDrafts(previous => ({ ...previous, [session.id]: assistUndo.original })); setAssistUndo(null); composer.current?.focus(); }}>恢复原草稿</button>}<button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={() => setImagePrompt({ type: 'scene' })}><ImagePlus size={15} />画面创作</button><button type="button" className="tavern-text-button" onClick={() => setContextOpen(true)}><BookOpen size={15} />世界与记忆</button><span className="tavern-composer-count">{draft.length} / 6000</span>{pending ? <button type="button" className="tavern-button" onClick={() => controller.current?.abort()}><Square size={15} />停止等待</button> : <button type="button" className="tavern-button is-primary" disabled={!draft.trim() || !writable} onClick={() => send()}><Send size={16} />发送</button>}</div></div><div className="tavern-composer-note"><span>默认简体中文回复 · 对话与剧情代写：{settings.billingMode === 'platform' ? (platformReady ? '先预留积分，按实际 Token 结算 · 摘要另计' : '平台服务接入后开放 · 按 Token 计费') : '不扣网站积分 · 上游按你的 API 账户计费'}</span><button type="button" onClick={() => downloadJson({ version: 2, character: exportCharacter(character), session }, session.title)}><Download size={13} />导出对话</button></div></div>
       </div>
       {contextOpen && <aside className="tavern-context-sidebar"><TavernContextPanel key={session.id} session={session} boundBooks={character.boundLorebooks} onManageBooks={() => setLoreLibrary({ characterId: character.id })} userAvatar={state.userAvatar} onUserAvatarChange={async userAvatar => { if (!commitState(previous => ({ ...previous, userAvatar }))) throw new Error('头像未保存，请检查本地容量。'); await persistCurrent(); }} busy={pending} onSummarize={summarizeNow} onRestoreSummary={() => updateContext(restoreTavernSummary(session))} onEditSummary={text => { if (!session.summary || !text.trim()) throw new Error('请填写非空摘要。'); updateContext({ summary: { ...session.summary, text: text.trim(), createdAt: Date.now() }, summaryHistory: [...session.summaryHistory, session.summary].slice(-5), autoMemory: false }); }} onSettingsChange={updateContext} onChange={value => updateContext({ persona: value.persona, memory: value.memory, loreEntries: value.loreEntries })} onClose={() => setContextOpen(false)} /></aside>}
     </div>}

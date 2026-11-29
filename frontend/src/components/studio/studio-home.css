@@ -1,0 +1,6 @@
+.studio-nav .studio-nav-beta { font-size: .8em; font-weight: 400; }
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-home .studio-media-card { transition: none; }
+  .studio-home .studio-media-card:hover { transform: none; }
+}

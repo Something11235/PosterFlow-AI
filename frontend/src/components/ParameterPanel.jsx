@@ -1,6 +1,6 @@
 import React from "react";
 import { LayoutTemplate, Scaling, SlidersHorizontal } from "lucide-react";
-import { imageCreditCost, imageSelectedPricingLabel } from "../lib/provider";
+import { IMAGE_RATIOS, imageCreditCost, imageRatioKeys, imageSelectedPricingLabel } from "../lib/provider";
 
 const FALLBACK_SIZES = {
   square_1_1: { label: "正方形 1:1", width: 1024, height: 1024 },
@@ -11,13 +11,10 @@ const FALLBACK_SIZES = {
   wide_21_9: { label: "超宽 21:9", width: 2016, height: 864 },
 };
 
-const SIZE_META = {
-  square_1_1: { ratio: "1:1", use: "社媒封面" },
-  landscape_16_9: { ratio: "16:9", use: "官网/横幅" },
-  portrait_9_16: { ratio: "9:16", use: "竖版海报" },
-  landscape_4_3: { ratio: "4:3", use: "演示配图" },
-  portrait_3_4: { ratio: "3:4", use: "信息单页" },
-  wide_21_9: { ratio: "21:9", use: "大屏横幅" },
+const SIZE_USES = {
+  square_1_1: "社媒封面", landscape_16_9: "官网/横幅", portrait_9_16: "竖版海报",
+  landscape_4_3: "演示配图", portrait_3_4: "信息单页", wide_21_9: "大屏横幅",
+  landscape_3_2: "横幅摄影", portrait_2_3: "竖幅摄影",
 };
 
 export default function ParameterPanel({
@@ -31,13 +28,14 @@ export default function ParameterPanel({
   mode,
   billingMode = "platform",
   apimartSpec,
+  availableRatios = imageRatioKeys(apimartSpec?.value),
   resolution,
   onResolutionChange,
   outputFormat = "png",
   referenceCount = 0,
   onOutputFormatChange,
 }) {
-  const sizeMap = Object.keys(sizes || {}).length ? sizes : FALLBACK_SIZES;
+  const sizeMap = {...FALLBACK_SIZES, ...sizes};
   const customSizeActive = size === "custom";
   const priceResolution = customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec?.value)
     ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : resolution;
@@ -67,8 +65,7 @@ export default function ParameterPanel({
           画面尺寸
         </legend>
         <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          {Object.entries(sizeMap).map(([key, value]) => {
-            const meta = SIZE_META[key] || { ratio: value.label, use: "自定义" };
+          {availableRatios.map(key => {
             const active = size === key;
             return (
               <button
@@ -83,11 +80,11 @@ export default function ParameterPanel({
                 aria-pressed={active}
               >
                 <span className={`block text-sm font-semibold ${active ? "text-accent" : "text-text-primary"}`}>
-                  {meta.ratio}
+                  {IMAGE_RATIOS[key]}
                 </span>
-                <span className="mt-0.5 block text-xs text-text-muted">{meta.use}</span>
+                <span className="mt-0.5 block text-xs text-text-muted">{SIZE_USES[key]}</span>
                 <span className="mt-1 block text-[11px] text-text-muted">
-                  {apimartSpec ? "按所选分辨率生成" : `${value.width} x ${value.height}`}
+                  {apimartSpec ? "按所选分辨率生成" : `${sizeMap[key].width} x ${sizeMap[key].height}`}
                 </span>
               </button>
             );

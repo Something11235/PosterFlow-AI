@@ -221,6 +221,9 @@ def create_buytoken_image_blueprint(server):
             begun = store.begin(owner, user_id, rid, mode, model, body, body["payload"]["prompt"])
             if begun.get("existing"):
                 return jsonify(reconcile(store, owner, begun["job"])), 200
+            if mode == "platform":
+                store.gateway.record_image_settings(user_id, rid, data, resolution=body.get('pricing_resolution'),
+                                                    quality=body['payload'].get('quality'), output_format='png')
             sending = store.apply(owner, rid, "sending")
             if not sending.get("send"):
                 return jsonify(result(sending["job"], sending.get("balance"))), 200

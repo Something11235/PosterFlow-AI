@@ -1,3 +1,4 @@
+import PromptAssistButton from "./PromptAssistButton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronDown, Download, ImageIcon, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
 import {
@@ -317,7 +318,10 @@ export default function PresetLibrary({ activePresetId, onApplyPreset }) {
                 </div>
               </div>
               <div>
-                <label htmlFor="preset-prompt" className="text-sm font-medium text-text-secondary">提示词模板 <span className="text-error">*</span></label>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label htmlFor="preset-prompt" className="text-sm font-medium text-text-secondary">提示词模板 <span className="text-error">*</span></label>
+                  <PromptAssistButton value={draft.prompt} onApply={prompt => setDraft(current => ({ ...current, prompt }))} purpose="image" fieldLabel="可复用图像提示词模板" />
+                </div>
                 <textarea id="preset-prompt" value={draft.prompt} onChange={(event) => setDraft({ ...draft, prompt: event.target.value })} rows={7} placeholder="写下可重复使用的高质量生成模板，用户选择后仍可修改。" className="mt-2 min-h-44 w-full resize-y rounded-lg border border-border-default bg-bg-primary px-3 py-3 text-base leading-7 text-text-primary placeholder:text-text-muted focus:border-accent/65" />
               </div>
               <div>

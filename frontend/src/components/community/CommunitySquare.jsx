@@ -1,0 +1,118 @@
+import React, {useEffect, useState} from 'react';
+import { ArrowLeft, ArrowRight, GalleryHorizontalEnd, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { COMMUNITY_KINDS, communityPostFromSearch, communityRequest, publishCommunityWork } from '../../lib/community.js';
+import { AccessControls, KindIcon, WorkCard } from './CommunityParts';
+import CommunityDetail from './CommunityDetail';
+import CommunityModeration, { ModerationAction } from './CommunityModeration';
+import './community.css';
+
+const PAGE_SIZE = 24;
+const SCOPES = {all:'发现作品', saved:'我的收藏', mine:'我的发布'};
+
+export default function CommunitySquare({authHeaders, access, onLogin, published, onPublishedShown}) {
+  const [scope, setScope] = useState('all');
+  const [kind, setKind] = useState('');
+  const [sort, setSort] = useState('latest');
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [selected, setSelected] = useState(() => communityPostFromSearch(window.location.search));
+  function selectPost(id) {
+    setSelected(id);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('area') !== 'community') return;
+    if (id) url.searchParams.set('post', id);
+    else url.searchParams.delete('post');
+    window.history.replaceState(window.history.state, '', url);
+  }
+  useEffect(() => {
+    const restore = () => setSelected(communityPostFromSearch(window.location.search));
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [moderationTarget, setModerationTarget] = useState(null);
+  const [moderationRevision, setModerationRevision] = useState(0);
+  const viewer = access.viewer?.id;
+  const restricted = scope !== 'all' && !viewer;
+  useEffect(() => {setManageOpen(false); setModerationTarget(null);}, [viewer, access.canModerate]);
+  useEffect(() => {
+    if (!published) return;
+    selectPost(published.id); setScope('all'); setKind(''); setQuery(''); setSearch(''); setOffset(0); setSort('latest');
+    setRevision(n => n + 1);
+    onPublishedShown(null);
+  }, [published, onPublishedShown]);
+  useEffect(() => {
+    setResult(null); setError('');
+    if (restricted || access.loading) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({sort, scope, offset: String(offset), limit: String(PAGE_SIZE)});
+    if (kind) params.set('kind', kind);
+    if (query) params.set('q', query);
+    communityRequest('posts?' + params, authHeaders, {signal: controller.signal}).then(value => {
+      if (!controller.signal.aborted) {
+        if (!value.posts.length && offset) setOffset(Math.max(0,offset-PAGE_SIZE));
+        else setResult(value);
+      }
+    }).catch(cause => {if (!controller.signal.aborted) setError(cause.message);});
+    return () => controller.abort();
+  }, [scope, kind, sort, offset, query, revision, viewer, authHeaders, restricted, access.loading]);
+  function searchFor(value) {setSearch(value); setQuery(value.trim()); setOffset(0);}
+  function update(post) {
+    setResult(current => current && ({...current,posts: current.posts.map(p => p.id === post.id ? post : p).filter(p => scope !== 'saved' || p.saved)}));
+  }
+  function completeModeration(target) {
+    setModerationTarget(null);
+    if (target.hidden && target.kind === 'post' && selected === target.id) selectPost(null);
+    setModerationRevision(n => n + 1);
+    setRevision(n => n + 1);
+  }
+  return <div className="studio-page community-page">
+    <header className="community-heading">
+      <h1>作品广场<small>（测试中）</small></h1>
+      <button type="button" className="community-primary community-publish" onClick={() => publishCommunityWork(kind ? {kind} : {})}>
+        <Plus size={17} aria-hidden="true"/>发布作品
+      </button>
+      {access.canModerate && <button type="button" className="community-secondary community-manage" onClick={() => setManageOpen(true)}>
+        <ShieldCheck size={16} aria-hidden="true"/>广场管理
+      </button>}
+    </header>
+    <div className="community-browse">
+      <nav className="community-scopes" aria-label="作品范围">{Object.entries(SCOPES).map(([key,label]) =>
+        <button type="button" key={key} aria-pressed={scope === key} onClick={() => {setScope(key); setOffset(0);}}>{label}</button>)}</nav>
+      <form className="community-search" onSubmit={event => {event.preventDefault();searchFor(search);}} role="search">
+        <input type="search" aria-label="搜索广场作品" placeholder="搜索作品" maxLength={120} value={search} onChange={event => {const value=event.target.value;setSearch(value);if (!value) searchFor('');}}/>
+        <button type="submit" title="搜索" aria-label="搜索"><Search size={17}/></button>
+      </form>
+      <select className="community-sort" aria-label="作品排序" value={sort} onChange={event => {setSort(event.target.value);setOffset(0);}}>
+        <option value="latest">最新发布</option><option value="popular">最受欢迎</option>
+      </select>
+      <div className="community-filters" role="group" aria-label="作品类型">
+        {[['','全部'],...Object.entries(COMMUNITY_KINDS)].map(([key,label]) =>
+          <button key={key} type="button" aria-pressed={key === kind} onClick={() => {setKind(key);setOffset(0);}}><KindIcon kind={key} size={14}/>{label}</button>)}
+      </div>
+    </div>
+    {query && <div className="community-query">搜索“{query}”<button type="button" aria-label="清除搜索" onClick={() => searchFor('')}><X size={14}/></button></div>}
+    {access.loading ? <div className="community-empty" role="status">正在读取广场…</div>
+      : restricted ? <div className="community-empty"><GalleryHorizontalEnd/><h2>登录后查看{SCOPES[scope]}</h2><AccessControls access={access} onLogin={onLogin}/></div>
+      : error ? <div className="community-empty" role="alert"><h2>作品暂时无法加载</h2><p>{error}</p><button className="community-secondary" type="button" onClick={() => setRevision(n => n+1)}>重新加载</button></div>
+      : !result ? <div className="community-empty" role="status">正在加载作品…</div>
+      : result.posts.length ? <div className="community-grid">{result.posts.map(post => <WorkCard post={post} key={post.id} onOpen={() => selectPost(post.id)}/>)}</div>
+      : <div className="community-empty"><GalleryHorizontalEnd size={34} strokeWidth={1.25}/><h2>{query ? '没有找到相关作品' : scope === 'saved' ? '还没有收藏的作品' : scope === 'mine' ? '还没有发布的作品' : '这里还没有' + (COMMUNITY_KINDS[kind] || '') + '作品'}</h2>
+        <p>{query ? '换个关键词，或查看其他类型。' : scope === 'saved' ? '在作品详情中点收藏，就能在这里找到它。' : '从工作台选一件创作，或分享一段提示词。'}</p></div>}
+    {result && (offset > 0 || result.has_more) && <div className="community-pages">
+      <button type="button" className="community-secondary" disabled={!offset} onClick={() => setOffset(n => n - PAGE_SIZE)}><ArrowLeft size={15}/>上一页</button>
+      <span>第 {1 + Math.floor(offset / PAGE_SIZE)} 页</span>
+      <button type="button" className="community-secondary" disabled={!result.has_more} onClick={() => setOffset(n => n + PAGE_SIZE)}>下一页<ArrowRight size={15}/></button>
+    </div>}
+    {selected && <CommunityDetail key={selected} id={selected} headers={authHeaders} access={access} onLogin={onLogin} onClose={() => selectPost(null)}
+      onModerate={setModerationTarget} moderationRevision={moderationRevision} onChange={update} onDelete={() => {selectPost(null);setRevision(n => n + 1);}}/>}
+    {access.canModerate && manageOpen && <CommunityModeration headers={authHeaders} revision={moderationRevision}
+      onRestore={setModerationTarget} onClose={() => setManageOpen(false)} onDenied={access.refresh}/>}
+    {access.canModerate && moderationTarget && <ModerationAction key={moderationTarget.kind + moderationTarget.id} target={moderationTarget}
+      headers={authHeaders} onClose={() => setModerationTarget(null)} onComplete={completeModeration} onDenied={access.refresh}/>}
+  </div>;
+}

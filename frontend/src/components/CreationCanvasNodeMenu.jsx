@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Trash2, Unlink, X } from "lucide-react";
-import { canvasNodeDownloads } from "../lib/creationCanvasDownloads";
+import { canvasCommunityDraft, canvasNodeDownloads } from "../lib/creationCanvasDownloads";
+import CommunityPublishButton from "./community/CommunityPublishButton";
 import { CanvasDownloadAction } from "./CreationCanvasExport";
 
 export default function CreationCanvasNodeMenu({ node, project, downloadScope, anchor, board, view, onClose, onDisconnect, onRemove }) {
   const panel = useRef(null);
+  const publishDraft = canvasCommunityDraft(node);
 
   useLayoutEffect(() => {
     const el = panel.current;
@@ -73,6 +75,10 @@ export default function CreationCanvasNodeMenu({ node, project, downloadScope, a
     onKeyDown={onKeyDown} onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== anchor) onClose(); }}>
     <div className="cc-menu-heading"><b>{node.title}</b><button aria-label="关闭节点操作" onClick={closeAndReturn}><X size={15}/></button></div>
     {canvasNodeDownloads(project, node).map(item => <CanvasDownloadAction key={[item.id, item.assetId, item.key, item.url, node.run?.requestId].join("|")} item={item} scope={downloadScope}/>)}
+    {publishDraft && <CommunityPublishButton className="cc-publish" getDraft={() => {
+      onClose();
+      return publishDraft;
+    }}/>}
     {project.edges.filter(e => e.to === node.id || e.from === node.id).map(edge => <button key={edge.id} onClick={() => {
       onDisconnect(edge.id); closeAndReturn();
     }}><Unlink size={13}/><span>断开与{project.nodes.find(n => n.id === (edge.from === node.id ? edge.to : edge.from))?.title}的连接</span></button>)}

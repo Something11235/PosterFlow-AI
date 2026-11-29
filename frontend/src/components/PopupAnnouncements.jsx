@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Check, Megaphone, X } from "lucide-react";
 import { claimGuestPopupReceipt, hasPopupReceipt, POPUP_RECEIPT_PREFIX, rememberPopupReceipt } from "../lib/popupReceipts";
+import { UsageNoticeReady } from "../lib/usageNotice";
+import AnnouncementBody from "./AnnouncementBody";
 
 function syncReceipt(id, authHeaders) {
   // If the network drops, the next successful list request will return this ID
@@ -29,7 +31,7 @@ function PopupDialog({ announcement, onAcknowledge, onDismiss }) {
       </header>
       <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-5 sm:px-6">
         <h2 id="popup-announcement-title" tabIndex={-1} autoFocus className="text-lg font-semibold break-words outline-none">{announcement.title}</h2>
-        <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-7 text-text-secondary">{announcement.content}</p>
+        <AnnouncementBody announcement={announcement} />
       </div>
       <footer className="flex shrink-0 justify-end border-t border-border-subtle px-5 py-3">
         <button type="button" onClick={onAcknowledge} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-accent px-5 text-sm font-medium text-white hover:bg-accent-hover">
@@ -41,11 +43,12 @@ function PopupDialog({ announcement, onAcknowledge, onDismiss }) {
 }
 
 export default function PopupAnnouncements({ userId, authHeaders }) {
+  const noticeReady = useContext(UsageNoticeReady);
   const [pending, setPending] = useState([]);
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    if (dismissed) return;
+    if (dismissed || !noticeReady) return;
     const controller = new AbortController();
     let loading = false;
     const load = async () => {
@@ -83,7 +86,7 @@ export default function PopupAnnouncements({ userId, authHeaders }) {
       window.removeEventListener("online", load);
       window.removeEventListener("storage", storageChanged);
     };
-  }, [userId, authHeaders, dismissed]);
+  }, [userId, authHeaders, dismissed, noticeReady]);
 
   const current = pending[0];
   useEffect(() => {
@@ -100,7 +103,7 @@ export default function PopupAnnouncements({ userId, authHeaders }) {
     return () => clearTimeout(timer);
   }, [current, dismissed]);
 
-  if (!current || dismissed) return null;
+  if (!noticeReady || !current || dismissed) return null;
   function acknowledge() {
     rememberPopupReceipt(userId, current.id);
     setPending(items => items.filter(item => item.id !== current.id));

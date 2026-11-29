@@ -231,3 +231,7 @@
   .ppt-editor h2 { white-space: normal; overflow-wrap: anywhere; }
   .ppt-empty { min-height: 220px; }
 }
+
+.ppt-field-tools, .ppt-action-with-skill { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.ppt-field-tools { justify-content: space-between; }
+.ppt-chat-compose > div { flex-wrap: wrap; }

@@ -1,7 +1,7 @@
 import { imageGenerationFetch, imageTaskPendingState, readImageTask, readLegacyImageTask, usesBuyToken } from './apimartImages.js';
 import { fetchImageBlob } from './client.js';
 import { imageRefundError } from './imageRefund.js';
-import { APIMART_IMAGE_MODELS, apimartImageModel, DEFAULT_PLATFORM_MODEL, IMAGE_MODEL_OPTIONS, imageCreditCost, imageResolutionSpec, isRetiredImageModel } from './provider.js';
+import { APIMART_IMAGE_MODELS, apimartImageModel, DEFAULT_PLATFORM_MODEL, IMAGE_MODEL_OPTIONS, imageCreditCost, imageResolutionSpec, isRetiredImageModel, providerOrigin } from './provider.js';
 import { cleanupReferencePaths, uploadReferenceBlobs } from './referenceUpload.js';
 import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, seedance25AutoVideo } from './seedance25.js';
 import { FLUX3 } from './flux3.js';
@@ -30,14 +30,6 @@ function billingFor(kind, context) {
 
 function imageEndpoint(headers) {
   return (headers.get('X-Provider-Endpoint') || '').trim().replace(/\/+$/, '');
-}
-
-function providerOrigin(endpoint) {
-  try {
-    const url = new URL(endpoint);
-    if (url.protocol === 'https:' && !url.username && !url.password) return url.origin;
-  } catch { /* Configuration can be incomplete. */ }
-  return '';
 }
 
 export function canvasModelOptions(kind, context = {}) {
@@ -288,7 +280,8 @@ async function videoResult(data, signal) {
   }
   const lastFrameUrl = mediaUrl(media.last_frame_url);
   const [blob, lastFrameBlob] = await Promise.all([cacheMedia(url, 'video', signal), cacheMedia(lastFrameUrl, 'image', signal)]);
-  return { status: 'completed', message: '视频已生成。', url, lastFrameUrl, blob, lastFrameBlob };
+  const downloadUrls = (media.download_urls || []).map(mediaUrl).filter(Boolean);
+  return { status: 'completed', message: '视频已生成。', url, lastFrameUrl, blob, lastFrameBlob, ...(downloadUrls.length ? { downloadUrls } : {}) };
 }
 
 async function imageResult(data, context, settings) {

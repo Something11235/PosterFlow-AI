@@ -20,6 +20,7 @@ def image(fmt="PNG", color="blue"):
 
 class DeliveryTests(unittest.TestCase):
     def storage(self, stack):
+        stack.enter_context(patch.object(server, "IMAGE_STORAGE_BACKEND", "supabase"))
         stack.enter_context(patch.object(server, "SUPABASE_STORAGE_ENABLED", True))
         stack.enter_context(patch.object(server, "SUPABASE_STORAGE_URL", "https://fixture.supabase.co"))
         stack.enter_context(patch.object(server, "SUPABASE_STORAGE_BUCKET", "fixture-private"))
@@ -131,11 +132,13 @@ class DeliveryRouteTests(unittest.TestCase):
                 self.assertEqual(len(copies), 1)
                 self.assertNotIn("token=", str(result.json))
                 # The normal cleanup endpoint deletes only the original path.
-                with patch.object(server, "set_optional_storage_scope"):
-                    client.post("/api/reference-cleanup", json={"paths": [source]})
-                self.assertTrue(delete.called)
                 for call in delete.call_args_list:
                     self.assertNotIn(copies[0], call.args[0])
+                delete.reset_mock()
+                with patch.object(server, "set_optional_storage_scope"):
+                    cleanup = client.post("/api/reference-cleanup", json={"paths": [source]})
+                self.assertEqual(cleanup.status_code, 200, cleanup.json)
+                delete.assert_called_once_with([source])
 
     def test_explicit_rejection_discards_copy_and_refunds_without_retry(self):
         with ExitStack() as stack:

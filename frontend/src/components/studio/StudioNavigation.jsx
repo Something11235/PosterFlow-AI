@@ -1,7 +1,7 @@
 import { displayCredits } from "../../lib/credits";
 import React, {useEffect,useLayoutEffect,useRef,useState} from "react";
 import PromptReferences from "../PromptReferences";
-import { Aperture, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, Download, ExternalLink, Gift, Globe2, Grid2X2, History, House, Image, Layers3, LayoutGrid, LibraryBig, ListChecks, Menu, MessagesSquare, Music2, PanelLeftClose, PanelLeftOpen, Presentation, UserRound, Users, Video, Workflow, X } from "lucide-react";
+import { Aperture, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, Download, ExternalLink, FileText, Gift, Globe2, Grid2X2, History, House, Image, Layers3, LayoutGrid, LibraryBig, ListChecks, MessagesSquare, Music2, PanelLeftClose, PanelLeftOpen, Presentation, UserRound, Users, Video, Workflow, X } from "lucide-react";
 import "./studio-mobile-navigation.css";
 
 const NAV = [
@@ -13,6 +13,15 @@ const NAV = [
   { id: "tavern", label: "AI 酒馆", icon: MessagesSquare },
   { id: "ppt", label: "一键 PPT", icon: Presentation },
 ];
+
+const SECTION_PREFERENCE = "posterflow.sidebar.sections.v1";
+
+function SectionHeading({ section, number, label, folded, onToggle, disabled }) {
+  return <button type="button" className="studio-nav-caption" aria-controls={`studio-${section}-navigation`}
+    aria-expanded={!folded} disabled={disabled} onClick={() => onToggle(section)}>
+    {label}<span aria-hidden="true">{number}<ChevronDown size={13} /></span>
+  </button>;
+}
 
 const TAVERN_RESOURCES = [
   { label: "Chub 热门广场", href: "https://chub.ai/home?segment=trending&page=1" },
@@ -34,12 +43,14 @@ function TavernResources({ detailsRef, guideTarget = true }) {
 
 const MOBILE_TABS = [
   { id: "home", label: "首页", icon: House },
+  { id: "community", label: "广场", icon: Globe2 },
   { id: "create", label: "创作", icon: LayoutGrid },
   { id: "tasks", label: "任务", icon: ListChecks },
   { id: "mine", label: "我的", icon: UserRound },
 ];
 
 const openInstall = () => window.dispatchEvent(new Event("posterflow:install"));
+const openUsageNotice = () => window.open("/legal/", "_blank", "noopener,noreferrer");
 
 function MobileDock({ area, onAreaChange, accountName, session, account, accountLoading, onOpenAuth, onOpenAccount, onOpenMetrics, onOpenRecharge, onOpenReferrals, onOpenHistory, onOpenImageTasks, onOpenCommunity }) {
   const [sheet, setSheet] = useState(null);
@@ -59,7 +70,7 @@ function MobileDock({ area, onAreaChange, accountName, session, account, account
     action();
   }
   const destinations = sheet === "create"
-    ? NAV.slice(1).map(item => ({ ...item, action: () => onAreaChange(item.id) }))
+    ? NAV.filter(item => item.id !== "home").map(item => ({ ...item, action: () => onAreaChange(item.id) }))
     : sheet === "tasks"
       ? [{ label: "创作历史", icon: History, action: onOpenHistory }, { label: "生图任务", icon: Image, action: onOpenImageTasks }]
       : [
@@ -68,15 +79,17 @@ function MobileDock({ area, onAreaChange, accountName, session, account, account
           { label: "购买积分", icon: ArrowUpRight, action: onOpenRecharge },
           { label: "邀请奖励", icon: Gift, action: onOpenReferrals },
           { label: "QQ 交流群", icon: Users, action: onOpenCommunity },
+          { label: "使用声明", icon: FileText, action: openUsageNotice },
           ...(session && account?.is_admin ? [{ label: "管理员控制台", icon: ChartNoAxesCombined, action: onOpenMetrics }] : []),
         ];
-  const activeTab = sheet || (area === "home" ? "home" : NAV.some(item => item.id === area) ? "create" : "mine");
+  const activeTab = sheet || (['home','community'].includes(area) ? area : NAV.some(item => item.id === area) ? "create" : "mine");
   return <>
     <nav className="studio-phone-dock" aria-label="手机主导航">
       {MOBILE_TABS.map(tab => <button type="button" key={tab.id} className={activeTab === tab.id ? "is-active" : undefined}
-        aria-current={tab.id === "home" && area === "home" ? "page" : undefined}
-        aria-haspopup={tab.id === "home" ? undefined : "dialog"}
-        onClick={() => tab.id === "home" ? onAreaChange("home") : setSheet(tab.id)}>
+        aria-label={tab.id === "community" ? "作品广场（测试中）" : undefined}
+        aria-current={tab.id === area ? "page" : undefined}
+        aria-haspopup={['home','community'].includes(tab.id) ? undefined : "dialog"}
+        onClick={() => ['home','community'].includes(tab.id) ? onAreaChange(tab.id) : setSheet(tab.id)}>
         <span><tab.icon size={20} strokeWidth={1.75} aria-hidden="true" /></span>{tab.label}
       </button>)}
     </nav>
@@ -102,7 +115,19 @@ function MobileDock({ area, onAreaChange, accountName, session, account, account
 export default function StudioNavigation({ area, guideResourcesOpen, onAreaChange, session, account, accountLoading, onOpenAuth, onOpenAccount, onOpenMetrics, onOpenRecharge, onOpenReferrals, onOpenHistory, onOpenImageTasks, onOpenCommunity }) {
   const [savedCollapsed,setCollapsed]=useState(()=>{try{return localStorage.getItem('posterflow.sidebar.collapsed.v1')==='1';}catch{return false;}});
   const collapsed = savedCollapsed && !guideResourcesOpen;
-  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [folded, setFolded] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SECTION_PREFERENCE));
+      return { primary: saved?.primary === true, community: saved?.community === true, secondary: saved?.secondary === true };
+    } catch { return {}; }
+  });
+  const toolsFolded = Boolean(folded.secondary && !guideResourcesOpen);
+  function toggleSection(section) {
+    setFolded(previous => ({...previous, [section]: !previous[section]}));
+  }
+  useEffect(() => {
+    try { localStorage.setItem(SECTION_PREFERENCE, JSON.stringify(folded)); } catch {}
+  }, [folded]);
   const compactMobile = ["home", "canvas", "ppt"].includes(area);
   const tavernResources = useRef(null);
   useLayoutEffect(() => {
@@ -121,29 +146,37 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
     const bounds = nav.getBoundingClientRect();
     if (active.left < bounds.left) nav.scrollLeft += active.left - bounds.left;
     else if (active.right > bounds.right) nav.scrollLeft += active.right - bounds.right;
-  }, [area]);
+  }, [area, folded.primary]);
   useEffect(()=>{try{localStorage.setItem('posterflow.sidebar.collapsed.v1',savedCollapsed?'1':'0');}catch{}},[savedCollapsed]);
   const accountName = account?.profile?.username || session?.user?.email || "登录 / 注册";
-  function openTavernResources() {
+  function expandTools() {
+    setFolded(previous => previous.secondary ? {...previous, secondary: false} : previous);
     setCollapsed(false);
+  }
+  function openTavernResources() {
+    expandTools();
     if (tavernResources.current) tavernResources.current.open = true;
     requestAnimationFrame(() => tavernResources.current?.querySelector("summary")?.focus());
   }
   return (
-    <aside className={`studio-nav studio-with-mobile-dock${collapsed?' is-collapsed':''}${compactMobile ? ' has-compact-tools' : ''}${mobileToolsOpen ? ' tools-open' : ''}${guideResourcesOpen ? ' showing-resource-guide' : ''}`}>
+    <aside className={`studio-nav studio-with-mobile-dock${collapsed?' is-collapsed':''}${compactMobile ? ' has-compact-tools' : ''}${guideResourcesOpen ? ' showing-resource-guide' : ''}`}>
       <div className="studio-brand"><span className="studio-brand-mark"><Aperture size={26} strokeWidth={1.4} /></span><div><strong>PosterFlow<span>AI</span></strong><small>THE CREATIVE STUDIO</small></div></div>
       {area === "home" && <button type="button" className="studio-phone-install studio-phone-home-install" onClick={openInstall}><Download size={16} />添加到桌面</button>}
-      <button type="button" className="studio-nav-toggle" onClick={()=>setCollapsed(value=>!value)} aria-label={collapsed?'展开侧栏':'折叠侧栏'} title={collapsed?'展开侧栏':'折叠侧栏'} aria-expanded={!collapsed} aria-controls="studio-primary-navigation studio-secondary-navigation">{collapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button>
-      <div className="studio-mobile-account">{compactMobile && <button type="button" onClick={() => setMobileToolsOpen(open => !open)} aria-label="资料与工具" title="资料与工具" aria-expanded={mobileToolsOpen} aria-controls="studio-secondary-navigation"><Menu size={19} /></button>}<button type="button" onClick={session ? onOpenAccount : onOpenAuth} aria-label={session ? "账户中心" : "登录或注册"}><UserRound size={19} /></button>{session && account?.is_admin && <button type="button" onClick={onOpenMetrics} aria-label="管理员控制台"><ChartNoAxesCombined size={19} /></button>}</div>
-      <p className="studio-nav-caption">工作空间 <span>01 —</span></p>
-      <nav ref={primaryNav} id="studio-primary-navigation" className="studio-primary-nav" aria-label="创作工作区">
+      <button type="button" className="studio-nav-toggle" onClick={()=>setCollapsed(value=>!value)} aria-label={collapsed?'展开侧栏':'折叠侧栏'} title={collapsed?'展开侧栏':'折叠侧栏'} aria-expanded={!collapsed} aria-controls="studio-primary-navigation studio-community-navigation studio-secondary-navigation">{collapsed?<PanelLeftOpen size={17}/>:<PanelLeftClose size={17}/>}</button>
+      <div className="studio-mobile-account"><button type="button" onClick={session ? onOpenAccount : onOpenAuth} aria-label={session ? "账户中心" : "登录或注册"}><UserRound size={19} /></button>{session && account?.is_admin && <button type="button" onClick={onOpenMetrics} aria-label="管理员控制台"><ChartNoAxesCombined size={19} /></button>}</div>
+      <SectionHeading section="primary" number="01" label="工作空间" folded={folded.primary} onToggle={toggleSection}/>
+      <nav ref={primaryNav} id="studio-primary-navigation" className="studio-primary-nav" aria-label="创作工作区" data-folded={folded.primary}>
         {NAV.map(item => <button type="button" key={item.id} title={collapsed?item.label:undefined} aria-label={item.label} aria-current={area === item.id ? "page" : undefined} onClick={() => onAreaChange(item.id)}><item.icon size={18} strokeWidth={1.7} /><span>{item.label}</span>{item.hint && <small>{item.hint}</small>}{area === item.id && <span className="studio-nav-dot" />}</button>)}
       </nav>
-      <p className="studio-nav-caption studio-library-caption">资料与工具 <span>02 —</span></p>
-      <nav id="studio-secondary-navigation" className="studio-secondary-nav" aria-label="资料与工具">
+      <SectionHeading section="community" number="02" label="社区中心" folded={folded.community} onToggle={toggleSection}/>
+      <nav id="studio-community-navigation" className="studio-primary-nav studio-community-nav" aria-label="社区中心" data-folded={folded.community}>
+        <button type="button" title="作品广场（测试中）" aria-label="作品广场（测试中）" aria-current={area === "community" ? "page" : undefined} onClick={() => onAreaChange("community")}><Globe2 size={18} strokeWidth={1.7} /><span>作品广场<span className="studio-nav-beta">（测试中）</span></span>{area === "community" && <span className="studio-nav-dot" />}</button>
+      </nav>
+      <SectionHeading section="secondary" number="03" label="资料与工具" folded={toolsFolded} onToggle={toggleSection} disabled={guideResourcesOpen}/>
+      <nav id="studio-secondary-navigation" className="studio-secondary-nav" aria-label="资料与工具" data-folded={toolsFolded}>
         <button type="button" title="创作素材" aria-label="创作素材" aria-current={area === "materials" ? "page" : undefined} onClick={() => onAreaChange("materials")}><Layers3 size={18} />创作素材</button>
         <PromptReferences />
-        <button type="button" className="studio-collapse-inspiration" title="创作灵感" aria-label="展开创作灵感" onClick={()=>setCollapsed(false)}><BookOpen size={18}/></button>
+        <button type="button" className="studio-collapse-inspiration" title="创作灵感" aria-label="展开创作灵感" onClick={expandTools}><BookOpen size={18}/></button>
         <TavernResources detailsRef={tavernResources} />
         <button type="button" data-tavern-guide="resources" className="studio-collapse-resources" title="酒馆资源" aria-label="展开酒馆资源" aria-controls="studio-tavern-resource-links" onClick={openTavernResources}><LibraryBig size={18} aria-hidden="true" /></button>
         <button type="button" title="模型一览" aria-label="模型一览" aria-current={area === "models" ? "page" : undefined} onClick={() => onAreaChange("models")}><Grid2X2 size={18} />模型一览</button>
@@ -151,6 +184,7 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
         <button type="button" title="生图任务" aria-label="生图任务" onClick={onOpenImageTasks}><Image size={18} />生图任务</button>
         <button type="button" title="QQ交流群" aria-label="QQ交流群" onClick={onOpenCommunity}><Users size={18} />QQ交流群</button>
         <button type="button" title="邀请奖励" aria-label="邀请奖励" onClick={onOpenReferrals}><Gift size={18} />邀请奖励</button>
+        <button type="button" title="在新窗口查看使用声明" aria-label="使用声明" onClick={openUsageNotice}><FileText size={18} />使用声明</button>
         <button type="button" title="购买积分" aria-label="购买积分" className="studio-mobile-tool" onClick={onOpenRecharge}><ArrowUpRight size={18} />购买积分</button>
       </nav>
       <div className="studio-nav-bottom">

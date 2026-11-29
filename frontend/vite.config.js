@@ -1,6 +1,33 @@
 ﻿import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+function offlineLibrary() {
+  return {
+    name: "posterflow-offline-library",
+    apply: "build",
+    async writeBundle(output, bundle) {
+      const entry = Object.values(bundle).find(item => item.isEntry && item.name === "localWorks");
+      if (!entry) throw new Error("Missing offline library entry");
+      const paths = new Set(["/local-works.html"]);
+      function collect(file) {
+        if (paths.has("/" + file)) return;
+        paths.add("/" + file);
+        const chunk = bundle[file];
+        if (chunk?.type !== "chunk") return;
+        for (const asset of [...chunk.imports, ...chunk.dynamicImports, ...chunk.viteMetadata.importedCss, ...chunk.viteMetadata.importedAssets]) collect(asset);
+      }
+      collect(entry.fileName);
+      const template = await readFile(new URL("./public/sw.js", import.meta.url), "utf8");
+      const assets = JSON.stringify([...paths].sort());
+      const hash = createHash("sha256").update(assets + template).digest("hex").slice(0, 16);
+      await writeFile(resolve(output.dir, "sw.js"), template.replace('"development"', JSON.stringify(hash)).replace("/* build assets */[]", assets));
+    },
+  };
+}
 
 const localBackendPort = process.env.POSTERFLOW_LOCAL_OWN_KEY === '1'
   ? Number(process.env.POSTERFLOW_LOCAL_BACKEND_PORT || 5001) : 5001;
@@ -17,7 +44,7 @@ export default defineConfig({
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": '""',
     },
   } : {}),
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), offlineLibrary()],
   server: {
     port: 3001,
     proxy: {
@@ -28,6 +55,7 @@ export default defineConfig({
     },
   },
   build: {
+    rolldownOptions: { input: { main: "index.html", localWorks: "local-works.html", legal: "legal/index.html" } },
     outDir: "dist",
     sourcemap: false,
   },

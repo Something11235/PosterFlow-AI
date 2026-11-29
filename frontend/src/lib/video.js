@@ -52,6 +52,19 @@ export function restoreVideoHistory(entry) {
   return {...defaultVideoForModel(body.model),...body,workflow:body.draft_request_id?'final':body.draft?'draft':'generate',prompt:body.prompt || entry?.prompt || '',seed:body.seed ?? '',web_search:Boolean(body.tools?.length)};
 }
 
+export function restoreCommunityVideo(entry) {
+  const parameters = entry?.parameters || {};
+  const values = defaultVideoForModel(parameters.model);
+  const fields = ['prompt','resolution','duration','size','aspect_ratio','seed','generate_audio','return_last_frame',
+    'web_search','nsfw_check','watermark','audio','output_format','omni_reference_task_type','task','safety_tolerance'];
+  for (const key of fields) {
+    if (Object.hasOwn(values,key) && ['number','string','boolean'].includes(typeof parameters[key])) values[key] = parameters[key];
+  }
+  values.prompt = parameters.prompt || entry?.prompt || '';
+  if (parameters.draft && Object.hasOwn(values,'workflow')) values.workflow = 'draft';
+  return values;
+}
+
 export function appendVideoReference(items,item) {
   if(item.kind!=='image')return [...items,item];
   const occupied=new Set(items.filter(i=>i.kind==='image').map(i=>i.role));

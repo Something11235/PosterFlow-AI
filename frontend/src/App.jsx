@@ -1,3 +1,5 @@
+import { PromptAssistSession } from "./lib/promptAssistSession";
+import { activateLocalWorksOwner } from "./lib/localWorksCapture.js";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Activity,
@@ -27,6 +29,8 @@ import PopupAnnouncements from "./components/PopupAnnouncements";
 import AdminMetricsPanel from "./components/AdminMetricsPanel";
 import RechargePanel from "./components/RechargePanel";
 import CommunityQrModal from "./components/CommunityQrModal";
+import { useCommunityAccess } from "./lib/communityAccess";
+import { communityImageParameters, restoreCommunityImage } from "./lib/communityImage";
 import PromptHistoryPanel from "./components/PromptHistoryPanel";
 import { rememberGuestPrompt } from "./lib/promptHistory";
 import ParameterPanel from "./components/ParameterPanel";
@@ -36,12 +40,16 @@ import { companionFile } from "./lib/aiCompanions";
 import ProviderSettings from "./components/ProviderSettings";
 import Sidebar from "./components/Sidebar";
 import StudioNavigation from "./components/studio/StudioNavigation";
+import WorkspaceTopbar from "./components/studio/WorkspaceTopbar";
+import useWorkspaceTopbar from "./components/studio/useWorkspaceTopbar";
 import "./components/studio/studio.css";
 import {
   buildProviderHeaders,
   buildImageTaskProviderHeaders,
   apimartImageModel,
   imageResolutionSpec,
+  imageRatioKeys,
+  providerOrigin,
   DEFAULT_PLATFORM_MODEL,
   clearProviderConfig,
   getProviderDisplayName,
@@ -50,6 +58,7 @@ import {
   saveProviderConfig,
 } from "./lib/provider";
 import { CLIENT_HEADERS, clearImageUrlCache, downloadImage, recoverGeneration } from "./lib/client";
+import { captureImageTask, workParameters } from "./lib/localWorkMedia";
 import { createImageArchive } from "./lib/batchDownload";
 import { saveBrowserFile } from "./lib/browserSave";
 import { DEFAULT_PRESET } from "./lib/presets";
@@ -61,6 +70,20 @@ import { invitationFromSearch } from "./lib/referrals";
 const CanvasWorkspace = lazy(() => import("./components/FabricCanvasWorkspace"));
 const StudioWorkspace = lazy(() => import("./components/studio/StudioWorkspace"));
 const ReferralRewardsPanel = lazy(() => import("./components/ReferralRewardsPanel"));
+const CommunityPublisher = lazy(() => import("./components/community/CommunityPublisher"));
+
+function CommunityLoginLayer({active, children}) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!active) return;
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [active]);
+  return active
+    ? <dialog ref={ref} className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none border-0 bg-transparent p-0 text-text-primary" aria-label="登录广场账户" onCancel={event => event.preventDefault()}>{children}</dialog>
+    : children;
+}
 
 const API_BASE = "/api";
 
@@ -161,16 +184,18 @@ const MODE_META = {
 
 function readStudioArea() {
   const area = new URLSearchParams(window.location.search).get("area");
-  return ["canvas", "ppt", "image", "music", "video", "tavern", "materials", "models"].includes(area) ? area : "home";
+  return ["canvas", "ppt", "image", "music", "video", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
 }
 
 export default function App() {
+  const topbarPreference = useWorkspaceTopbar();
   const [classicWorkspace] = useState(() => new URLSearchParams(window.location.search).get("workspace") === "classic");
   const [studioArea, updateStudioArea] = useState(readStudioArea);
   const [guideResourcesOpen, setGuideResourcesOpen] = useState(false);
   const setStudioArea = useCallback(next => {
     if (readStudioArea() !== next) {
       const url = new URL(window.location.href);
+      if (next !== "community") url.searchParams.delete("post");
       if (next === "home") url.searchParams.delete("area");
       else url.searchParams.set("area", next);
       window.history.pushState(window.history.state, "", url.pathname + url.search + url.hash);
@@ -211,6 +236,8 @@ export default function App() {
   const [videoActiveCount, setVideoActiveCount] = useState(0);
   const [videoHistoryRestore, setVideoHistoryRestore] = useState(null);
   const [musicHistoryRestore, setMusicHistoryRestore] = useState(null);
+  const [communityImport, setCommunityImport] = useState(null);
+  const finishCommunityImport = useCallback(id => setCommunityImport(current => current?.id === id ? null : current), []);
   const [isExporting, setIsExporting] = useState(false);
   const [downloadError, setDownloadError] = useState(null);
   const [downloadingImages, setDownloadingImages] = useState(new Set());
@@ -231,6 +258,54 @@ export default function App() {
   const [accountLoading, setAccountLoading] = useState(false);
   const [accountError, setAccountError] = useState("");
   const sessionRef = useRef(null);
+  const imageService = useMemo(() => ({billingMode, providerOrigin:providerOrigin(providerConfig.endpoint)}),[billingMode,providerConfig.endpoint]);
+  const remixModel = useRef(null);
+  const handleImageModelChange = useCallback((model) => {
+    if (billingMode === "platform") {
+      setPlatformModel(model);
+      return;
+    }
+    const nextConfig = { ...providerConfig, model };
+    saveProviderConfig(nextConfig);
+    setProviderConfig(nextConfig);
+  }, [billingMode, providerConfig]);
+  useEffect(() => {
+    function remix({detail: post}) {
+      if (!post?.id) return;
+      const identity = sessionRef.current?.user?.id || 'guest';
+      const id = createRequestId();
+      if (post.kind === 'character' || post.kind === 'worldbook') {
+        setCommunityImport({id, identity, post});
+        setStudioArea('tavern');
+        return;
+      }
+      const params = post.parameters || {};
+      const text = post.prompt || (typeof post.content === 'string' ? post.content : '');
+      if (post.kind === 'music' || post.kind === 'video') {
+        const parameters = {...params, model:post.model};
+        const restore = post.kind === 'music' ? setMusicHistoryRestore : setVideoHistoryRestore;
+        restore({id, identity, community:true, entry:{prompt:text, parameters}});
+        setStudioArea(post.kind);
+      } else if (post.kind === 'image' || post.kind === 'prompt') {
+        const settings = restoreCommunityImage(post, billingMode === 'own_key' ? providerConfig.model : DEFAULT_PLATFORM_MODEL, imageService);
+        const currentModel = billingMode === 'platform' ? platformModel : providerConfig.model;
+        remixModel.current = settings.model !== currentModel ? settings.model : null;
+        pendingReferenceBatch.current?.abort();
+        pendingReferenceBatch.current = null;
+        referenceFilesRef.current = [];
+        setPreparingReferences(false); setReferenceFiles([]); setReferenceFeedback(null);
+        setTavernBackgroundTarget(null); setPrompt(text); setActivePreset(null);
+        if (settings.model !== currentModel) handleImageModelChange(settings.model);
+        setImageResolution(settings.resolution);
+        setImageOutputFormat(settings.outputFormat); setCount(settings.count); setSize(settings.size);
+        if (settings.customSize) setCustomSize(settings.customSize);
+        setMode('create'); setStudioArea('image');
+      } else return;
+      setNotice('已填入同款创作设置，请确认后生成。');
+    }
+    window.addEventListener('posterflow:remix', remix);
+    return () => window.removeEventListener('posterflow:remix', remix);
+  }, [setStudioArea, billingMode, providerConfig.model, platformModel, handleImageModelChange, imageService]);
   const imageTaskStore = useMemo(() => createImageTaskStore(IMAGE_TASK_LIMIT, session?.user?.id || "guest"), [session?.user?.id]);
   const imageTaskStoreRef = useRef(imageTaskStore);
   imageTaskStoreRef.current = imageTaskStore;
@@ -250,6 +325,9 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signIn");
   const [authReady, setAuthReady] = useState(!supabaseConfigured);
+  useEffect(() => {
+    if (authReady) activateLocalWorksOwner(session?.user?.id || "guest");
+  }, [authReady, session?.user?.id]);
   const [invitationCode, setInvitationCode] = useState(() => invitationFromSearch(window.location.search));
   const invitationOpened = useRef(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -266,6 +344,18 @@ export default function App() {
   const [imageRecoveryPaused,setImageRecoveryPaused] = useState(false);
   const closeImageTasks = useCallback(()=>setImageTasksOpen(false),[]);
   const [communityOpen, setCommunityOpen] = useState(false);
+  const [communityDraft, setCommunityDraft] = useState(null);
+  const [communityPublished, setCommunityPublished] = useState(null);
+  useEffect(() => {
+    function openPublisher(event) {
+      setCommunityDraft({owner:sessionRef.current?.user?.id || null, value:event.detail || {}});
+    }
+    window.addEventListener('posterflow:publish', openPublisher);
+    return () => window.removeEventListener('posterflow:publish', openPublisher);
+  }, []);
+  useEffect(() => {
+    if (communityDraft?.owner && communityDraft.owner !== session?.user?.id) setCommunityDraft(null);
+  }, [communityDraft,session?.user?.id]);
 
   useEffect(() => {
     if (!authReady || invitationOpened.current || !invitationCode) return;
@@ -312,6 +402,7 @@ export default function App() {
   );
 
   useEffect(() => { clearImageUrlCache(); }, [session?.user?.id]);
+  const communityAccess = useCommunityAccess(authReady && (studioArea === 'community' || Boolean(communityDraft)), authHeaders, session?.user?.id || 'guest');
 
   const refreshAccount = useCallback(async (activeSession) => {
     const targetSession = activeSession || sessionRef.current;
@@ -426,6 +517,10 @@ export default function App() {
   const canvasAllowedRef = useRef(canvasAllowed);
   canvasAllowedRef.current = canvasAllowed;
   const apimartSpec = imageResolutionSpec(activeImageModel);
+  const availableRatios = useMemo(() => imageRatioKeys(activeImageModel,imageService),[activeImageModel,imageService]);
+  useEffect(() => {
+    setSize(previous => !previous || previous === 'custom' || availableRatios.includes(previous) ? previous : '');
+  }, [availableRatios]);
   const routedImageSpec = apimartImageModel(activeImageModel);
   const imagePriceResolution = size === "custom" && ["seedream-5-5", "seedream-5-0-pro"].includes(activeImageModel)
     ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : imageResolution;
@@ -451,9 +546,11 @@ export default function App() {
   }, [apimartSpec, gifMode, mode]);
   useEffect(() => {
     if (!apimartSpec) return;
-    setCount(previous => apimartSpec.value.startsWith('gpt-image-2.6-') ? 1 : Math.min(previous, apimartSpec.maxCount));
+    const restored = remixModel.current === apimartSpec.value;
+    remixModel.current = null;
+    setCount(previous => !restored && apimartSpec.value.startsWith('gpt-image-2.6-') ? 1 : Math.min(previous, apimartSpec.maxCount));
     if (apimartSpec.value === "seedream-5-0-lite" || apimartSpec.customSize === false) setSize(previous => previous === "custom" ? "" : previous);
-    if (!apimartSpec.automaticResolution) setImageResolution(apimartSpec.resolutions[0]);
+    if (!apimartSpec.automaticResolution && !restored) setImageResolution(apimartSpec.resolutions[0]);
   }, [apimartSpec]);
   // 平台积分模式不向用户暴露实际中转站/服务商域名；自带 Key 模式仍显示用户自己的配置。
   const providerName = billingMode === "platform" ? "平台图片服务" : getProviderDisplayName(providerConfig, serverProvider.host);
@@ -518,12 +615,21 @@ export default function App() {
     setNotice(`正在送入画布：${uniqueFilenames.length} 张图片`);
   }, [setStudioArea]);
 
-  const handleCanvasGenerated = useCallback(({ image, prompt: generatedPrompt }) => {
-    selectedTaskRef.current = "";
+  const captureCompletedImage = useCallback((task, historical = false) => {
+    if ((sessionRef.current?.user?.id || "guest") !== imageTaskStore.identity || imageTaskStoreRef.current !== imageTaskStore) return;
+    captureImageTask(imageTaskStore.identity, task, { authenticated: imageTaskStore.identity !== "guest", headers: authHeaders }, historical);
+  }, [authHeaders, imageTaskStore]);
+
+  const handleCanvasGenerated = useCallback(({ image, prompt: generatedPrompt, requestId, model, billingMode: resultBillingMode, parameters, createdAt }) => {
+    if (imageTaskStoreRef.current !== imageTaskStore) return;
+    const resultTask = {id:requestId, status:"completed", images:[image], prompt:generatedPrompt, model, billingMode:resultBillingMode, parameters, createdAt};
+    imageTaskStore.importJobs([resultTask]);
+    captureCompletedImage(resultTask);
+    selectedTaskRef.current = requestId;
     setImages([image]);
     setCurrentPrompt(generatedPrompt);
     setError(null); setSelectedImages(new Set());
-  }, []);
+  }, [captureCompletedImage, imageTaskStore]);
 
   const handleReferenceAdd = useCallback(async (files) => {
     if (!files.length || materialReferenceSpec.current.disabled || pendingReferenceBatch.current) return;
@@ -587,7 +693,7 @@ export default function App() {
   }, []);
   const handleBackgroundImportHandled = useCallback((id, result) => {
     setTavernBackgroundImports(previous => previous.filter(item => item.id !== id));
-    setNotice(result.ok ? '图片已存入酒馆背景库，可返回酒馆切换使用。' : `背景入库未完成：${result.error} 生成原图仍在画廊，可稍后点击「存入酒馆背景库」重试，不需重新生图。`);
+    setNotice(result.ok ? '图片已存入酒馆背景库，可返回酒馆切换使用。' : `背景入库未完成：${result.error} 可在画廊下载原图，再到酒馆「背景库」选择「导入本地图片」。`);
   }, []);
   const handleStartImage = useCallback((text, context) => {
     const identity = sessionRef.current?.user?.id || 'guest';
@@ -645,7 +751,15 @@ export default function App() {
     }
     const requestId = createRequestId(), store = imageTaskStore;
     const backgroundTarget = !previousImage && tavernBackgroundTarget?.identity === store.identity ? tavernBackgroundTarget : null;
+    const body = { prompt: taskPrompt.trim(), request_id: requestId,
+      ...(previousImage ? { previous_image: previousImage, ...(apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
+      ...(size ? { size } : {}),
+      ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
+      quality: "auto", ...(previousImage ? { canvas_workflow: "iterative" } : {}), ...(billingMode === "platform" ? { platform_model: platformModel } : {}),
+      ...(apimartSpec && !apimartSpec.automaticResolution ? { resolution: imageResolution } : {}),
+      ...(apimartSpec?.outputFormats ? {output_format: imageOutputFormat} : {}) };
     if (!store.start(requestId, { prompt: taskPrompt.trim(), model: activeImageModel, billingMode,
+      parameters: {...workParameters(body), reference_count:previousImage ? 1 : referenceSpec.disabled ? 0 : referenceFiles.length},
       route:routedImageSpec ? usesBuyToken(activeImageModel,providerHeaders)?'buytoken':'apimart' : 'legacy',
       backgroundName:backgroundTarget?.name })) {
       setNotice("已有 3 个生图任务正在运行，完成一个后可继续提交。"); return;
@@ -667,6 +781,7 @@ export default function App() {
       store.finish(requestId, { images: data.images || [], prompt: data.prompt || taskPrompt });
       const refunded = getRefundedImageTask(store, requestId);
       if (refunded) { if (selected()) {setImages([]);setError(refunded.error);} return; }
+      if (live()) captureCompletedImage(getCompletedImageTask(store, requestId));
       if (selected()) { setImages(data.images || []); setCurrentPrompt(data.prompt || taskPrompt); setError(null); }
       if (live() && backgroundTarget && data.images?.length) queueTavernBackgrounds(data.images.map(image => image.filename), backgroundTarget.name, requestId, backgroundTarget.identity);
     };
@@ -681,13 +796,6 @@ export default function App() {
       if (live()) setReferenceUploads(items => items.filter(item => item.requestId !== requestId));
     };
     try {
-      const body = { prompt: taskPrompt.trim(), request_id: requestId,
-        ...(previousImage ? { previous_image: previousImage, ...(apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
-        ...(size ? { size } : {}),
-        ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
-        quality: "auto", ...(previousImage ? { canvas_workflow: "iterative" } : {}), ...(billingMode === "platform" ? { platform_model: platformModel } : {}),
-        ...(apimartSpec && !apimartSpec.automaticResolution ? { resolution: imageResolution } : {}),
-        ...(apimartSpec?.outputFormats ? {output_format: imageOutputFormat} : {}) };
       if (!previousImage && !referenceSpec.disabled && referenceFiles.length) {
         uploadingReferences = true;
         paths = await uploadReferenceFiles(referenceFiles, { headers: referenceUploadHeaders, onUploadProgress: updateUpload });
@@ -746,17 +854,18 @@ export default function App() {
     }
   }, [activeImageModel, apimartSpec, routedImageSpec, authHeaders, billingMode, count, customSize.height, customSize.width,
     imageResolution, imageOutputFormat, gifMode, imageTaskStore, platformModel, providerConfigured, providerHeaders, referenceFiles,
-    referenceSpec.disabled, referenceSpec.limit, referenceUploadHeaders, refreshAccount, requireGenerationAccess, session?.user?.id, size, tavernBackgroundTarget, queueTavernBackgrounds]);
+    referenceSpec.disabled, referenceSpec.limit, referenceUploadHeaders, refreshAccount, requireGenerationAccess, session?.user?.id, size, tavernBackgroundTarget, queueTavernBackgrounds, captureCompletedImage]);
 
   const handleGenerate = useCallback(() => runImageTask(prompt,
     mode === "iterative" && images.length ? images[0].filename : null), [runImageTask, prompt, mode, images]);
   const handleModify = useCallback((text, previousImage) => runImageTask(text, previousImage), [runImageTask]);
   const viewImageTask = useCallback(task => {
+    captureCompletedImage(task, true);
     selectedTaskRef.current = task.id;
     setImages(task.images || []); setCurrentPrompt(task.prompt); setError(task.error || null);
     setSelectedImages(new Set()); setMode('create'); setStudioArea("image"); setImageTasksOpen(false);
     setImageTaskFocus(value=>value+1);
-  }, [setStudioArea]);
+  }, [setStudioArea, captureCompletedImage]);
 
   useEffect(()=>{
     if(!imageTaskFocus)return;
@@ -790,11 +899,13 @@ export default function App() {
         const headers = {...CLIENT_HEADERS, Authorization:`Bearer ${data.session.access_token}`, 'X-Billing-Mode':'platform'};
         const result = await listImageTasks(headers, signal);
         if (!live()) return;
+        const waitingIds = store.getSnapshot().filter(task => task.status === "pending").map(task => task.id);
         const selected = syncImageTaskSelection(store, result.jobs, {
           currentStore: imageTaskStoreRef.current,
           currentOwner: sessionRef.current?.user?.id || 'guest',
           selectedId: selectedTaskRef.current,
         });
+        for (const id of waitingIds) captureCompletedImage(getCompletedImageTask(store, id));
         setImageTasksWarning(result.warning);
         if (selected) {
           setImages(selected.images);
@@ -809,7 +920,7 @@ export default function App() {
       }
     })();
     return request.promise;
-  },[imageTaskStore,session?.user?.id,authHeaders,refreshAccount]);
+  },[imageTaskStore,session?.user?.id,authHeaders,refreshAccount,captureCompletedImage]);
 
   useEffect(()=>{
     const controller=new AbortController();
@@ -864,12 +975,14 @@ export default function App() {
       }
       const alreadyCompleted=getCompletedImageTask(store,task.id);
       if(alreadyCompleted){
+        captureCompletedImage(alreadyCompleted, true);
         if(selectedTaskRef.current===task.id){setImages(alreadyCompleted.images);setError(null);}
         return;
       }
       if((data?.job?.status==='completed' || data?.status==='succeeded') && data?.images?.length){
         terminal = true;
         store.finish(task.id,{images:data.images,prompt:task.prompt});
+        captureCompletedImage(getCompletedImageTask(store,task.id));
         if(selectedTaskRef.current===task.id){setImages(data.images);setError(null);}
         if(task.backgroundName)queueTavernBackgrounds(data.images.map(image=>image.filename),task.backgroundName,task.id,store.identity);
         announce('已找回原任务图片，可点击“查看结果”并下载；没有重新生图。');
@@ -910,7 +1023,7 @@ export default function App() {
       }
     }
     finally{imageQueries.current.delete(key);}
-  },[imageTaskStore,authHeaders,billingMode,providerConfig,providerHeaders,queueTavernBackgrounds,refreshAccount]);
+  },[imageTaskStore,authHeaders,billingMode,providerConfig,providerHeaders,queueTavernBackgrounds,refreshAccount,captureCompletedImage]);
 
   // Track IDs rather than whole snapshots: status refreshes must not reset the
   // 15-second timer, but a newly restored task must wake an expired scheduler.
@@ -943,16 +1056,6 @@ export default function App() {
     setError(null);
     setNotice("图片服务配置已保存到当前标签页");
   }, []);
-
-  const handleImageModelChange = useCallback((model) => {
-    if (billingMode === "platform") {
-      setPlatformModel(model);
-      return;
-    }
-    const nextConfig = { ...providerConfig, model };
-    saveProviderConfig(nextConfig);
-    setProviderConfig(nextConfig);
-  }, [billingMode, providerConfig]);
 
   const handleClearProvider = useCallback(() => {
     clearProviderConfig();
@@ -1047,7 +1150,11 @@ export default function App() {
     return () => window.removeEventListener("keydown", handler);
   }, [handleGenerate, mode, classicWorkspace, studioArea]);
 
+  const promptAssistantSession = useMemo(() => ({
+    owner: session?.user?.id, authHeaders, refresh: refreshAccount, login: () => setAuthOpen(true),
+  }), [session?.user?.id, authHeaders, refreshAccount]);
   return (
+    <PromptAssistSession.Provider value={promptAssistantSession}>
     <div className={`min-h-dvh bg-bg-primary text-text-primary lg:h-dvh lg:overflow-hidden ${classicWorkspace ? "subtle-grid" : "studio-app"}`}>
       <div className="flex min-h-dvh flex-col lg:h-dvh lg:flex-row">
         {classicWorkspace ? <Sidebar
@@ -1100,6 +1207,7 @@ export default function App() {
             <span className="text-text-muted">可以切换工作区继续创作</span>
           </div>}
           <div className={`studio-image-workspace ${classicWorkspace || studioArea === "image" ? "" : "studio-is-hidden"}`}>
+          <WorkspaceTopbar preference={topbarPreference}>
           <header className="border-b border-border-subtle bg-bg-primary/92 px-4 py-3 backdrop-blur lg:px-6">
             <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
               <div className="flex min-w-0 items-center gap-3">
@@ -1156,6 +1264,7 @@ export default function App() {
               </div>
             </div>
           </header>
+          </WorkspaceTopbar>
 
           {mode === "canvas" && (
             <>
@@ -1206,11 +1315,12 @@ export default function App() {
             }
           >
             <section className="flex min-h-0 flex-col gap-4 lg:overflow-y-auto lg:pr-1">
-              {tavernBackgroundTarget && <div className="rounded-lg border border-accent/35 bg-accent/5 p-4" role="region" aria-label="酒馆背景创作"><p className="text-sm font-semibold text-text-primary">为故事生成一处风景</p><p className="mt-2 text-xs leading-6 text-text-secondary">已带入当前剧情。可修改提示词、模型和参数，生成按当前生图价格收费；成功图片自动存入你的酒馆背景库。失败入库可从画廊重试，无需再次生成。</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setStudioArea('tavern')} className="min-h-11 rounded-md border border-accent/40 px-3 text-xs text-accent">返回 AI 酒馆</button><button type="button" onClick={() => setTavernBackgroundTarget(null)} className="min-h-11 rounded-md px-3 text-xs text-text-muted">结束背景创作</button></div></div>}
+              {tavernBackgroundTarget && <div className="rounded-lg border border-accent/35 bg-accent/5 p-4" role="region" aria-label="酒馆背景创作"><p className="text-sm font-semibold text-text-primary">为故事生成一处风景</p><p className="mt-2 text-xs leading-6 text-text-secondary">已带入当前剧情。可修改提示词、模型和参数，生成按当前生图价格收费。生成的图片会自动存入你的酒馆背景库。</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setStudioArea('tavern')} className="min-h-11 rounded-md border border-accent/40 px-3 text-xs text-accent">返回 AI 酒馆</button><button type="button" onClick={() => setTavernBackgroundTarget(null)} className="min-h-11 rounded-md px-3 text-xs text-text-muted">结束背景创作</button></div></div>}
               {classicWorkspace && <PresetLibrary activePresetId={activePreset?.id} onApplyPreset={handleApplyPreset} />}
               <PromptEditor
                 imageModel={activeImageModel}
                 imageResolution={imagePriceResolution}
+                shareParameters={communityImageParameters({size,customSize,resolution:imagePriceResolution,outputFormat:imageOutputFormat,count}, apimartSpec, imageService)}
                 imageReferenceCount={referenceFiles.length || (mode === "iterative" && images.length ? 1 : 0)}
                 onImageModelChange={handleImageModelChange}
                 billingMode={billingMode}
@@ -1241,6 +1351,7 @@ export default function App() {
               />
               <ParameterPanel
                 billingMode={billingMode}
+                availableRatios={availableRatios}
                 apimartSpec={apimartSpec}
                 resolution={imageResolution}
                 outputFormat={imageOutputFormat}
@@ -1260,9 +1371,7 @@ export default function App() {
 
             <section ref={imageGalleryRef} tabIndex={-1} aria-label="当前生图结果与状态" className="flex min-h-[620px] min-w-0 scroll-mt-4 flex-col gap-3 outline-none lg:min-h-0">
               <Gallery
-                onSaveTavernBackground={classicWorkspace ? undefined : filename => queueTavernBackgrounds([filename])}
-                tavernBackgroundImports={tavernBackgroundImports}
-                billingMode={billingMode}
+                billingMode={selectedImageTask?.billingMode ?? billingMode}
                 images={images}
                 isGenerating={isGenerating}
                 error={error}
@@ -1287,7 +1396,7 @@ export default function App() {
                 onCopyPrompt={handleCopyPrompt}
                 onRetry={handleGenerate}
                 onQueryTask={() => {const task=imageTasks.find(item=>item.id===selectedTaskRef.current);if(task)return queryImageTask(task);setImageTasksOpen(true);}}
-                providerModel={hasBrowserProvider ? providerConfig.model : "服务器默认模型"}
+                providerModel={selectedImageTask?.model || (hasBrowserProvider ? providerConfig.model : "服务器默认模型")}
                 presetName={activePreset?.name}
                 presetCategory={activePreset?.category}
                 authenticated={Boolean(session)}
@@ -1299,9 +1408,11 @@ export default function App() {
           </div>
           {!classicWorkspace && <div className={`studio-workspace-host ${studioArea === "image" ? "studio-is-hidden" : ""}`}>
             <Suspense fallback={<div className="flex flex-1 items-center justify-center p-16 text-text-muted">正在打开创作空间…</div>}>
-              <StudioWorkspace key={session?.user?.id || "guest"} area={studioArea} onAreaChange={setStudioArea}
+              <StudioWorkspace key={session?.user?.id || "guest"} area={studioArea} onAreaChange={setStudioArea} topbarPreference={topbarPreference}
+                communityImport={communityImport} onCommunityImportHandled={finishCommunityImport}
                 canvasGenerationContext={canvasGenerationContext} authReady={authReady}
                 onGuideResourcesChange={setGuideResourcesOpen}
+                communityAccess={communityAccess} communityPublished={communityPublished} onCommunityPublishedShown={setCommunityPublished}
                 username={account?.profile?.username} identity={session?.user?.id || "guest"} authHeaders={authHeaders} session={session} account={account} accountLoading={accountLoading} onLogin={() => setAuthOpen(true)} onAccountRefresh={refreshAccount} onTaskActivity={setMusicActiveCount} onVideoTaskActivity={setVideoActiveCount} musicHistoryRestore={musicHistoryRestore} videoHistoryRestore={videoHistoryRestore} onImportCompanion={importCompanion} presetLibrary={<PresetLibrary activePresetId={activePreset?.id} onApplyPreset={preset => { handleApplyPreset(preset); setMode("create"); setStudioArea("image"); }} />} onStartImage={handleStartImage} backgroundImport={tavernBackgroundImports[0]} onBackgroundImportHandled={handleBackgroundImportHandled} />
             </Suspense>
           </div>}
@@ -1339,13 +1450,19 @@ export default function App() {
         onClose={() => setShowProviderSettings(false)}
       />
 
-      <AuthModal open={authOpen} initialMode={authMode} initialInvitationCode={invitationCode} onRegistered={clearInvitation} onClose={signedInOwner => {
+      <CommunityLoginLayer active={authOpen && Boolean(communityDraft)}><AuthModal open={authOpen} initialMode={authMode} initialInvitationCode={invitationCode} onRegistered={clearInvitation} onClose={signedInOwner => {
         if (signedInOwner) confirmGuestCanvasLogin(signedInOwner);
         else forgetGuestCanvasLogin();
         setAuthOpen(false);
         setAuthMode("signIn");
-      }} onNotice={setNotice} />
+      }} onNotice={setNotice} /></CommunityLoginLayer>
       <CommunityQrModal open={communityOpen} onClose={() => setCommunityOpen(false)} />
+      {communityDraft && !authOpen && <Suspense fallback={null}><CommunityPublisher draft={communityDraft.value} access={communityAccess} headers={authHeaders} stayInWorkspace={classicWorkspace || studioArea !== 'community'}
+        onLogin={() => setAuthOpen(true)} onClose={() => setCommunityDraft(null)} onPublished={post => {
+          setCommunityDraft(null);
+          setNotice('作品已发布到广场');
+          if (!classicWorkspace) { setCommunityPublished(post); setStudioArea('community'); }
+        }} /></Suspense>}
       <AccountPanel open={accountOpen} account={account} loading={accountLoading} onClose={() => setAccountOpen(false)} onSignOut={handleSignOut} onDelete={handleDeleteAccount} onOpenRecharge={() => { setAccountOpen(false); setRechargeOpen(true); }} onOpenReferrals={() => { setAccountOpen(false); setReferralsOpen(true); }} />
       <AdminMetricsPanel open={metricsOpen} authHeaders={authHeaders} onClose={() => setMetricsOpen(false)} />
       <RechargePanel key={`recharge:${session?.user?.id || "guest"}`} open={rechargeOpen} onClose={() => setRechargeOpen(false)} session={session} account={account} authHeaders={authHeaders} onLogin={() => {setRechargeOpen(false);setAuthOpen(true);}} onAccountRefresh={refreshAccount} />
@@ -1390,5 +1507,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </PromptAssistSession.Provider>
   );
 }

@@ -1,9 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronRight, Copy, History, Loader2, RefreshCw, SquarePen, X } from "lucide-react";
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Check, ChevronRight, Copy, FolderOpen, History, Loader2, RefreshCw, SquarePen, X } from "lucide-react";
 import { cleanPromptHistory, readGuestPrompts, HISTORY_PREVIEW_WINDOW_MS } from "../lib/promptHistory";
 import HistoryImagePreviews from "./HistoryImagePreviews";
 
+const LocalWorksPanel = lazy(() => import("./LocalWorksPanel"));
+
 export default function PromptHistoryPanel({ open, userId, authHeaders, onClose, onUsePrompt, onOpenImageTasks }) {
+  const [view, setView] = useState("history");
   const [entries, setEntries] = useState([]);
   const [cursor, setCursor] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -37,8 +40,11 @@ export default function PromptHistoryPanel({ open, userId, authHeaders, onClose,
     return () => { active.current?.abort(); active.current = null; };
   }, [open, load]);
   useEffect(() => {
+    if (!open) setView("history");
+  }, [open]);
+  useEffect(() => {
     if (!open) return;
-    const onKey = event => { if (event.key === "Escape") onClose(); };
+    const onKey = event => { if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]")) onClose(); };
     const refreshOnFocus = () => setEntries(current => cleanPromptHistory(current));
     document.addEventListener("keydown", onKey); window.addEventListener("focus", refreshOnFocus);
     // Expire visible text too if the window remains open across the cutoff.
@@ -53,7 +59,28 @@ export default function PromptHistoryPanel({ open, userId, authHeaders, onClose,
   if (!open) return null;
   return <div className="fixed inset-0 z-[114] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="prompt-history-title">
     <section className="flex max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-lg border border-border-default bg-bg-secondary shadow-2xl sm:rounded-lg">
-      <header className="flex items-start justify-between gap-3 border-b border-border-subtle p-5"><div className="flex gap-3"><span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent/30 bg-accent/10 text-accent"><History size={20} /></span><div><p className="mb-1 flex items-center gap-1 text-xs text-text-muted">资料与工具<ChevronRight size={12} /></p><h2 id="prompt-history-title" className="text-base font-semibold text-text-primary">历史记录</h2><p className="mt-1 text-xs leading-5 text-text-muted">近七天的图像、音乐与视频提示词 · {userId ? "当前账号" : "当前浏览器"}</p></div></div><div className="flex shrink-0 gap-1"><button type="button" aria-label="刷新提示词历史" disabled={loading} onClick={() => load()} className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-text-muted hover:bg-bg-elevated disabled:opacity-50"><RefreshCw size={17} className={loading ? "animate-spin-soft" : ""} /></button><button type="button" aria-label="关闭历史记录" onClick={onClose} className="flex min-h-11 min-w-11 items-center justify-center rounded-md text-text-muted hover:bg-bg-elevated"><X size={18} /></button></div></header>
+      <header className="flex shrink-0 items-start justify-between gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-10 shrink-0 place-items-center rounded-lg border border-accent/30 bg-accent/10 text-accent"><History size={20} /></span>
+          <div><p className="mb-1 flex items-center gap-1 text-xs text-text-muted">资料与工具<ChevronRight size={12} /></p>
+            <h2 id="prompt-history-title" className="text-base font-semibold text-text-primary">历史记录</h2>
+          </div>
+        </div>
+        <div className="flex shrink-0 gap-1">
+          {view === "history" && <button type="button" aria-label="刷新提示词历史" disabled={loading} onClick={() => load()} className="grid size-11 place-items-center rounded-md text-text-muted hover:bg-bg-elevated disabled:opacity-50"><RefreshCw size={17} className={loading ? "animate-spin-soft" : ""} /></button>}
+          <button type="button" aria-label="关闭历史记录" onClick={onClose} className="grid size-11 place-items-center rounded-md text-text-muted hover:bg-bg-elevated"><X size={18} /></button>
+        </div>
+      </header>
+      <div role="group" aria-label="历史记录视图" className="mt-4 flex shrink-0 gap-2 border-b border-border-subtle px-4 sm:px-5">
+        {[["history", "近七天提示词", History], ["library", "本机作品库", FolderOpen]].map(([id, label, Icon]) =>
+          <button key={id} type="button" aria-pressed={view === id} onClick={() => setView(id)}
+            className="inline-flex min-h-11 items-center gap-2 border-b-2 border-transparent px-2 text-sm text-text-muted hover:text-text-primary aria-pressed:border-accent aria-pressed:text-text-primary sm:px-4">
+            <Icon size={16} aria-hidden="true" />{label}
+          </button>)}
+      </div>
+      {view === "library" ? <Suspense fallback={<p role="status" className="p-5 text-sm text-text-muted">正在打开本机作品库…</p>}>
+        <LocalWorksPanel key={userId || "guest"} owner={userId || "guest"} />
+      </Suspense> :
       <div className="min-h-0 space-y-3 overflow-y-auto p-4 sm:p-5">
         {onOpenImageTasks && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/30 bg-accent/8 p-3"><p className="text-sm leading-6 text-text-secondary">生成未完成或刷新后找不到图片？</p><button type="button" onClick={onOpenImageTasks} className="min-h-11 rounded-md bg-accent px-4 text-sm font-medium text-white hover:bg-accent-hover">生图任务 · 查询与查看结果</button></div>}
         <p className="rounded-md border border-accent/20 bg-accent/5 p-3 text-xs leading-6 text-text-secondary">{userId ? "图片预览仅保留 12 小时，点击后加载小尺寸缩略图，不读取原图。提示词仍保留 7 天。" : "当前浏览器保留近 7 天提示词；登录后可查看账号最近 12 小时的图片预览。"}</p>
@@ -69,7 +96,7 @@ export default function PromptHistoryPanel({ open, userId, authHeaders, onClose,
         </article>)}
         {loading && <p className="flex items-center justify-center gap-2 py-6 text-sm text-text-muted" role="status"><Loader2 size={17} className="animate-spin-soft" />正在加载提示词…</p>}
         {cursor && !loading && <button type="button" onClick={() => load(cursor)} className="min-h-11 w-full rounded-md border border-border-default text-sm text-text-secondary hover:bg-bg-elevated">加载更多</button>}
-      </div>
+      </div>}
     </section>
   </div>;
 }

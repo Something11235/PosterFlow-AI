@@ -1,3 +1,4 @@
+import PromptAssistButton from "./PromptAssistButton";
 import React, { useState } from "react";
 import {
   AlertTriangle,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import CommunityPublishButton from "./community/CommunityPublishButton";
 import BackupImageDownload from "./BackupImageDownload";
 import GalleryImagePreview from "./GalleryImagePreview";
 import { isPendingImageTaskError } from "../lib/imageTaskRecovery";
@@ -42,8 +44,6 @@ export default function Gallery({
   onDismissDownloadError,
   isExporting = false,
   onAddToCanvas,
-  onSaveTavernBackground,
-  tavernBackgroundImports = [],
   onCopyPrompt,
   onRetry,
   onQueryTask,
@@ -79,6 +79,7 @@ export default function Gallery({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
+          <CommunityPublishButton draft={{kind:"image"}}>发布已有图片</CommunityPublishButton>
           {(currentPrompt || hasImages) && (
             <button
               type="button"
@@ -236,7 +237,7 @@ export default function Gallery({
                     </div>
                   </div>
                   <div className="px-3 pb-3">
-                    {onSaveTavernBackground && <button type="button" onClick={() => onSaveTavernBackground(img.filename)} disabled={tavernBackgroundImports.some(item => item.filename === img.filename)} className="mb-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-md border border-accent/35 bg-accent/5 px-3 text-xs text-accent transition hover:bg-accent/10 disabled:opacity-50"><ImagePlus size={15} />{tavernBackgroundImports.some(item => item.filename === img.filename) ? '正在存入背景库…' : '存入酒馆背景库'}</button>}
+                    {requestId && billingMode === "platform" && <CommunityPublishButton draft={{kind:"image", source_id:requestId, asset_index:index, title:currentPrompt?.slice(0,60)}} />}
                     <BackupImageDownload filename={img.filename} authenticated={authenticated} authHeaders={authHeaders} />
                     <p className="mt-2 text-xs leading-5 text-text-muted">若网络不佳或下载失败，请点击“备用下载”。</p>
                   </div>
@@ -254,6 +255,7 @@ export default function Gallery({
               <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
                 <RefreshCw size={17} className="text-accent" />
                 迭代修改
+                <PromptAssistButton value={modifyText} onApply={setModifyText} purpose="image" fieldLabel="图像迭代修改要求" maxLength={6000} />
               </div>
               <button
                 type="button"

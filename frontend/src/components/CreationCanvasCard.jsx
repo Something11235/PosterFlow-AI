@@ -82,7 +82,7 @@ export default function CreationCanvasCard({
     {isGeneration && quote && <CanvasNodeParameters title={node.title} quote={quote} disabled={isPending || working}
       onModelChange={model => onModelChange(node.id, model)} onChange={(key, value) => onParamChange(node.id, quote.model, key, value)} />}
     <footer className="cc-node-footer">
-      {node.type === "prompt" ? <><button type="button" onClick={() => onAssist(node.id)}><Sparkles size={13}/>AI 助写</button><span>{draft.length} / 6000</span></>
+      {node.type === "prompt" ? <><button type="button" title="Prompt Engineering Patterns · ZenStory" onClick={() => onAssist(node.id)}><Sparkles size={13}/>AI 助写 <small>Patterns + ZenStory</small></button><span>{draft.length} / 6000</span></>
       : node.type === "reference" ? <><span title={node.filename}>{node.filename || "参考素材"}</span><button onClick={() => uploader.current?.click()}>{hasMedia ? "替换" : "选择"}</button></>
       : isGeneration ? <><span title={quote?.error || [cost, reservation, quote?.model].filter(Boolean).join(" · ")}>{quote?.error || reservation || cost || (quote?.needsDuration ? "待核对报价" : stateText)}</span>{isPreparing ? <button className="cc-run"
         onClick={() => onCancel(node.id,node.run.requestId)}><X size={12}/>取消准备</button> : <button className="cc-run" disabled={working || Boolean(quote?.error && !isPending)}

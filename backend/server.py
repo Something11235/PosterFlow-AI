@@ -10,6 +10,8 @@ import sys
 
 def _load_local_env():
     """Load the project-root .env during local development, without overriding process env."""
+    if os.getenv("POSTERFLOW_COMMUNITY_PREVIEW") == "1" and not os.getenv("VERCEL"):
+        return
     env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
     if not os.path.isfile(env_path):
         return
@@ -43,6 +45,7 @@ from flask import Flask, g, jsonify, make_response, redirect, render_template, r
 from flask_cors import CORS
 
 try:
+    from backend import announcement_images
     from backend.prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters
     from backend.provider_errors import describe_provider_rejection
     from backend.password_recovery import password_recovery
@@ -62,6 +65,7 @@ try:
     )
     from backend.payment_service import PaymentError, configured_payment_channels, create_checkout, parse_alipay_callback, parse_wechat_callback
 except ModuleNotFoundError:  # Allows `python backend/server.py` in local development.
+    import announcement_images
     from prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters
     from provider_errors import describe_provider_rejection
     from password_recovery import password_recovery
@@ -87,6 +91,8 @@ DATA_DIR = os.path.abspath(os.getenv("DATA_DIR", APP_DIR))
 SAVE_FOLDER = os.path.join(DATA_DIR, "outputs")
 LEGACY_HISTORY_FILE = os.path.join(DATA_DIR, "history.json")
 FRONTEND_BUILD = os.path.join(APP_DIR, "..", "frontend", "dist")
+if os.getenv("POSTERFLOW_COMMUNITY_PREVIEW") == "1" and not os.getenv("VERCEL"):
+    FRONTEND_BUILD = os.path.join(DATA_DIR, "dist")
 BLOB_READ_WRITE_TOKEN = os.getenv("BLOB_READ_WRITE_TOKEN", "").strip()
 BLOB_API_URL = os.getenv("VERCEL_BLOB_API_URL", "https://vercel.com/api/blob").rstrip("/")
 BLOB_API_VERSION = "12"
@@ -1043,6 +1049,7 @@ RPC_ERROR_MESSAGES = {
     "CREDIT_DELTA_INVALID": ("积分调整数量无效", 400, "请输入不为 0 的整数积分。", ["检查调整数量"]),
     "SIGNUP_BONUS_INVALID": ("注册赠送积分无效", 400, "请输入 0 到 10000 之间的整数。", ["检查积分数量"]),
     "ANNOUNCEMENT_TITLE_INVALID": ("公告标题无效", 400, "标题不能为空，且最多 120 个字符。", ["检查公告标题"]),
+    "ANNOUNCEMENT_IMAGE_INVALID": ("公告图片无效", 400, "请选择有效的 PNG、JPEG 或 WebP 图片。", ["重新选择图片"]),
     "ANNOUNCEMENT_CONTENT_INVALID": ("公告内容无效", 400, "公告内容不能为空，且最多 5000 个字符。", ["检查公告内容"]),
     "ANNOUNCEMENT_TYPE_INVALID": ("公告类型无效", 400, "请选择有效的公告类型。", ["检查公告类型"]),
     "ANNOUNCEMENT_STATUS_INVALID": ("公告状态无效", 400, "请选择草稿、已发布或已下线。", ["检查公告状态"]),
@@ -1173,6 +1180,8 @@ def execute_generation(data, *, requested_count, prompt, generate_callback):
             # Only the invocation that created this reservation may settle or
             # refund it. A duplicate must never own the original running job.
             job_id = reservation.get("job_id")
+            gateway.record_image_settings(user.id, request_id, data, quality="auto",
+                                          resolution=data.get("resolution", "1K") if provider.model in image_tiers.GPT25 else None)
         else:
             user = optional_authenticated_user()
             if user:
@@ -1816,6 +1825,34 @@ def delete_auth_session():
     return response
 
 
+@app.route("/api/account/usage-notice/<version>", methods=["GET", "POST"])
+def account_usage_notice(version):
+    authorization = request.headers.get("Authorization", "").split()
+    if len(authorization) != 2 or authorization[0].lower() != "bearer":
+        return jsonify({"error": "请先登录后确认账号声明。"}), 401
+    try:
+        user = authenticate_access_token(authorization[1])
+        digest = request.headers.get("X-Notice-SHA256", "")
+        if not re.fullmatch(r"[0-9a-f]{64}", digest) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", version):
+            return jsonify({"error": "声明版本无效，请刷新页面。"}), 400
+        receipt = SupabaseGateway().rpc("account_usage_notice", {
+            "p_user_id": user.id, "p_version": version, "p_digest": digest,
+            "p_accept": request.method == "POST",
+        })
+        if receipt is None:
+            return jsonify({"error": "声明版本不匹配，请刷新页面。"}), 409
+        response = jsonify(receipt)
+        response.headers["Cache-Control"] = "private, no-store"
+        response.vary.add("Authorization")
+        return response
+    except (ProviderError, SupabaseError) as error:
+        return provider_error_response(as_provider_error(error))
+
+
+def is_admin_account(user_id, profile):
+    return user_id in ADMIN_USER_IDS or profile.get("role") == "admin"
+
+
 @app.route("/api/account", methods=["GET"])
 def account():
     try:
@@ -1825,7 +1862,7 @@ def account():
         if bonus.get("ok") is False and bonus.get("code") != "EMAIL_UNVERIFIED":
             raise_for_rpc_result(bonus)
         profile = snapshot.get("profile") or {}
-        return jsonify({"success": True, "is_admin": user.id in ADMIN_USER_IDS or profile.get("role") == "admin", **snapshot})
+        return jsonify({"success": True, "is_admin": is_admin_account(user.id, profile), **snapshot})
     except (ProviderError, SupabaseError) as error:
         return provider_error_response(as_provider_error(error))
 
@@ -1848,7 +1885,7 @@ def admin_metrics():
         user = require_authenticated_user()
         gateway = SupabaseGateway()
         profile = gateway.account_snapshot(user.id).get("profile") or {}
-        if user.id not in ADMIN_USER_IDS and profile.get("role") != "admin":
+        if not is_admin_account(user.id, profile):
             raise ProviderError("ADMIN_REQUIRED", "没有查看平台数据的权限", 403, "该页面仅对管理员开放。")
         today = datetime.now(timezone(timedelta(hours=8))).date()
         from_value = request.args.get("from", "")
@@ -1953,7 +1990,7 @@ def require_admin_user():
     user = require_authenticated_user()
     gateway = SupabaseGateway()
     profile = gateway.account_snapshot(user.id).get("profile") or {}
-    if user.id not in ADMIN_USER_IDS and profile.get("role") != "admin":
+    if not is_admin_account(user.id, profile):
         raise ProviderError("ADMIN_REQUIRED", "没有管理员权限", 403, "该操作仅对管理员开放。")
     return user, gateway
 
@@ -2061,7 +2098,7 @@ def public_announcements():
             return jsonify({"success": True, "announcements": []})
         limit = min(max(int(request.args.get("limit", 5)), 1), 20)
         announcements = SupabaseGateway().public_announcements(limit)
-        return jsonify({"success": True, "announcements": announcements})
+        return jsonify(success=True, announcements=[announcement_images.with_image_url(a) for a in announcements])
     except (ValueError, SupabaseError) as error:
         # Announcements should never block the image workspace if the optional
         # table has not been migrated yet or the account service is unavailable.
@@ -2085,6 +2122,27 @@ def private_announcement_response(result):
     return response
 
 
+@app.get("/api/announcements/<uuid:announcement_id>/image", defaults={"admin": False})
+@app.get("/api/admin/announcements/<uuid:announcement_id>/image", defaults={"admin": True})
+def announcement_image(announcement_id, admin):
+    try:
+        gateway = require_admin_user()[1] if admin else SupabaseGateway()
+        try:
+            version = str(uuid.UUID(request.args.get("v", "")))
+        except ValueError:
+            version = None
+        content = gateway.announcement_image(str(announcement_id), version, admin=admin) if version else None
+        if not content:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_NOT_FOUND", "公告图片不存在或已更新", 404)
+        result = make_response(content)
+        result.mimetype = "image/webp"
+    except (ProviderError, SupabaseError) as error:
+        result = provider_error_response(as_provider_error(error))
+    response = private_announcement_response(result)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
 @app.get("/api/announcements/popups")
 def pending_popup_announcements():
     try:
@@ -2092,7 +2150,7 @@ def pending_popup_announcements():
         announcements = []
         if is_supabase_configured():
             announcements = SupabaseGateway().pending_popup_announcements(user.id if user else None)
-        result = jsonify(success=True, announcements=announcements)
+        result = jsonify(success=True, announcements=[announcement_images.with_image_url(a) for a in announcements])
     except (ProviderError, SupabaseError) as error:
         result = provider_error_response(as_provider_error(error))
     return private_announcement_response(result)
@@ -2152,6 +2210,66 @@ def parse_announcement_payload(data, *, updating=False):
     return title, content, announcement_type, status, is_pinned, starts_at, ends_at, is_popup
 
 
+@app.post("/api/admin/announcements/images")
+def stage_announcement_image():
+    try:
+        user, gateway = require_admin_user()
+        limit = announcement_images.MAX_UPLOAD_BYTES + 64 * 1024
+        request.max_content_length = min(request.max_content_length or limit, limit)
+        uploads = request.files.getlist("image")
+        if len(uploads) != 1:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", "请选择一张配图。", 400)
+        try:
+            encoded = announcement_images.prepare_image(uploads[0].stream)
+        except ValueError as exc:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", str(exc), 400) from exc
+        image_id = gateway.rpc("stage_announcement_image", {"p_admin_user_id": user.id, "p_image_base64": encoded})
+        return jsonify(image_id=image_id)
+    except (ProviderError, SupabaseError) as error:
+        return provider_error_response(as_provider_error(error))
+
+
+def read_announcement_edit(*, updating=False):
+    upload = None
+    if request.mimetype == "multipart/form-data":
+        limit = announcement_images.MAX_UPLOAD_BYTES + 64 * 1024
+        request.max_content_length = min(request.max_content_length or limit, limit)
+        if request.content_length and request.content_length > request.max_content_length:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_TOO_LARGE", "公告图片最多 4 MiB。", 413)
+        try:
+            payload, = request.form.getlist("payload")
+            upload, = request.files.getlist("image")
+            data = json.loads(payload)
+        except ValueError as exc:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", "请选择一张公告图片并填写公告内容。", 400) from exc
+    else:
+        data = request.get_json(silent=True) or {}
+
+    values = parse_announcement_payload(data, updating=updating)
+    action = data.get("image_action")
+    if "image_ids" in data:
+        images = data["image_ids"]
+        if upload is not None or action is not None or not isinstance(images, list) or len(images) > 12:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", "每条公告最多添加 12 张图片。", 400)
+        try:
+            return values, {"images": [str(uuid.UUID(str(value))) for value in images]}
+        except ValueError as exc:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", "公告图片编号无效。", 400) from exc
+    if action is not None and (action != "remove" or upload is not None):
+        raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", "公告图片操作无效。", 400)
+    if upload is not None:
+        try:
+            return values, {"image_base64": announcement_images.prepare_image(upload.stream)}
+        except ValueError as exc:
+            raise ProviderError("ANNOUNCEMENT_IMAGE_INVALID", str(exc), 400) from exc
+    return values, {"image_base64": ""} if action == "remove" else {}
+
+
+def saved_announcement_response(result):
+    result = raise_for_rpc_result(result)
+    return jsonify({**result, "success": True, "announcement": announcement_images.with_image_url(result["announcement"], admin=True)})
+
+
 @app.route("/api/admin/announcements", methods=["GET"])
 def admin_announcements():
     try:
@@ -2160,7 +2278,7 @@ def admin_announcements():
         if status not in {"all", "draft", "published", "offline"}:
             raise ProviderError("ANNOUNCEMENT_STATUS_INVALID", "公告状态无效", 400, "请选择有效的公告筛选状态。")
         announcements = gateway.admin_announcements(request.args.get("search", ""), status, 200)
-        return jsonify({"success": True, "announcements": announcements})
+        return jsonify(success=True, announcements=[announcement_images.with_image_url(a, admin=True) for a in announcements])
     except (ProviderError, SupabaseError) as error:
         return provider_error_response(as_provider_error(error))
 
@@ -2169,9 +2287,8 @@ def admin_announcements():
 def create_admin_announcement():
     try:
         user, gateway = require_admin_user()
-        values = parse_announcement_payload(request.get_json(silent=True) or {})
-        result = raise_for_rpc_result(gateway.create_announcement(user.id, *values))
-        return jsonify({"success": True, **result})
+        values, image = read_announcement_edit()
+        return saved_announcement_response(gateway.create_announcement(user.id, *values, **image))
     except (ProviderError, SupabaseError) as error:
         return provider_error_response(as_provider_error(error))
 
@@ -2184,9 +2301,8 @@ def update_admin_announcement(announcement_id):
             uuid.UUID(announcement_id)
         except ValueError as exc:
             raise ProviderError("ANNOUNCEMENT_NOT_FOUND", "公告不存在", 404, "公告编号无效。") from exc
-        values = parse_announcement_payload(request.get_json(silent=True) or {}, updating=True)
-        result = raise_for_rpc_result(gateway.update_announcement(user.id, announcement_id, *values))
-        return jsonify({"success": True, **result})
+        values, image = read_announcement_edit(updating=True)
+        return saved_announcement_response(gateway.update_announcement(user.id, announcement_id, *values, **image))
     except (ProviderError, SupabaseError) as error:
         return provider_error_response(as_provider_error(error))
 
@@ -2966,11 +3082,23 @@ except ModuleNotFoundError:
 app.register_blueprint(create_canvas_ai_blueprint(sys.modules[__name__]))
 
 try:
+    from backend.community_routes import create_community_blueprint
+except ModuleNotFoundError:
+    from community_routes import create_community_blueprint
+app.register_blueprint(create_community_blueprint(sys.modules[__name__]))
+
+try:
     from backend.auth_proxy import create_auth_proxy_blueprint
 except ModuleNotFoundError:
     from auth_proxy import create_auth_proxy_blueprint
 app.register_blueprint(create_auth_proxy_blueprint(sys.modules[__name__]))
 
+
+try:
+    from backend.community_media import local_media_blueprint
+except ModuleNotFoundError:
+    from community_media import local_media_blueprint
+app.register_blueprint(local_media_blueprint)
 
 if os.path.exists(FRONTEND_BUILD):
     app.static_folder = FRONTEND_BUILD
@@ -2979,6 +3107,8 @@ if os.path.exists(FRONTEND_BUILD):
     @app.route("/", defaults={"path": ""})
     @app.route("/<path:path>")
     def serve_frontend(path):
+        if path.rstrip("/") == "legal":
+            return send_from_directory(FRONTEND_BUILD, "legal/index.html")
         if path and os.path.exists(os.path.join(FRONTEND_BUILD, path)):
             return send_from_directory(FRONTEND_BUILD, path)
         return send_from_directory(FRONTEND_BUILD, "index.html")

@@ -10,6 +10,9 @@ import {
   canvasEffectiveControls, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, queryCanvasGeneration, submitCanvasGeneration, validateCanvasInputs,
 } from "../lib/creationCanvasGeneration";
 import { canvasInputInfo, prepareCanvasReference, readCanvasReference, readCanvasVideoDuration } from "../lib/creationCanvasMedia";
+import { canvasDownloadName, canvasNodeDownloads, readCanvasDownload } from "../lib/creationCanvasDownloads";
+import { queueLocalWork } from "../lib/localWorksCapture";
+import { checkedMediaBlob, readWorkMedia, workDate, workParameters } from "../lib/localWorkMedia";
 import CreationCanvasGraph from "./CreationCanvasGraph";
 import CreationCanvasTour from "./CreationCanvasTour";
 import useCanvasGuide, { graphGuide, storyboardGuide } from "./useCanvasGuide";
@@ -67,6 +70,27 @@ export default function CreationCanvasWorkspace({
   const balanceRef = useRef(onBalanceChange);
   balanceRef.current = onBalanceChange;
 
+  const archiveNode = useCallback((saved, node, historical = false) => {
+    if (saved.owner !== owner || !["image", "video"].includes(node?.type) || node.run?.status !== "completed" || !node.run.requestId) return;
+    if (historical && !(new Date(node.run.startedAt || saved.createdAt).getTime() > 0)) return;
+    const [item] = canvasNodeDownloads(saved, node);
+    if (!item) return;
+    const run = node.run, kind = node.type;
+    const scope = {owner, projectId:saved.id, imageOptions:{
+      authenticated:contextRef.current.authenticated, headers:contextRef.current.authHeaders, variant:"original"
+    }};
+    void queueLocalWork(owner, {id:`${kind}:${run.requestId}:1`, kind, historical, title:node.title || saved.name, prompt:run.prompt || "",
+      model:run.model || node.model, parameters:workParameters(run.params), createdAt:workDate(run.startedAt || saved.createdAt),
+      filename:canvasDownloadName(item), loadBlob:async () => {
+        if (kind === "video") {
+          const local = item.assetId && await getCanvasAsset(owner, saved.id, item.assetId);
+          if (local?.size) return checkedMediaBlob(local, kind);
+          return readWorkMedia(kind, [item.url, ...(run.downloadUrls || [])]);
+        }
+        return checkedMediaBlob(await readCanvasDownload(item, scope), kind);
+      }});
+  }, [owner]);
+
   const select = useCallback(next => {
     if (!alive.current || !next) return;
     projectRef.current = next;
@@ -85,13 +109,13 @@ export default function CreationCanvasWorkspace({
       const token = ++revision;
       try {
         const next = await resumeGuestCanvasAfterLogin(owner) || await openOrCreateCanvasProject(owner, initialCanvasFields());
-        if (!cancelled && token === revision) select(next);
+        if (!cancelled && token === revision) { select(next); next.nodes.forEach(node => archiveNode(next, node, true)); }
       } catch (error) { if (!cancelled) setLoadError(error.message || "无法打开本机项目"); }
     };
     void open();
     if (owner !== "guest") window.addEventListener(CANVAS_LOGIN_READY, open);
     return () => { cancelled = true; alive.current = false; window.removeEventListener(CANVAS_LOGIN_READY, open); };
-  }, [owner, retry, select]);
+  }, [owner, retry, select, archiveNode]);
 
   const report = useCallback(error => {
     if (alive.current) setNotice(error?.message || String(error || "操作失败"));
@@ -117,11 +141,14 @@ export default function CreationCanvasWorkspace({
     if (result.status === "completed" && result.blob?.size) patch.blob = result.blob;
     if (result.status === "completed" && result.lastFrameBlob?.size) patch.lastFrameBlob = result.lastFrameBlob;
     if (localBlobUrl(result.url)) patch.url = result.url;
+    if (result.downloadUrls?.length) patch.downloadUrls = result.downloadUrls.filter(localBlobUrl);
     if (localBlobUrl(result.lastFrameUrl)) patch.lastFrameUrl = result.lastFrameUrl;
     if (result.filename) patch.filename = result.filename;
     const saved = await finishCanvasRun(owner, projectId, nodeId, requestId, patch);
     receive(saved);
-    if (result.status === "completed" && saved.nodes.find(n => n.id === nodeId)?.type === "video" && (result.blob || result.url)) {
+    const completedNode = saved.nodes.find(n => n.id === nodeId && n.run?.requestId === requestId && n.run.status === "completed");
+    if (completedNode) archiveNode(saved, completedNode);
+    if (result.status === "completed" && completedNode?.type === "video" && (result.blob || result.url)) {
       // Save the delivered result first. Reading duration is optional for playback.
       void readCanvasVideoDuration(result).then(ms => updateCanvasProject(owner, projectId, current => {
         const node = current.nodes.find(n => n.id === nodeId);
@@ -131,7 +158,7 @@ export default function CreationCanvasWorkspace({
     if (result.status !== "pending" && alive.current && balanceRef.current) {
       Promise.resolve().then(() => balanceRef.current?.()).catch(() => {});
     }
-  }, [owner, receive]);
+  }, [owner, receive, archiveNode]);
 
   const recover = useCallback(async (p, node) => {
     const run = node.run;
@@ -272,7 +299,7 @@ export default function CreationCanvasWorkspace({
         });
         receive(refreshed); setNotice("素材时长已读取，请核对报价后生成。"); return;
       }
-      const claim = await claimCanvasRun(owner, current.id, node.id, expectedRequestId, settings, node.model ?? null, node.params ?? {}, current.revision);
+      const claim = await claimCanvasRun(owner, current.id, node.id, expectedRequestId, {...settings, prompt}, node.model ?? null, node.params ?? {}, current.revision);
       receive(claim.project);
       if (!claim.acquired) { setNotice(claim.modelChanged ? "项目已变化，请核对节点参数和报价后再生成。" : "当前任务已保留，正在读取原任务。"); return; }
       requestId = claim.requestId;
@@ -376,7 +403,7 @@ export default function CreationCanvasWorkspace({
       const next = await loadCanvasProject(owner, id);
       if (!next) throw new Error("项目不存在。");
       await setLastCanvasProject(owner, id);
-      select(next); setPicker(null); setNotice("");
+      select(next); next.nodes.forEach(node => archiveNode(next, node, true)); setPicker(null); setNotice("");
     } catch (error) { report(error); }
   }
 
@@ -421,11 +448,11 @@ export default function CreationCanvasWorkspace({
     {project.textError && <div className="cc-notice" role="alert"><span>{project.textError}</span><button aria-label="关闭 AI 提示" onClick={() => edit(p => ({ ...p, textError: "" }))}><X size={15}/></button></div>}
     {project.textRequest && <div className="cc-notice" role="status"><span>{textAI.missing ? "服务端暂未查到这项 AI 文本任务。" : "AI 文本任务处理中，刷新后会继续查询。"}</span>{textAI.missing && <button className="cc-text-action" onClick={textAI.retry}>用原编号重试</button>}</div>}
     {project.textProposal && (!boardOpen || aiNode) && <div className="cc-notice"><span>AI 建议已就绪</span><button className="cc-text-action" onClick={() => aiNode ? setWriter({ id: aiNode, projectId: project.id }) : switchView("storyboard")}>查看建议</button></div>}
-    {writingNode && <CanvasPromptWriter key={project.id + writingNode} project={project} nodeId={writingNode} quote={nodeQuote} configured={textAI.configured} routeLabel={textAI.routeLabel} onClose={() => setWriter(null)}
+    {writingNode && <CanvasPromptWriter key={project.id + writingNode} project={project} nodeId={writingNode} quote={nodeQuote} configured={textAI.configured} onClose={() => setWriter(null)}
       onStart={textAI.start} onDismiss={() => textAI.apply()} onApply={textAI.apply}/>}
     {exportOpen && <CreationCanvasExport key={`export-${project.id}`} project={project} scope={downloadScope} onClose={() => setExportOpen(false)} />}
     {tourOpen && <CreationCanvasTour steps={boardOpen ? storyboardGuide : graphGuide} onDismiss={closeTour} />}
-    {boardOpen ? <CreationCanvasStoryboard key={project.id} project={project} owner={owner} generationContext={generationContext} textConfigured={textAI.configured} routeLabel={textAI.routeLabel} onEdit={edit} onBack={() => switchView("graph")}
+    {boardOpen ? <CreationCanvasStoryboard key={project.id} project={project} owner={owner} generationContext={generationContext} textConfigured={textAI.configured} onEdit={edit} onBack={() => switchView("graph")}
       onGenerate={generateShots} onTextAction={textAI.start} onApplyProposal={textAI.apply} onDismissProposal={() => textAI.apply()}/> :
     <CreationCanvasGraph key={project.id} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
       onExtract={extractFrame} onNextShot={addNextShot} onError={report} onEdit={edit} onModelChange={changeNodeModel} onParamChange={changeNodeParam}

@@ -1,3 +1,4 @@
+import PromptAssistButton from "../PromptAssistButton";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, FileUp, Layers, LoaderCircle, MessageSquare, MousePointer2, Paperclip, Presentation, RefreshCw, Sparkles, X } from "lucide-react";
 import { saveBrowserFile } from "../../lib/browserSave";
@@ -385,6 +386,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
     } catch (error) { setAlert(error.message || "导出失败，请重试。"); }
     finally { if (mounted.current) setBusy(""); }
   }
+  const changeTopic = text => { topicDirty.current = true; setTopic(text); };
   const switchPage = next => { setFollowGeneration(false); setIndex(next); setSelected([]); setInstruction(""); };
   const switchView = view => patch(current => current.view === view ? current : { ...current, view }).catch(error => setAlert(error.message));
   async function changePresentation(action, targetId, title = "", file) {
@@ -459,7 +461,10 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
       <section className="ppt-brief" aria-label={original ? "原稿设置" : "生成设置"}>
         <h2><Layers size={17}/>{original ? "原稿设置" : "生成设置"}</h2>
         {original && <p className="ppt-original-source"><FileText size={16}/><span>{project.originalPptx.name}<small>{pages.length} 页 · 浏览器本地副本</small></span></p>}
-        <label className="ppt-field">{original ? "修改背景（选填）" : "演示主题"}<textarea rows={original ? 2 : 4} maxLength={6000} placeholder={original ? "例如：这是一份小组文献汇报，我负责研究方法部分" : "例如：为设计团队做一份季度项目复盘，突出成果与下季度计划"} value={topic} disabled={locked} onChange={event => { topicDirty.current = true; setTopic(event.target.value); }} onBlur={() => { if (ready && topicDirty.current && topic !== project.topic) update({ topic }); }}/></label>
+        <div className="ppt-field"><div className="ppt-field-tools">
+          <label htmlFor="ppt-topic">{original ? "修改背景（选填）" : "演示主题"}</label>
+          <PromptAssistButton key={project.id} purpose="ppt" fieldLabel={original ? "修改演示稿背景" : "演示主题"} value={topic} onApply={changeTopic} maxLength={6000} disabled={locked} />
+        </div><textarea id="ppt-topic" rows={original ? 2 : 4} maxLength={6000} placeholder={original ? "例如：这是一份小组文献汇报，我负责研究方法部分" : "例如：为设计团队做一份季度项目复盘，突出成果与下季度计划"} value={topic} disabled={locked} onChange={event => changeTopic(event.target.value)} onBlur={() => { if (ready && topicDirty.current && topic !== project.topic) update({ topic }); }}/></div>
         {!original && <fieldset disabled={locked} className="ppt-page-count">
           <legend>页数</legend>
           <div className="ppt-segments">
@@ -485,7 +490,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
           <details className="ppt-format-help"><summary>支持的格式与大小<ChevronDown size={14} aria-hidden="true"/></summary><p>支持 PPTX、DOCX、XLSX、PDF、TXT、MD 和 CSV，单个文件最多 24 MB。每份参考资料读取前 12,000 字，PDF 最多读取前 100 页。</p></details>
         </fieldset>
         {!original && <button className="ppt-primary" disabled={locked || !topic.trim()} onClick={async () => { await switchView("preview"); await submit("generate"); }}><Sparkles size={17}/>{producing ? (planningMotion ? (run.status === "paused" ? "动效编排已暂停" : "正在编排动效") : run.status === "paused" ? "生成已暂停" : regenerating ? "正在重做指定页" : "正在生成演示稿") : project.deck ? "重新生成演示稿" : "生成演示稿"}</button>}
-        {!original && !producing && <small className="ppt-format-help">大纲和每页按实际 Token 分别结算。</small>}
+        {!original && <small className="ppt-format-help">技能 · PPT Master{!producing && "　大纲和每页按实际 Token 分别结算。"}</small>}
       </section>
       <section ref={preview} className="ppt-editor" aria-label={showChat ? "AI 对话" : "演示稿预览"}>
         {showChat ? <PptChat sessions={project.chatSessions} activeChatId={chatId} onNewChat={() => selectChat()} onSelectChat={selectChat} historyDisabled={!ready}
@@ -523,7 +528,8 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
             <p>{selected.length ? `已选中 ${selected.length} 个${original ? "文本框或单元格" : "元素"}` : original ? "点选文字或拖动框选，多页修改可使用上方的「修改指定页」。" : "点选元素，或在页面上拖动框选多个元素。"}</p>
             {original && selected.length === 1 && <PptOriginalTextEditor page={page} element={page.elements.find(el => el.id === selected[0])} locked={locked} patch={patch}/>}
             <label className="ppt-field"><span className="sr-only">修改要求</span><textarea disabled={locked} rows={2} maxLength={6000} value={instruction} onChange={event => setInstruction(event.target.value)} placeholder="希望怎样修改选中的内容？"/></label>
-            <button className="ppt-secondary" disabled={locked || !instruction.trim() || !selected.length} onClick={() => submit("edit")}><Sparkles size={15}/>应用 AI 修改</button>
+            <div className="ppt-field-tools"><PromptAssistButton purpose="ppt" fieldLabel="演示稿局部修改要求" value={instruction} onApply={setInstruction} maxLength={6000} disabled={locked} />
+            <span className="ppt-action-with-skill">{!original && <small className="ppt-format-help">技能 · PPT Master</small>}<button className="ppt-secondary" disabled={locked || !instruction.trim() || !selected.length} onClick={() => submit("edit")}><Sparkles size={15}/>应用 AI 修改</button></span></div>
           </section>}
         </> : producing ? null : <div className="ppt-empty">
           <div className="ppt-empty-stack" aria-hidden="true">

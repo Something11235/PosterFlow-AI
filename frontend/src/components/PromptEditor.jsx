@@ -1,3 +1,5 @@
+import CommunityPublishButton from "./community/CommunityPublishButton";
+import PromptAssistButton from "./PromptAssistButton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard, ExternalLink, FileImage, FileText, Loader2, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
 import { IMAGE_PROMPT_RESOURCE } from "../lib/promptResources";
@@ -27,6 +29,7 @@ export default function PromptEditor({
   imageModel,
   imageReferenceCount = 0,
   imageResolution,
+  shareParameters,
   onImageModelChange,
   billingMode,
   prompt,
@@ -125,6 +128,8 @@ export default function PromptEditor({
           className="min-h-52 w-full resize-y rounded-lg border border-border-default bg-bg-primary/78 px-4 py-3 text-base leading-7 text-text-primary placeholder:text-text-muted transition focus:border-accent/65"
         />
         {promptTooLong && <p id="prompt-length-warning" role="alert" className="mt-2 text-xs leading-5 text-error">提示词最多 6000 个字符，请精简后再生成。</p>}
+        <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} maxLength={PROMPT_CHARACTER_LIMIT} />
+        {prompt.trim() && <CommunityPublishButton draft={{kind:"prompt", prompt, model:imageModel, parameters:shareParameters, title:prompt.trim().slice(0,50)}}>分享提示词</CommunityPublishButton>}
         <a href={IMAGE_PROMPT_RESOURCE.href} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-md border border-border-subtle px-3 text-xs text-accent transition hover:border-accent/40 hover:bg-accent/10">{IMAGE_PROMPT_RESOURCE.label}<ExternalLink size={14} aria-hidden="true" /></a>
       </div>
 

@@ -1,23 +1,44 @@
+import HomeWorkbench from "./HomeWorkbench";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, ChevronRight, Download, Image, Layers3, MessagesSquare, Music2, Play, Presentation, Search, Video } from "lucide-react";
+import { ArrowUpRight, ChevronRight, Download, Image, Layers3, MessagesSquare, Music2, Play, Presentation, Search, Video } from "lucide-react";
 import StudioArt from "./StudioArt";
+import "./studio-home.css";
+import WorkspaceTopbar from "./WorkspaceTopbar";
 import CreationCanvasFeature from "./CreationCanvasFeature";
+import communityPrint from "./community-print.svg";
 import { PwaFullscreenButton } from "../PwaInstallDialog";
-import "./ppt-entry.css";
+import "./home-feature-entries.css";
 import ModelBadge from "../ModelBadge";
 import CreativeMaterials from "./CreativeMaterials";
 import VideoWorkspace from "./VideoWorkspace";
-import { restoreVideoHistory } from "../../lib/video";
+import { restoreCommunityVideo, restoreVideoHistory } from "../../lib/video";
 import { defaultSeedance25 } from "../../lib/seedance25";
 import MusicWorkspace from "./MusicWorkspace";
 import { defaultSuno } from "../../lib/music";
-import { restoreMusicHistory } from "../../lib/musicHistory";
+import { restoreCommunityMusic, restoreMusicHistory } from "../../lib/musicHistory";
 import { defaultMusic, MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
 import { requestPpt } from "../../lib/pptProject";
 
 const ICONS = { image: Image, video: Video, music: Music2, tavern: MessagesSquare };
+const HOME_AREAS = [...STUDIO_AREAS, { id: "tavern", en: "AI TAVERN", label: "AI 酒馆", description: "角色对话 · 角色卡导入 · 世界书" }];
 const MODEL_FILTERS = [{ id: "all", short: "全部" }, ...STUDIO_AREAS, { id: "ppt", short: "PPT" }];
 const PPT_RATE_LABELS = { input: "普通输入", output: "输出", cache_read: "缓存读取", cache_write: "缓存写入" };
+
+function HomeFeatureEntry({ area, onOpen, title, description, back, children }) {
+  const id = `studio-${area}-entry`;
+  return <button type="button" className={`studio-feature-entry ${id}`} onClick={() => onOpen(area)}
+    aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}>
+    <span className="studio-feature-copy">
+      <strong id={`${id}-title`}>{title}</strong>
+      <span className="studio-feature-description" id={`${id}-description`}>{description}</span>
+    </span>
+    <span className="studio-feature-deck" aria-hidden="true">
+      <span className="studio-feature-sheet studio-feature-back">{back}</span>
+      <span className="studio-feature-sheet studio-feature-front">{children}</span>
+    </span>
+    <span className="studio-feature-arrow" aria-hidden="true"><ArrowUpRight size={19}/></span>
+  </button>;
+}
 
 function PptModelCard({ model }) {
   const rates = Object.entries(PPT_RATE_LABELS).filter(([key]) => Number.isFinite(model.credits_per_million?.[key]));
@@ -32,12 +53,13 @@ function PptModelCard({ model }) {
     </div></footer>
   </article>;
 }
-const HOME_AREAS = [...STUDIO_AREAS, { id: "tavern", en: "AI TAVERN", label: "AI 酒馆", description: "角色对话 · 角色卡导入 · 世界书", status: "全新空间" }];
 const TavernWorkspace = lazy(() => import("../tavern/TavernWorkspace"));
 const CreationCanvasWorkspace = lazy(() => import("../CreationCanvasWorkspace"));
 const PptWorkspace = lazy(() => import("../ppt/PptWorkspace"));
-const PAGE_TITLES = { home: "创作总览", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
-export default function StudioWorkspace({ area, onAreaChange, onStartImage, backgroundImport, onBackgroundImportHandled, username, identity, authHeaders, canvasGenerationContext, authReady, onGuideResourcesChange, session, account, accountLoading, onLogin, onAccountRefresh, onTaskActivity, onVideoTaskActivity, musicHistoryRestore, videoHistoryRestore, presetLibrary, onImportCompanion }) {
+const CommunitySquare = lazy(() => import("../community/CommunitySquare"));
+const PAGE_TITLES = { home: "创作总览", community: "作品广场（测试中）", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
+const PAGE_GROUPS = { community: "社区中心", materials: "资料与工具", models: "资料与工具" };
+export default function StudioWorkspace({ area, onAreaChange, topbarPreference, onStartImage, backgroundImport, onBackgroundImportHandled, username, identity, authHeaders, canvasGenerationContext, authReady, onGuideResourcesChange, session, account, accountLoading, onLogin, onAccountRefresh, onTaskActivity, onVideoTaskActivity, musicHistoryRestore, videoHistoryRestore, presetLibrary, onImportCompanion, communityAccess, communityPublished, onCommunityPublishedShown, communityImport, onCommunityImportHandled }) {
   const [bgmIntent,setBgmIntent]=useState(null);
   const [bgmImport,setBgmImport]=useState(null);
   const [idea, setIdea] = useState("");
@@ -47,9 +69,11 @@ export default function StudioWorkspace({ area, onAreaChange, onStartImage, back
   const [music, setMusic] = useState(defaultMusic);
   const [video, setVideo] = useState(defaultSeedance25);
   const [videoConnection, setVideoConnection] = useState(null);
-  useEffect(() => { if (videoHistoryRestore?.identity === identity) setVideo(restoreVideoHistory(videoHistoryRestore.entry)); }, [videoHistoryRestore, identity]);
   useEffect(() => {
-    if (musicHistoryRestore?.identity === identity) setMusic(restoreMusicHistory(musicHistoryRestore.entry));
+    if (videoHistoryRestore?.identity === identity) setVideo((videoHistoryRestore.community ? restoreCommunityVideo : restoreVideoHistory)(videoHistoryRestore.entry));
+  }, [videoHistoryRestore, identity]);
+  useEffect(() => {
+    if (musicHistoryRestore?.identity === identity) setMusic((musicHistoryRestore.community ? restoreCommunityMusic : restoreMusicHistory)(musicHistoryRestore.entry));
   }, [musicHistoryRestore, identity]);
   const [modelFilter, setModelFilter] = useState("all");
   const [modelSearch, setModelSearch] = useState("");
@@ -97,19 +121,23 @@ export default function StudioWorkspace({ area, onAreaChange, onStartImage, back
     onAreaChange(kind);
   }
   return <div className="studio-workspace" data-studio-area={area}>
-    {area !== "tavern" && area !== "canvas" && <header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
-      <div><span className="studio-breadcrumb">{['materials','models'].includes(area)?'资料与工具':'工作空间'}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
+    {area !== "tavern" && area !== "canvas" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
+      <div><span className="studio-breadcrumb">{PAGE_GROUPS[area] || "工作空间"}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
       {area === "home" && <a className="studio-github-support" href="https://github.com/Something11235/PosterFlow-AI" target="_blank" rel="noopener noreferrer"><span>AI全功能生成工作台已完全开源至GitHub，如果帮到了你，请点一颗小小的Star，这对我们意义重大</span><ArrowUpRight size={16} aria-hidden="true" /></a>}
       <div>
         {area === "home" && <button type="button" className="studio-top-drafts studio-desktop-install" onClick={() => window.dispatchEvent(new Event("posterflow:install"))}><Download size={16} aria-hidden="true" />安装桌面应用</button>}
         {area === "home" && <PwaFullscreenButton className="studio-top-drafts studio-desktop-fullscreen" />}
         <button type="button" className="studio-top-drafts" onClick={() => navigate("materials")}><Layers3 size={15} />创作素材</button>
       </div>
-    </header>}
+    </header></WorkspaceTopbar>}
     <div ref={scrollRef} className="studio-scroll">
       {area === "home" && <div className="studio-page studio-home">
         <section className="studio-intro studio-intro-with-canvas">
-          <div><p className="studio-eyebrow">YOUR NEXT IDEA STARTS HERE <span>↗</span></p><h1>让想象，<span>拥有更多表达。</span></h1><p className="studio-intro-copy">{username ? `${username}，欢迎回来。` : "欢迎来到你的创作空间。"}从一段文字出发，探索图像、音乐、视频与角色故事。</p></div>
+          <div>
+            <p className="studio-eyebrow">YOUR NEXT IDEA STARTS HERE <span>↗</span></p>
+            <h1>让想象，<span>拥有更多表达。</span></h1>
+            <p className="studio-intro-copy">{username ? `${username}，欢迎回来。` : "欢迎来到你的创作空间。"}从一段文字出发，探索图像、音乐、视频与角色故事。</p>
+          </div>
           <a className="studio-promo-video" href="https://www.bilibili.com/video/BV1iDWk6rE3d/" target="_blank" rel="noopener noreferrer" aria-label="观看宣传视频：前往哔哩哔哩，在新标签页打开">
             <span className="studio-promo-kicker">BILIBILI <span>官方宣传片</span></span>
             <span className="studio-promo-main"><span className="studio-promo-play" aria-hidden="true"><Play size={19} fill="currentColor" strokeWidth={1.5} /></span><span><strong>观看宣传视频</strong><small>认识你的 AI 创作工作台</small></span></span>
@@ -117,26 +145,38 @@ export default function StudioWorkspace({ area, onAreaChange, onStartImage, back
           </a>
           <CreationCanvasFeature onOpen={() => navigate("canvas")} />
         </section>
-        <section className="studio-media-grid has-tavern" aria-label="选择创作类型">{HOME_AREAS.map((item, index) => { const Icon = ICONS[item.id]; return <button type="button" key={item.id} className={`studio-media-card studio-tone-${item.id}`} onClick={() => start(item.id, "")}><div className="studio-card-top"><span>0{index + 1} / {item.en}</span><span className={item.id === "image" ? "studio-card-live" : ""}>{item.status}</span></div><div className="studio-card-art"><>{item.id === "tavern" ? <span className="studio-tavern-card-portraits" aria-hidden="true"><img src="/ai-companions/claude-01.jpg" alt="" /><img src="/ai-companions/deepseek-01-clean.png" alt="" /><img src="/ai-companions/gemini-01.jpg" alt="" /></span> : <StudioArt kind={item.id} />}</><span className="studio-art-caption">{item.id === "tavern" ? "CHARACTERS & STORIES / 角色与故事" : "CONCEPT ART / 示意设计"}</span></div><div className="studio-card-bottom"><div><h2><Icon size={18} strokeWidth={1.7} />{item.label}</h2><p>{item.description}</p></div><span className="studio-card-arrow"><ArrowUpRight size={20} /></span></div></button>; })}</section>
-        <button type="button" className="studio-ppt-entry" onClick={() => navigate("ppt")}
-          aria-labelledby="studio-ppt-entry-title" aria-describedby="studio-ppt-entry-description">
-          <span className="studio-ppt-entry-copy">
-            <strong id="studio-ppt-entry-title">一键 <span>PPT</span></strong>
-            <span id="studio-ppt-entry-description">从主题、模板或参考资料生成演示稿。<br />逐页修改，导出 PPTX。</span>
-          </span>
-          <span className="studio-ppt-deck" aria-hidden="true">
-            <span className="studio-ppt-slide studio-ppt-chart">
-              <span className="studio-ppt-bars"><i /><i /><i /><i /><i /></span>
-            </span>
-            <span className="studio-ppt-slide studio-ppt-cover">
-              <img src="/assets/ppt-paper-study.webp" width="768" height="432" loading="lazy" decoding="async" alt="" />
-              <span>Paper<br /><em>Studies.</em></span>
-            </span>
-          </span>
-          <span className="studio-ppt-entry-arrow" aria-hidden="true"><ArrowUpRight size={19} /></span>
-        </button>
-        <section className="studio-idea-box" aria-labelledby="studio-idea-heading"><div className="studio-section-heading"><div><span className="studio-section-number">01</span><h2 id="studio-idea-heading">从一个想法开始</h2></div><span>把脑海里的那一幕，写下来。</span></div><div className="studio-idea-input"><textarea aria-label="你的创作灵感" placeholder="如果现在能创造任何东西，你想做什么？" value={idea} onChange={event => setIdea(event.target.value)} rows={2} /><div className="studio-idea-bottom"><div className="studio-idea-tabs">{STUDIO_AREAS.map(item => { const Icon = ICONS[item.id]; return <button type="button" key={item.id} aria-pressed={ideaArea === item.id} onClick={() => setIdeaArea(item.id)}><Icon size={14} />{item.short}</button>; })}</div><button type="button" className="studio-primary" onClick={() => start(ideaArea, idea)}>进入创作<ArrowRight size={16} /></button></div></div></section>
-        <div className="studio-home-bottom"><section className="studio-recent"><div className="studio-section-heading"><div><span className="studio-section-number">02</span><h2>常用创作素材</h2></div><button type="button" onClick={() => navigate("materials")}>打开素材库<ArrowUpRight size={14} /></button></div><div className="studio-empty-inline"><Layers3 size={23} /><div><strong>角色与预设，随时开始创作</strong><p>AI娘专区和你的提示词预设，集中放在创作素材里。</p></div></div></section><section className="studio-route-card"><div><Layers3 size={18} /><span>新版进展</span><small>WORK IN PROGRESS</small></div><h3>先找到表达方式，<br />再连接创作能力。</h3><p>图像沿用现有服务。音乐支持生成、试听与下载。视频支持文字、多种参考素材与首尾帧创作。</p><button type="button" onClick={() => navigate("models")}>探索首批模型<ArrowRight size={15} /></button></section></div>
+        <section className="studio-media-grid has-tavern" aria-label="选择创作类型">
+          {HOME_AREAS.map(({id, en, label, description}, index) => {
+            const Icon = ICONS[id];
+            return <button type="button" key={id} className={`studio-media-card studio-tone-${id}`} aria-label={label} onClick={() => start(id, "")}>
+              <div className="studio-card-top">0{index + 1} / {en}</div>
+              <div className="studio-card-art">
+                {id === "tavern" ? <span className="studio-card-visual studio-tavern-card-portraits" aria-hidden="true">
+                  <img src="/ai-companions/claude-01.jpg" alt="" />
+                  <img src="/ai-companions/deepseek-01-clean.png" alt="" />
+                  <img src="/ai-companions/gemini-01.jpg" alt="" />
+                </span> : <StudioArt kind={id} className="studio-card-visual" />}
+                <span className="studio-art-caption">{id === "tavern" ? "CHARACTERS & STORIES / 角色与故事" : "CONCEPT ART / 示意设计"}</span>
+              </div>
+              <div className="studio-card-bottom">
+                <div><h2><Icon size={18} strokeWidth={1.7} />{label}</h2><p>{description}</p></div>
+                <span className="studio-card-arrow"><ArrowUpRight size={20}/></span>
+              </div>
+            </button>;
+          })}
+        </section>
+        <HomeFeatureEntry area="ppt" onOpen={navigate} title={<><span>一键</span><span className="studio-feature-accent">PPT</span></>}
+          description={<>从主题、模板或参考资料生成演示稿。<br />逐页修改，导出 PPTX。</>}
+          back={<span className="studio-ppt-bars"><i /><i /><i /><i /><i /></span>}>
+          <img src="/assets/ppt-paper-study.webp" width="768" height="432" loading="lazy" decoding="async" alt="" />
+          <span className="studio-ppt-cover-title">Paper<br /><em>Studies.</em></span>
+        </HomeFeatureEntry>
+        <HomeFeatureEntry area="community" onOpen={navigate} title={<>作品<span className="studio-feature-accent">广场</span><small>（测试中）</small></>}
+          description={<>发现大家分享的作品和提示词。<br/>收藏喜欢的作品，或带回工作台做同款。</>}
+          back={<span className="studio-community-proofs"><i /><i /><i /><i /></span>}>
+          <img src={communityPrint} width="384" height="216" alt="" loading="lazy" decoding="async" />
+        </HomeFeatureEntry>
+        <HomeWorkbench idea={idea} setIdea={setIdea} ideaArea={ideaArea} setIdeaArea={setIdeaArea} onStart={start} onNavigate={navigate} />
         <footer className="studio-footer"><span>POSTERFLOW — A SPACE FOR YOUR IDEAS.</span><span>图像 · 音乐 · 视频 · AI 酒馆</span></footer>
       </div>}
 
@@ -146,18 +186,21 @@ export default function StudioWorkspace({ area, onAreaChange, onStartImage, back
       {area === "canvas" && (authReady ? <Suspense fallback={<div className="studio-page" role="status">正在打开画布…</div>}>
         <CreationCanvasWorkspace key={identity} ownerId={identity} user={session?.user} generationContext={{ ...canvasGenerationContext, videoConnection }} onOpenAccount={onLogin} onBalanceChange={onAccountRefresh} />
       </Suspense> : <div className="studio-page" role="status">正在读取账户…</div>)}
-      <MusicWorkspace bgmIntent={bgmIntent} onUseTavernBgm={useTavernBgm} active={area === "music"} identity={identity} authHeaders={authHeaders} session={session} account={account} accountLoading={accountLoading} onLogin={onLogin} onAccountRefresh={onAccountRefresh} values={music} onChange={setMusic} onTaskActivity={onTaskActivity} />
+      <MusicWorkspace remixId={musicHistoryRestore?.community ? musicHistoryRestore.id : undefined} bgmIntent={bgmIntent} onUseTavernBgm={useTavernBgm} active={area === "music"} identity={identity} authHeaders={authHeaders} session={session} account={account} accountLoading={accountLoading} onLogin={onLogin} onAccountRefresh={onAccountRefresh} values={music} onChange={setMusic} onTaskActivity={onTaskActivity} />
 
-      <VideoWorkspace active={area === "video"} identity={identity} authHeaders={authHeaders} session={session} account={account} onLogin={onLogin} onAccountRefresh={onAccountRefresh} values={video} onChange={setVideo} onTaskActivity={onVideoTaskActivity} onConnectionChange={setVideoConnection} />
+      <VideoWorkspace remixId={videoHistoryRestore?.community ? videoHistoryRestore.id : undefined} active={area === "video"} identity={identity} authHeaders={authHeaders} session={session} account={account} onLogin={onLogin} onAccountRefresh={onAccountRefresh} values={video} onChange={setVideo} onTaskActivity={onVideoTaskActivity} onConnectionChange={setVideoConnection} />
 
       {(area === "tavern" || tavernVisited || backgroundImport) && <Suspense fallback={<div className="studio-page" role="status">正在打开 AI 酒馆…</div>}>
-        <TavernWorkspace key={identity} active={area === "tavern"} identity={identity} authHeaders={authHeaders}
+        <TavernWorkspace communityImport={communityImport} onCommunityImportHandled={onCommunityImportHandled} key={identity} active={area === "tavern"} identity={identity} authHeaders={authHeaders}
           authReady={authReady} onGuideResourcesChange={onGuideResourcesChange} onStartMusic={startTavernMusic} bgmImport={bgmImport}
           onStartImage={onStartImage} backgroundImport={backgroundImport} onBackgroundImportHandled={onBackgroundImportHandled}
           session={session} account={account} accountLoading={accountLoading} onLogin={onLogin} onAccountRefresh={onAccountRefresh} />
       </Suspense>}
 
       {area === "materials" && <CreativeMaterials identity={identity} presetLibrary={presetLibrary} onImportCompanion={onImportCompanion} onUseStylePrompt={onStartImage} />}
+      {area === "community" && <Suspense fallback={<div className="studio-page" role="status">正在打开作品广场…</div>}>
+        <CommunitySquare access={communityAccess} authHeaders={authHeaders} onLogin={onLogin} published={communityPublished} onPublishedShown={onCommunityPublishedShown}/>
+      </Suspense>}
 
       {area === "models" && <div className="studio-page">
         <div className="studio-page-title"><div><p className="studio-eyebrow">A CURATED STARTING POINT</p><h1>选对工具，让灵感更进一步。</h1><p>按创作类型查看图像、音乐、视频与 PPT 模型及定价。</p></div><span className="studio-outline-badge">{models.length} 个模型 · 分阶段接入</span></div>

@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import { Analytics } from "@vercel/analytics/react";
 import App from "./App";
 import PwaInstallDialog from "./components/PwaInstallDialog";
+import UsageNoticeGate from "./components/UsageNoticeGate";
 import "./index.css";
 
 if (import.meta.env.PROD && window.isSecureContext && "serviceWorker" in navigator) {
@@ -13,7 +14,7 @@ if (import.meta.env.PROD && window.isSecureContext && "serviceWorker" in navigat
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
-    <App />
+    <UsageNoticeGate><App /></UsageNoticeGate>
     <PwaInstallDialog />
     <Analytics />
   </React.StrictMode>

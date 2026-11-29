@@ -5,6 +5,14 @@ import { imageDiagnosticText, imageFailureTitle } from './imageGenerationError.j
 export const IMAGE_TASK_LIMIT = 3;
 const MAX_TASKS=50, MAX_AGE=7*86400000;
 const safeText=(value,max)=>typeof value==='string'?value.slice(0,max):'';
+function imageParameters(value) {
+  const clean = {};
+  for (const key of ['size','resolution','quality','count','custom_width','custom_height','reference_count','output_format']) {
+    const field = value?.[key];
+    if (typeof field === 'string' && field.length <= 40 || Number.isFinite(field)) clean[key] = field;
+  }
+  return clean;
+}
 function taskMetadata(value, restore=false) {
   if(!value || typeof value.id!=='string' || !/^[A-Za-z0-9_-]{1,100}$/.test(value.id) || !Number.isSafeInteger(value.createdAt) || value.createdAt<=0 || value.createdAt>Date.now()+60000 || value.createdAt<Date.now()-MAX_AGE) return null;
   const images=(Array.isArray(value.images)?value.images:[]).slice(0,4).filter(image=>typeof image?.filename==='string' && /^[A-Za-z0-9_-]{1,180}\.(png|gif|jpe?g|webp)$/i.test(image.filename)).map(image=>({filename:image.filename}));
@@ -20,6 +28,7 @@ function taskMetadata(value, restore=false) {
   const refunded = imageRefundError({...value.error,code}, value.billingMode);
   return {id:value.id,prompt:safeText(value.prompt,6000),model:safeText(value.model,100),billingMode:value.billingMode==='own_key'?'own_key':'platform',status,active:!restore && value.active===true,createdAt:value.createdAt,images,
     route:['buytoken','apimart','legacy'].includes(value.route)?value.route:'legacy',
+    ...(value.parameters ? {parameters:imageParameters(value.parameters)} : {}),
     ...(value.backgroundName?{backgroundName:safeText(value.backgroundName,80)}:{}),
     ...(status==='pending'?{error:{code,...diagnostics,message:pendingMessage,submission_unknown:!processing,recovery_confirmed:value.error?.recovery_confirmed===true,billing_mode:value.billingMode==='own_key'?'own_key':'platform'}}:status==='failed'?{error:refunded || {code,...diagnostics,message:imageFailureTitle(code) || '本次任务未完成，可查看原任务记录。',billing_mode:value.billingMode==='own_key'?'own_key':'platform'}}:{})};
 }
@@ -40,13 +49,13 @@ export function createImageTaskStore(limit = IMAGE_TASK_LIMIT, identity = "guest
     importJobs(jobs) {
       for(const job of jobs){const current=tasks.find(item=>item.id===job.id);if(current?.active || current?.status==='completed' && current.images.length && (job.status!=='completed' || !job.images?.length)
         || current?.status==='failed' && current.error?.refunded===true)continue;
-        const next=taskMetadata({...job,...(current?.prompt?{prompt:current.prompt}:{}),...(current?.backgroundName?{backgroundName:current.backgroundName}:{})},true);
+        const next=taskMetadata({...job,...(current?.prompt?{prompt:current.prompt}:{}),...(current?.parameters?{parameters:current.parameters}:{}),...(current?.backgroundName?{backgroundName:current.backgroundName}:{})},true);
         if(next)tasks=[...tasks.filter(item=>item.id!==next.id),next];}
       tasks=tasks.sort((a,b)=>b.createdAt-a.createdAt).slice(0,MAX_TASKS);publish();
     },
-    start(id, { prompt, model, billingMode, route='legacy',backgroundName }) {
+    start(id, { prompt, model, billingMode, route='legacy',backgroundName, parameters }) {
       if (tasks.some(task => task.id === id) || tasks.filter(task => task.active).length >= limit) return false;
-      tasks = [{ id, prompt, model, billingMode,route,...(backgroundName?{backgroundName}:{}), status: "running", active: true, createdAt: Date.now(), images: [] }, ...tasks];
+      tasks = [{ id, prompt, model, billingMode,route,...(parameters?{parameters:imageParameters(parameters)}:{}),...(backgroundName?{backgroundName}:{}), status: "running", active: true, createdAt: Date.now(), images: [] }, ...tasks];
       tasks = tasks.filter((task, index) => task.active || index < MAX_TASKS);
       for (const id of recovery.keys()) if (!tasks.some(task => task.id === id)) recovery.delete(id);
       publish(); return true;

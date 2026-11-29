@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
 import { canvasTextReceipt } from "../lib/creationCanvasText";
+import { promptSkillNames } from "../lib/promptAssistSession";
 
 const modes = { draft: "助写", polish: "润色", complete: "补全" };
 
-export default function CanvasPromptWriter({ nodeId, project, quote, configured, routeLabel, onStart, onApply, onDismiss, onClose }) {
+export default function CanvasPromptWriter({ nodeId, project, quote, configured, onStart, onApply, onDismiss, onClose }) {
   const dialog = useRef(null);
   const node = project.nodes.find(item => item.id === nodeId);
   const destinations = project.edges.filter(edge => edge.from === nodeId).map(edge => project.nodes.find(item => item.id === edge.to));
@@ -36,8 +37,8 @@ export default function CanvasPromptWriter({ nodeId, project, quote, configured,
         <label>处理方式<select value={action} onChange={e => setAction(e.target.value)}>{Object.entries(modes).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
       {text && <label>当前提示词<textarea readOnly value={text} rows={3}/></label>}
       <label>创作要求<textarea rows={3} maxLength={6000} value={context} onChange={e => setContext(e.target.value)} placeholder="例如，保留人物的红围巾，补全夜雨中的灯光和运镜"/></label>
-      {routeLabel && <small>{routeLabel}</small>}
-      <p role="status">{project.textRequest ? "AI 正在处理，刷新后可继续查看。" : project.textProposal ? "请先处理项目中已有的 AI 建议。" : configured === false ? "AI 文字服务等待开通。" : project.textError || "文本按实际 Token 扣积分。建议可预览后采纳。"}</p>
+      <small title={promptSkillNames(kind).join(" · ")}>Prompt Patterns + ZenStory · 按 Token 计费</small>
+      <p role="status">{project.textRequest ? "AI 正在处理，刷新后可继续查看。" : project.textProposal ? "请先处理项目中已有的 AI 建议。" : configured === false ? "AI 文字服务等待开通。" : project.textError}</p>
       <footer><button onClick={onClose}>关闭</button><button className="cc-primary" disabled={!node || configured === false || busy || !(text.trim() || (action === "draft" && context.trim()))}
         onClick={() => onStart({ action, kind, text, context, nodeId, target_model: target ? quote(target).model : "" })}><Sparkles size={14}/>生成建议</button></footer>
     </>}

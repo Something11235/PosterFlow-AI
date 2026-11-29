@@ -24,3 +24,20 @@ export function restoreMusicHistory(item) {
   return { ...base, ...parameters, model: base.model,
     version: versions.includes(parameters.version) ? parameters.version : base.version };
 }
+
+export function restoreCommunityMusic(entry) {
+  const parameters = entry?.parameters || {};
+  const result = restoreMusicHistory({parameters});
+  // In published jobs these optional controls are present only when recorded.
+  // Never carry over a provider endpoint, API key or reference recording.
+  const advanced = ['length','bpm','seed','duration','auto_lyrics','style_weight','weirdness_constraint',
+    'audio_weight','vocal_gender','variety','audio_format'];
+  for (const key of advanced) {
+    const value = parameters[key];
+    if (Object.hasOwn(result,key) && ['number','string','boolean'].includes(typeof value)) result[key] = value;
+  }
+  if (!(parameters.model === 'suno' || parameters.model === 'flowmusic') && entry?.prompt) {
+    result.prompt = entry.prompt;
+  }
+  return result;
+}

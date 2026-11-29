@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { canvasTextPayload, canvasTextReceipt, canvasTextRouteLabel, fetchCanvasText, finishCanvasText } from "../src/lib/creationCanvasText.js";
+import { canvasTextPayload, canvasTextReceipt, fetchCanvasText, finishCanvasText } from "../src/lib/creationCanvasText.js";
 
 test("recovery reads the original request and keeps the suggestion separate from edited nodes", async t => {
   const task = { id: "original", input: { action: "polish", nodeId: "n", text: "夜雨", kind: "image" } };
@@ -45,15 +45,7 @@ test("storyboard submission leaves time for backend failover, recovery only quer
   }
 });
 
-test("model routing follows the public configuration, independent of receipt data", () => {
-  const model = "gpt-6.2-astra";
-  assert.equal(canvasTextRouteLabel(null), "");
-  assert.equal(canvasTextRouteLabel({ configured: false, model }), "");
-  assert.equal(canvasTextRouteLabel({ configured: true, model }), "文本模型 GPT 6.2 Astra");
-  assert.equal(canvasTextRouteLabel({ configured: true, model, fallback_models: [model, "gpt-6.2-sol", "deepseek-v4.1-flash"] }),
-    "优先 GPT 6.2 Astra，故障时依次切换至 GPT 6.2 Sol → DeepSeek 4.1 Flash");
-  assert.equal(canvasTextRouteLabel({ configured: true, model, models: [{ id: model }, { id: "gpt-6.2-sol" }] }),
-    "优先 GPT 6.2 Astra，故障时依次切换至 GPT 6.2 Sol");
+test("text receipts report the completed request", () => {
   assert.equal(canvasTextReceipt({ input: { target_model: "video-model" } }), "");
   assert.equal(canvasTextReceipt({ billing: { charged_credits: "0.0000" } }), "实扣 0 积分");
   assert.equal(canvasTextReceipt({ billing: { status: "refunded", charged_credits: "0.0000" } }), "预留积分已退回");

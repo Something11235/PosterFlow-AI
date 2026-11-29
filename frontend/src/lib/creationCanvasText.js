@@ -3,13 +3,6 @@ import { PPT_MODEL_NAMES } from "./pptProject.js";
 
 const modelName = id => PPT_MODEL_NAMES[id] ?? id;
 
-export function canvasTextRouteLabel(config) {
-  if (!config?.model || !config.configured) return "";
-  const backups = Array.isArray(config.fallback_models) ? config.fallback_models : (config.models || []).map(model => model.id);
-  const sequence = [...new Set([config.model, ...backups].filter(id => typeof id === "string" && id))];
-  return sequence.length > 1 ? `优先 ${modelName(sequence[0])}，故障时依次切换至 ${sequence.slice(1).map(modelName).join(" → ")}` : `文本模型 ${modelName(config.model)}`;
-}
-
 export function canvasTextReceipt({ model, requested_model, billing }) {
   const switched = requested_model && requested_model !== model;
   const label = model ? `回复模型 ${modelName(model)}${switched ? `（由 ${modelName(requested_model)} 自动切换）` : ""}` : "";
@@ -27,6 +20,8 @@ export function canvasTextPayload(input, requestId) {
     request_id: requestId, mode: input.action, target: input.kind, text: input.text || "",
     context: input.context || [input.title, input.description, input.camera].filter(Boolean).join("\n"),
     target_model: input.target_model || "",
+    ...(input.fieldLabel && { field_label: input.fieldLabel }),
+    ...(input.maxLength && { max_length: input.maxLength }),
   };
 }
 

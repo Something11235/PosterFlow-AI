@@ -1,3 +1,4 @@
+import PromptAssistButton from "../PromptAssistButton";
 import { useEffect, useId, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { PPT_MODEL_NAMES } from "../../lib/pptProject";
@@ -44,11 +45,14 @@ export default function PptRegeneratePages({ project, page, locked, onStart }) {
       <RefreshCw size={15} aria-hidden="true"/>{dialogTitle}
     </button>
     {selection && <dialog ref={dialog} className="ppt-page-dialog ppt-regenerate-dialog" aria-labelledby={titleId}
-      onCancel={event => { event.preventDefault(); if (!saving) setSelection(null); }}>
+      onCancel={event => { if (event.target !== event.currentTarget) return; event.preventDefault(); if (!saving) setSelection(null); }}>
       <form onSubmit={submit}>
         <h3 id={titleId}>{dialogTitle}</h3>
-        <label className="ppt-field ppt-batch-instruction">{original ? "修改要求" : "重做要求（选填）"}<textarea rows={2} maxLength={6000} disabled={saving} required={original}
-          placeholder={original ? "写下所选页面的共同要求，例如：根据论文补充研究方法，保留原有术语和数据。" : "写下所选页面的共同要求，例如：保留数据，把文字对比改成图表。"} value={instruction} onChange={event => setInstruction(event.target.value)}/></label>
+        <div className="ppt-field ppt-batch-instruction"><div className="ppt-field-tools">
+          <label htmlFor={titleId + "-instruction"}>{original ? "修改要求" : "重做要求（选填）"}</label>
+          <PromptAssistButton purpose="ppt" fieldLabel={dialogTitle + "的要求"} value={instruction} maxLength={6000} onApply={setInstruction} disabled={locked || saving} />
+        </div><textarea id={titleId + "-instruction"} rows={2} maxLength={6000} disabled={saving} required={original}
+          placeholder={original ? "写下所选页面的共同要求，例如：根据论文补充研究方法，保留原有术语和数据。" : "写下所选页面的共同要求，例如：保留数据，把文字对比改成图表。"} value={instruction} onChange={event => setInstruction(event.target.value)}/></div>
         <fieldset className="ppt-regenerate-choices" disabled={saving}>
           <legend>{original ? "选择要修改文字的页面" : "选择要替换的页面"}</legend>
           <div>{selection.deck.slides.map((slide, i) => <label key={slide.id}>
@@ -58,7 +62,7 @@ export default function PptRegeneratePages({ project, page, locked, onStart }) {
           <button type="button" disabled={!selection.ids.length} onClick={() => setSelection({ ...selection, ids: [] })}>清除选择</button>
         </fieldset>
         <div className="ppt-regenerate-summary"><strong aria-live="polite">{numbers.length > 8 ? `已选中 ${numbers.length} 页` : numbers.length ? (original ? "将修改第 " : "将替换第 ") + numbers.join("、") + " 页" : "请选择至少一页"}</strong>
-          <p>{PPT_MODEL_NAMES[selection.model]} 将按页生成，每页按实际 Token 单独结算。其他页面保持原样。</p></div>
+          <p>{!original && "技能 · PPT Master　"}{PPT_MODEL_NAMES[selection.model]} 将按页生成，每页按实际 Token 单独结算。其他页面保持原样。</p></div>
         {error && <p role="alert" className="ppt-page-error">{error}</p>}
         <div className="ppt-page-dialog-actions">
           <button type="button" className="ppt-secondary" disabled={saving} onClick={() => setSelection(null)}>取消</button>

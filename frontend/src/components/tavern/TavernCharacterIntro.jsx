@@ -13,7 +13,8 @@ function sourceLink(page) {
 }
 
 export default function TavernCharacterIntro({ character, onClose, onStart }) {
-  const { name, avatar, creator, sourcePage } = character;
+  const { name, avatar, creator } = character;
+  const sourcePage = character.sourcePage || character.communityCredit;
   const overview = characterOverview(character);
   const scene = introProse(character.scenario, name, 200);
   const startingPoint = introProse(character.introduction?.startingPoint, name, 260)
@@ -34,7 +35,7 @@ export default function TavernCharacterIntro({ character, onClose, onStart }) {
           {showSubtitle && <p>{subtitle}</p>}
           {(creator || original || url) && <div className="tv-intro-credits">
             {original && <span>原作 · {original}</span>}
-            {creator && creator !== original && <span>{original ? '改编' : '作者'} · {creator}</span>}
+            {sourcePage?.adapter ? <span>改编 · {sourcePage.adapter}</span> : creator && creator !== original && <span>{original ? '改编' : '作者'} · {creator}</span>}
             {url && <a href={url} target="_blank" rel="noopener noreferrer">{sourcePage.platform || '查看原卡'} <ArrowUpRight size={14} aria-hidden="true" /></a>}
           </div>}
         </div>

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Bell, ChevronRight, Megaphone, X } from "lucide-react";
 import { announcementVersion, browserStorage, CLOSED_KEY, HIDDEN_KEY, readVersions, rememberVersions } from "../lib/announcementVisibility";
+import AnnouncementBody from "./AnnouncementBody";
 
 const TYPE_META = {
   info: { label: "通知", className: "border-accent/30 bg-accent/8 text-accent" },
@@ -58,9 +59,10 @@ export default function AnnouncementBanner() {
           <div className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md border ${meta.className}`}><Megaphone size={15} /></div>
           <span className={`hidden rounded-md border px-2 py-1 text-[11px] font-medium sm:inline-flex ${meta.className}`}>{meta.label}</span>
           <button type="button" onClick={() => setSelected(primary)} className="min-w-0 flex-1 truncate text-left text-sm text-text-secondary hover:text-text-primary">
-            <span className="font-medium text-text-primary">{primary.title}</span><span className="mx-2 text-text-muted">·</span>{primary.content.replace(/\s+/g, " ")}
+            <span className="font-medium text-text-primary">{primary.title}</span>
+            {primary.content && <><span className="mx-2 text-text-muted">·</span>{primary.content.replace(/\s+/g, " ")}</>}
           </button>
-          <button type="button" onClick={() => (visible.length > 1 ? setShowAll(true) : setSelected(primary))} className="hidden min-h-9 items-center gap-1 rounded-md px-2 text-xs text-text-muted hover:bg-bg-elevated hover:text-text-primary sm:inline-flex">
+          <button type="button" onClick={() => (visible.length > 1 ? setShowAll(true) : setSelected(primary))} className={`${visible.length > 1 ? "inline-flex" : "hidden sm:inline-flex"} min-h-9 shrink-0 items-center gap-1 rounded-md px-2 text-xs text-text-muted hover:bg-bg-elevated hover:text-text-primary`}>
             {visible.length > 1 ? `查看全部（${visible.length}）` : "查看详情"}<ChevronRight size={14} />
           </button>
           <button type="button" onClick={() => hideItem(primary)} className="hidden min-h-9 shrink-0 rounded-md px-2 text-xs text-text-muted hover:bg-bg-elevated hover:text-text-primary sm:inline-flex sm:items-center">本条不再显示</button>
@@ -75,7 +77,18 @@ export default function AnnouncementBanner() {
             <div className="min-h-0 space-y-3 overflow-y-auto p-5">
               {(showAll ? visible : [selectedItem]).filter(Boolean).map((item) => {
                 const itemMeta = TYPE_META[item.announcement_type] || TYPE_META.info;
-                return <article key={item.id} className="rounded-lg border border-border-subtle bg-bg-tertiary p-4"><div className="flex flex-wrap items-start gap-2"><h3 className="min-w-0 flex-1 text-sm font-semibold text-text-primary">{item.title}</h3><span className={`rounded-md border px-2 py-0.5 text-[11px] ${itemMeta.className}`}>{itemMeta.label}</span></div><p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-text-secondary">{item.content}</p><p className="mt-3 text-xs text-text-muted">{formatDate(item.published_at || item.created_at)}（北京时间）{item.is_pinned ? " · 置顶公告" : ""}</p><div className="mt-3 border-t border-border-subtle pt-3"><button type="button" onClick={() => hideItem(item)} className="min-h-11 rounded-md border border-border-default px-3 text-xs text-text-secondary hover:bg-bg-elevated">本条公告不再显示</button><p className="mt-2 text-xs leading-5 text-text-muted">仅在当前浏览器记住此选择。新公告或本条公告更新后仍会显示。</p></div></article>;
+                return <article key={item.id} className="rounded-lg border border-border-subtle bg-bg-tertiary p-4">
+                  <div className="flex flex-wrap items-start gap-2">
+                    <h3 className="min-w-0 flex-1 wrap-anywhere text-sm font-semibold text-text-primary">{item.title}</h3>
+                    <span className={`rounded-md border px-2 py-0.5 text-[11px] ${itemMeta.className}`}>{itemMeta.label}</span>
+                  </div>
+                  <AnnouncementBody announcement={item} lazyImage={showAll} />
+                  <p className="mt-3 text-xs text-text-muted">{formatDate(item.published_at || item.created_at)}（北京时间）{item.is_pinned ? " · 置顶公告" : ""}</p>
+                  <div className="mt-3 border-t border-border-subtle pt-3">
+                    <button type="button" onClick={() => hideItem(item)} className="min-h-11 rounded-md border border-border-default px-3 text-xs text-text-secondary hover:bg-bg-elevated">本条公告不再显示</button>
+                    <p className="mt-2 text-xs leading-5 text-text-muted">仅在当前浏览器记住此选择。新公告或本条公告更新后仍会显示。</p>
+                  </div>
+                </article>;
               })}
             </div>
           </div>

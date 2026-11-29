@@ -28,7 +28,8 @@ const server = createServer(async (request, response) => {
       return json(response, 503, { error: "当前为本地界面预览", code: "LOCAL_DESIGN_PREVIEW", detail: "此预览不连接账号、数据库或生成服务；请在常规开发环境使用现有图像功能。" });
     }
     if (!["GET", "HEAD"].includes(request.method)) return json(response, 405, { error: "Method not allowed" });
-    const filename = path.resolve(root, "." + decodeURIComponent(url.pathname === "/" ? "/index.html" : url.pathname));
+    const page = ["/legal", "/legal/"].includes(url.pathname) ? "/legal/index.html" : url.pathname;
+    const filename = path.resolve(root, "." + decodeURIComponent(page === "/" ? "/index.html" : page));
     if (!filename.startsWith(root)) return json(response, 403, { error: "Forbidden" });
     const bytes = await readFile(filename);
     response.writeHead(200, { ...headers, "Content-Type": types[path.extname(filename)] || "application/octet-stream" });

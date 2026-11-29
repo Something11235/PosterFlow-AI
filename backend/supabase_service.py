@@ -6,6 +6,8 @@ Flask/Vercel Functions so platform credits and service keys never reach React.
 
 from __future__ import annotations
 
+import base64
+import logging
 import os
 import time
 import uuid
@@ -120,20 +122,24 @@ def authenticate_access_token(token: str) -> AuthenticatedUser:
 class SupabaseGateway:
     """Small PostgREST wrapper using the server-only service key."""
 
-    def __init__(self) -> None:
-        _require_supabase_config()
-        self.base_url = SUPABASE_URL
+    def __init__(self, *, base_url=None, service_key=None) -> None:
+        if base_url is None and service_key is None:
+            _require_supabase_config()
+            base_url, service_key = SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
+        elif not base_url or not service_key:
+            raise ValueError("A project URL and its matching service key are required.")
+        self.base_url = base_url.rstrip("/")
         self._headers = {
-            "apikey": SUPABASE_SERVICE_ROLE_KEY,
+            "apikey": service_key,
             "Content-Type": "application/json",
         }
         # New sb_secret_* keys are opaque API keys, not JWTs. Sending one as
         # Authorization: Bearer makes Supabase reject it as "Invalid JWT".
         # Legacy service_role JWT keys still need the bearer header.
-        if not SUPABASE_SERVICE_ROLE_KEY.startswith("sb_secret_"):
-            self._headers["Authorization"] = f"Bearer {SUPABASE_SERVICE_ROLE_KEY}"
+        if not service_key.startswith("sb_secret_"):
+            self._headers["Authorization"] = f"Bearer {service_key}"
 
-    def _request(self, method: str, path: str, *, params=None, body=None, headers=None) -> Any:
+    def _request(self, method: str, path: str, *, params=None, body=None, headers=None, timeout=REQUEST_TIMEOUT_SECONDS) -> Any:
         try:
             response = requests.request(
                 method,
@@ -141,7 +147,7 @@ class SupabaseGateway:
                 params=params,
                 json=body,
                 headers={**self._headers, **(headers or {})},
-                timeout=REQUEST_TIMEOUT_SECONDS,
+                timeout=timeout,
             )
         except requests.RequestException as exc:
             raise SupabaseError("SUPABASE_UNAVAILABLE", "账户服务暂时不可用，请稍后重试", 503) from exc
@@ -161,6 +167,33 @@ class SupabaseGateway:
 
     def rpc(self, name: str, payload: dict[str, Any]) -> Any:
         return self._request("POST", f"/rest/v1/rpc/{name}", body=payload)
+
+    def record_image_settings(self, user_id, request_id, data, *, resolution=None, quality=None, output_format=None):
+        """Record portable, validated controls only. Never delay billing recovery on failure."""
+        settings = {}
+        size = data.get('size')
+        if size == 'custom':
+            try:
+                width, height = int(data['custom_width']), int(data['custom_height'])
+                if 0 < width <= 65535 and 0 < height <= 65535:
+                    settings.update(size='custom', custom_width=width, custom_height=height)
+            except (KeyError, TypeError, ValueError, OverflowError):
+                pass
+        elif size in ('square_1_1', 'landscape_16_9', 'portrait_9_16', 'landscape_4_3', 'portrait_3_4',
+                      'landscape_3_2', 'portrait_2_3', 'wide_21_9'):
+            settings['size'] = size
+        if isinstance(resolution, str) and resolution.upper() in ('1K','1.5K','2K','3K','4K'):
+            settings['resolution'] = resolution.upper()
+        if quality == 'auto':
+            settings['quality'] = quality
+        if output_format in ('png','gif','jpeg','webp'):
+            settings['output_format'] = output_format
+        if settings:
+            try:
+                self._request('POST', '/rest/v1/rpc/record_image_settings', timeout=2, body={
+                    'p_owner': user_id, 'p_request': request_id, 'p_settings': settings})
+            except SupabaseError as exc:
+                logging.getLogger(__name__).warning('image_settings request_id=%s code=%s', request_id, exc.code)
 
     def confirm_signup_email(self, token_hash: str) -> str:
         # Verify the emailed proof with Auth; never use an admin user update to
@@ -426,6 +459,17 @@ class SupabaseGateway:
         result = self.rpc("get_public_announcements", {"p_limit": max(1, min(limit, 20))})
         return result if isinstance(result, list) else []
 
+    def announcement_image(self, announcement_id: str, version: str, *, admin: bool) -> bytes | None:
+        result = self.rpc("get_announcement_image", {"p_id": announcement_id, "p_version": version, "p_admin": admin})
+        if result is None:
+            return None
+        if isinstance(result, str):
+            try:
+                return base64.b64decode("".join(result.split()), validate=True)
+            except ValueError:
+                pass
+        raise SupabaseError("SUPABASE_BAD_RESPONSE", "公告图片暂时无法读取")
+
     def pending_popup_announcements(self, user_id: str | None) -> list[dict[str, Any]]:
         result = self.rpc("get_pending_popup_announcements", {"p_user_id": user_id})
         if not isinstance(result, list):
@@ -471,6 +515,13 @@ class SupabaseGateway:
         )
         return result if isinstance(result, list) else []
 
+    def _save_announcement(self, rpc_name: str, payload: dict[str, Any], image_base64: str | None, images: list[str] | None) -> dict[str, Any]:
+        if images is not None:
+            return self.rpc("save_announcement_images", {**payload, "p_id": payload.get("p_id"), "p_images": images})
+        if image_base64 is None:
+            return self.rpc(rpc_name, payload)
+        return self.rpc("save_announcement_with_image", {**payload, "p_id": payload.get("p_id"), "p_image_base64": image_base64})
+
     def create_announcement(
         self,
         admin_user_id: str,
@@ -482,8 +533,11 @@ class SupabaseGateway:
         starts_at: str | None,
         ends_at: str | None,
         is_popup: bool = False,
+        *,
+        image_base64: str | None = None,
+        images: list[str] | None = None,
     ) -> dict[str, Any]:
-        return self.rpc(
+        return self._save_announcement(
             "create_announcement",
             {
                 "p_admin_user_id": admin_user_id,
@@ -496,6 +550,7 @@ class SupabaseGateway:
                 "p_ends_at": ends_at,
                 "p_is_popup": is_popup,
             },
+            image_base64, images,
         )
 
     def update_announcement(
@@ -510,8 +565,11 @@ class SupabaseGateway:
         starts_at: str | None,
         ends_at: str | None,
         is_popup: bool | None = None,
+        *,
+        image_base64: str | None = None,
+        images: list[str] | None = None,
     ) -> dict[str, Any]:
-        return self.rpc(
+        return self._save_announcement(
             "update_announcement",
             {
                 "p_admin_user_id": admin_user_id,
@@ -525,6 +583,7 @@ class SupabaseGateway:
                 "p_ends_at": ends_at,
                 "p_is_popup": is_popup,
             },
+            image_base64, images,
         )
 
     def delete_announcement(self, admin_user_id: str, announcement_id: str) -> dict[str, Any]:

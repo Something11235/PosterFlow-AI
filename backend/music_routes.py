@@ -12,13 +12,13 @@ from flask import Blueprint, jsonify, request
 try:
     from backend.music_provider import MusicError, build_music_request, custom_endpoints, query_music, submit_music, failure_reason
     from backend.supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
-    from backend.prompt_history import music_prompt_snapshot
+    from backend.prompt_history import music_prompt_snapshot, creation_result_metadata
     from backend.music_operations import OPERATIONS, operation_request, operation_fingerprint, submit_operation
     from backend.flow_audio import flow_cover_request, submit_flow, reconcile_flow_import
 except ModuleNotFoundError:
     from music_provider import MusicError, build_music_request, custom_endpoints, query_music, submit_music, failure_reason
     from supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
-    from prompt_history import music_prompt_snapshot
+    from prompt_history import music_prompt_snapshot, creation_result_metadata
     from music_operations import OPERATIONS, operation_request, operation_fingerprint, submit_operation
     from flow_audio import flow_cover_request, submit_flow, reconcile_flow_import
 
@@ -63,7 +63,7 @@ class MusicStore:
         return self.gateway._request("GET", "/rest/v1/music_jobs", params={"owner_scope": f"eq.{owner}", "select": ",".join(PUBLIC_JOB_FIELDS), "order": "created_at.desc,request_id.desc", "limit": "50"}) or []
 
     def get(self, owner, request_id):
-        rows = self.gateway._request("GET", "/rest/v1/music_jobs", params={"owner_scope": f"eq.{owner}", "request_id": f"eq.{request_id}", "select": ",".join(PUBLIC_JOB_FIELDS), "limit": "1"})
+        rows = self.gateway._request("GET", "/rest/v1/music_jobs", params={"owner_scope": f"eq.{owner}", "request_id": f"eq.{request_id}", "select": ",".join((*PUBLIC_JOB_FIELDS, "history_prompt", "history_parameters")), "limit": "1"})
         if not rows:
             raise MusicError("MUSIC_NOT_FOUND", "未找到本人的音乐任务。", 404)
         return rows[0]
@@ -283,7 +283,11 @@ def create_music_blueprint(require_user, optional_user, rate_limit, allowed_orig
         _mode, key, owner, _user_id, _endpoint, query_template, auth_type = context()
         rate_limit("music-query", owner, 120, 60)
         store = MusicStore()
-        return jsonify(reconcile(store, owner, store.get(owner, normalize_id(request_id)), key, query_template, auth_type))
+        job = store.get(owner, normalize_id(request_id))
+        result = reconcile(store, owner, job, key, query_template, auth_type)
+        if _user_id and result.get("tracks") and result.get("job", {}).get("status") == "completed":
+            result["creation"] = creation_result_metadata(job)
+        return jsonify(result)
 
     @bp.post("/reconcile")
     def scheduled_reconcile():

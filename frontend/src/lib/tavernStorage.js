@@ -1,5 +1,6 @@
 import { normalizeTavernAppearance, normalizeTavernBackgrounds } from './tavernAppearance.js';
 import { normalizeTavernUserAvatar } from './tavernUserAvatar.js';
+import { normalizeSourcePage } from './tavern.js';
 import { normalizeTavernImageTemplates } from './tavernImageTemplates.js';
 import { BUILTIN_CHARACTERS, RETIRED_TAVERN_CHARACTERS, defaultTavernPersona, DEFAULT_TAVERN_MEMORY, DEFAULT_TAVERN_LORE_ENTRIES, hasControlCharacters, normalizeCharacter, normalizeLoreEntries, renderCharacterMacros, tavernStateBytes } from './tavern.js';
 import legacyOpenings from './tavernCards/legacyEnglishOpenings.json' with { type: 'json' };
@@ -38,10 +39,12 @@ function normalizeLoreLibrary(books, characters) {
   if (!Array.isArray(books)) throw new Error('世界书库格式无效。');
   return unique(books.map(book => {
     if (!plain(book) || !Array.isArray(book.characterIds) || !Array.isArray(book.entries)) throw new Error('世界书资料格式无效。');
+    const communityCredit = normalizeSourcePage(book.communityCredit);
     return {
       id: identifier(book.id),
       name: safeText(book.name, 120, '世界书名称').trim() || '导入的世界书',
       entries: normalizeLoreEntries(book.entries),
+      ...(communityCredit ? { communityCredit } : {}),
       characterIds: [...new Set(book.characterIds.map(identifier))].filter(id => characters.has(id)),
     };
   }), '世界书');
@@ -89,6 +92,8 @@ function normalizeState(state, allowMigrationGrowth = false) {
   if (state.favorites.length > 30 + builtinIds.size) throw new Error('收藏数量超过限制。');
   const characters = unique(state.characters.map(character => {
     const normalized = normalizeCharacter(character);
+    const communityCredit = normalizeSourcePage(character.communityCredit);
+    if (communityCredit) normalized.communityCredit = communityCredit;
     if (builtinIds.has(normalized.id)) throw new Error('内置角色请另存为个人角色。');
     return normalized;
   }), '角色');

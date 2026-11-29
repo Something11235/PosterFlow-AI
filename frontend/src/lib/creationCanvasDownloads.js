@@ -5,6 +5,14 @@ import { fetchImageBlob, fetchImageDownloadUrl } from "./client.js";
 const MIMES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
 export const CANVAS_MEDIA_LABELS = { image: "原图", video: "视频", frame: "尾帧" };
 
+export function canvasCommunityDraft(node) {
+  const run = node?.run;
+  if (!['image', 'video'].includes(node?.type) || run?.status !== 'completed' ||
+    !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(run.requestId) ||
+    run.billingMode === 'own_key') return null;
+  return { kind: node.type, title: node.title, task_id: run.requestId, asset_index: 0 };
+}
+
 function remoteAddress(raw) {
   try {
     const url = new URL(raw);

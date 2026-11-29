@@ -40,6 +40,6 @@ export default function PptGenerationProgress({ generation, live, onReconnect, o
       {(targeted ? generation.targets.map(target => target.index) : outline.slides.map((_, i) => i)).map((page, i) =>
         <li key={page} value={page + 1}><div><strong>{outline.slides[page].title}</strong>{i < completed && <Check size={13} aria-label="已保存"/>}</div><p>{outline.slides[page].brief}</p></li>)}
     </ol></details>}
-    {!done && <small>{targeted ? "所选页面按实际 Token 逐页结算。" : "大纲和每页按实际 Token 分步结算。"}已结算 {displayCredits(generation.chargedUnits / CREDIT_SCALE)} 积分。</small>}
+    {!done && <small>{!generation.originalEdit && "技能 · PPT Master　"}{targeted ? "所选页面按实际 Token 逐页结算。" : "大纲和每页按实际 Token 分步结算。"}已结算 {displayCredits(generation.chargedUnits / CREDIT_SCALE)} 积分。</small>}
   </div>;
 }

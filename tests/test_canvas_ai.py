@@ -101,6 +101,40 @@ class CanvasTextTests(unittest.TestCase):
                 self.assertEqual(body["response_format"], {"type": "json_object"})
                 self.assertEqual(self.db.call_args.args[1]["p_usage"], USAGE)
 
+    def test_shared_assistant_loads_skill_and_field_guidance_across_workspaces(self):
+        skill_map = self.client.get("/api/canvas-ai/config").json["skills"]
+        self.assertEqual(skill_map["storyboard"], ["short-drama-storyboard"])
+        self.assertEqual(skill_map["image"], ["prompt-engineering-patterns", "short-drama-image-prompts"])
+        self.assertEqual(skill_map["video"], ["prompt-engineering-patterns", "short-drama-video-prompts"])
+        for target, guidance in ai.PROMPT_TARGETS.items():
+            with self.subTest(target=target):
+                payload = dict(target=target, mode="draft", context="写一段副歌", field_label="歌词要求", max_length=120)
+                messages, _ = ai.prepare("prompt", payload)
+                system = messages[0]["content"]
+                self.assertIn(ai.prompt_patterns(), system)
+                self.assertIn(guidance, system)
+                self.assertIn("120 字", system)
+                self.assertEqual(json.loads(messages[1]["content"])["field_label"], "歌词要求")
+                self.assertIn(ai.PROMPT_SKILL, skill_map[target])
+                if target not in ai.ZENSTORY_SKILLS:
+                    self.assertNotIn("ZenStory", system)
+
+    def test_field_length_checked_before_reservation_and_before_settlement(self):
+        response = self.post("prompt", target="music", mode="complete", text="氛围摇滚", max_length=4)
+        self.assertEqual(response.status_code, 400)
+        self.db.assert_not_called()
+        self.content = '{"prompt":"第一个小节慢慢进入主歌"}'
+        result = self.post("prompt", target="lyrics", mode="polish", text="主歌", max_length=5)
+        self.assertEqual(result.json["error"]["code"], "CANVAS_AI_RESULT_INVALID")
+        self.assertIsNone(self.db.call_args.args[1]["p_result"])
+
+    def test_field_limit_for_emoji_matches_browser_maxlength(self):
+        payload = dict(target="text", mode="complete", text="😊", max_length=3)
+        with self.assertRaises(ai.InvalidDocument):
+            ai.prepare("prompt", payload)
+        with self.assertRaises(ai.InvalidDocument):
+            ai.result_document("prompt", '{"prompt":"😊😊"}', dict(payload, mode="draft"))
+
     def test_provider_receives_only_the_matching_pinned_skill_excerpts_and_web_contract(self):
         cases = (
             (

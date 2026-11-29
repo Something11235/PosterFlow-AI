@@ -5,7 +5,7 @@
   "short_name": "PosterFlow",
   "description": "图像、音乐、视频、创作画布与一键 PPT",
   "scope": "/",
-  "start_url": "/",
+  "start_url": "/?launch=pwa",
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "background_color": "#090d14",

@@ -307,8 +307,9 @@ def normalize_video_task(payload,task_id):
     for item in videos:
         if not isinstance(item,dict):continue
         urls=item.get('url',[]);urls=[urls] if isinstance(urls,str) else urls
-        url=next((safe_media_url(x) for x in urls[:8] if safe_media_url(x)),None) if isinstance(urls,list) else None
-        if not url:continue
+        sources = list(dict.fromkeys(target for raw in urls[:8] if (target := safe_media_url(raw)))) if isinstance(urls,list) else []
+        if not sources:continue
+        url = sources[0]
         expiry=item.get('expires_at');expiry=expiry if type(expiry) is int and expiry>0 else None
         last_frame=''
         for source in [item,result,data]:
@@ -316,7 +317,8 @@ def normalize_video_task(payload,task_id):
                 value=source.get(field);value=value.get('url') if isinstance(value,dict) else value
                 if isinstance(value,list):value=value[0] if value else ''
                 last_frame=last_frame or safe_media_url(value)
-        output.append({'url':url,'expires_at':expiry,'last_frame_url':last_frame})
+        output.append({'url':url,'expires_at':expiry,'last_frame_url':last_frame,
+                       **({'download_urls':sources[1:]} if len(sources)>1 else {})})
     code,message=video_failure(data.get('error')) if status in {'failed','cancelled'} else (None,None)
     return {'status':'failed' if status=='cancelled' else status,'progress':progress,'videos':output,
             'error_code':code,'failure_reason':message,'raw_result':result}

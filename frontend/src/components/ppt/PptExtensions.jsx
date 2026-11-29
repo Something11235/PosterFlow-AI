@@ -27,7 +27,7 @@ export default function PptExtensions({ project, locked, onOpen, onToggle, onPla
         <label>
           <span className="ppt-extension-icon" aria-hidden="true"><WandSparkles size={20}/></span>
           <span><strong>AI 添加动效</strong><small id={helpId}>{project.originalPptx ? "保留原有动效，为缺少动效的页面补充编排。" :
-            "由 AI 按内容编排元素入场和页面转场。"}</small></span>
+            "由 AI 按内容编排元素入场和页面转场。"} 技能 · PPT Master</small></span>
           <input type="checkbox" role="switch" aria-label="AI 添加动效" aria-describedby={helpId} checked={enabled}
             disabled={locked} onChange={event => onToggle(event.target.checked)}/>
         </label>

@@ -1,3 +1,4 @@
+import PromptAssistButton from "./PromptAssistButton";
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, Loader2, RefreshCw, X } from "lucide-react";
 import { fetchImageBlob } from "../lib/client";
@@ -108,9 +109,12 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
 
           {onModify && (
             <div className="mt-5 border-t border-border-subtle pt-5">
-              <label htmlFor="modal-modify" className="text-sm font-medium text-text-secondary">
-                迭代修改
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor="modal-modify" className="text-sm font-medium text-text-secondary">
+                  迭代修改
+                </label>
+                <PromptAssistButton value={modifyText} onApply={setModifyText} purpose="image" fieldLabel="图像迭代修改要求" maxLength={6000} />
+              </div>
               <textarea
                 id="modal-modify"
                 value={modifyText}

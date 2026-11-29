@@ -2,6 +2,7 @@ import {FLUX3,defaultFlux3,moveFluxFrame} from '../../lib/flux3';
 import Flux3Controls,{Flux3Workflow} from './Flux3Controls';
 import {WAN30} from '../../lib/wan30';
 import { MINIMAX_H3_MAX, isMinimaxH3 } from '../../lib/minimaxH3';
+import CommunityPublishButton from "../community/CommunityPublishButton";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Film, LoaderCircle, Paperclip, Plus, RefreshCw, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import { setVideoFrameRole, buildVideoParameters, uploadVideoReference, videoApi, videoFile, videoQuote, videoReferenceInput, videoShouldPoll, videoStatus } from '../../lib/video';
@@ -9,6 +10,7 @@ import { VIDEO_MODELS } from '../../lib/studioCatalog';
 import ModelPicker from '../ModelPicker';
 import { mergeVideoJobs as merge, videoJobTitle, videoSubmissionFailure } from '../../lib/videoJobs';
 import { defaultVideoForModel } from '../../lib/video';
+import { captureDeliveredMedia, isHistoricalMediaQuery, workParameters } from '../../lib/localWorkMedia';
 import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, defaultSeedance25, seedance25DraftAvailable, seedance25AutoVideo, seedance25EffectiveValues } from '../../lib/seedance25';
 import { isSeedance20 } from '../../lib/seedance20';
 import { creditText } from '../../lib/credits';
@@ -22,7 +24,7 @@ import './video.css';
 function Field({label,children,hint}) { return <label className="studio-field"><span>{label}</span>{React.cloneElement(children,{'aria-label':label})}{hint && <small>{hint}</small>}</label>; }
 function Check({label,value,onChange}) { return <label className="music-check"><input type="checkbox" checked={value} onChange={e=>onChange(e.target.checked)} />{label}</label>; }
 
-export default function VideoWorkspace({active,identity,authHeaders,session,account,onLogin,onAccountRefresh,values,onChange,onTaskActivity,onConnectionChange}) {
+export default function VideoWorkspace({active,identity,authHeaders,session,account,onLogin,onAccountRefresh,values,onChange,onTaskActivity,onConnectionChange,remixId}) {
   const [mode,setMode]=useState('platform'),[key,setKey]=useState(''),[config,setConfig]=useState(null);
   const [keyInput,setKeyInput]=useState(''),[endpoint,setEndpoint]=useState(''),[queryTemplate,setQueryTemplate]=useState('');
   const [endpointInput,setEndpointInput]=useState(endpoint),[queryInput,setQueryInput]=useState(''),[configNotice,setConfigNotice]=useState('');
@@ -32,6 +34,20 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[querying,setQuerying]=useState(false);
   const [url,setUrl]=useState(''),[filename,setFilename]=useState(''),[revision,setRevision]=useState(0);
   const filesRef=useRef(null),pending=useRef(new Map()),uploads=useRef(new Map()),queryRef=useRef(null),lastQueried=useRef(new Map());
+  const submissionDetails=useRef(new Map());
+  const lastRemix = useRef(null);
+  useEffect(() => {
+    if (!remixId || remixId === lastRemix.current) return;
+    lastRemix.current = remixId;
+    for (const upload of uploads.current.values()) {
+      upload.controller.abort();
+      clearTimeout(upload.timer);
+      if (upload.url) URL.revokeObjectURL(upload.url);
+    }
+    uploads.current.clear();
+    previousItems.current = {scope:'',items:[]};
+    setItems([]); setFilename(''); setUrl('');
+  }, [remixId]);
   const scope=`${identity}:${mode}:${key}:${endpoint}:${queryTemplate}`,scopeRef=useRef(scope),jobsRef=useRef(jobs);jobsRef.current=jobs;
   const connection=useMemo(()=>({mode,key,endpoint,queryTemplate,authHeaders}),[mode,key,endpoint,queryTemplate,authHeaders]);
   useEffect(() => {
@@ -50,6 +66,7 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
   const fluxDrafts=jobs.filter(j=>j.model===FLUX3&&j.is_draft&&j.status==='completed'&&['settled','not_applicable'].includes(j.billing_status));
   const drafts=jobs.filter(j=>seedance25DraftAvailable(j));
   const current=jobs.find(j=>j.request_id===selected),result=results[selected];
+  const canPublishResult = current?.billing_mode === 'platform' && current.status === 'completed' && current.billing_status === 'settled' && current.operation === 'generate';
   const hasJobs=jobs.length>0;
   const activeCount=jobs.filter(j=>j.operation==='generate' && !['completed','failed','not_submitted'].includes(j.status)).length;
   const uploading=items.some(i=>i.state==='uploading');
@@ -74,6 +91,7 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
   useEffect(()=>{
     scopeRef.current=scope;setItems([]);setAssets([]);setJobs([]);setSelected('');setResults({});setMessage('');setBusy(false);setQuerying(false);setUrl('');setFilename('');
     lastQueried.current.clear();
+    submissionDetails.current.clear();
     const pendingJobs=pending.current,pendingUploads=uploads.current;
     return ()=>{
       for (const c of pendingJobs.values()) c.abort();pendingJobs.clear();queryRef.current?.abort();queryRef.current=null;
@@ -101,13 +119,14 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
       const job=jobsRef.current.find(item=>item.request_id===rid);
       const d=await videoApi('/tasks/'+encodeURIComponent(rid),{...connection,model:job?.model,signal:c.signal});
       if(c.signal.aborted)return;
+      captureDeliveredMedia(identity,'video',d,submissionDetails.current.get(rid),isHistoricalMediaQuery(job));
       setJobs(p=>merge(p,[d.job]));setResults(p=>({...p,[rid]:d}));
       if(d.warning)setMessage(d.warning);
       if(d.job.operation==='asset_review' && d.job.status==='completed')setAssets(p=>[...new Map([...p,...(d.job.asset_results || [])].map(a=>[a.asset_url,a])).values()]);
       if(d.credit_balance!=null)onAccountRefresh();
     }catch(e){if(!c.signal.aborted)setResults(p=>({...p,[rid]:{...p[rid],queryError:e.message}}));}
     finally{if(queryRef.current===c){queryRef.current=null;setQuerying(false);}}
-  },[connection,onAccountRefresh]);
+  },[identity,connection,onAccountRefresh]);
   useEffect(()=>{
     if(!hasJobs)return;
     let stopped=false,timer;
@@ -168,6 +187,10 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
       if(!reference && activeCount>=3)throw new Error('最多同时处理 3 个视频生成任务。');
     }catch(e){setMessage(e.message);return;}
     const rid=crypto.randomUUID(),controller=new AbortController(),started=scope;
+    if(!reference){
+      if(submissionDetails.current.size>=50)submissionDetails.current.delete(submissionDetails.current.keys().next().value);
+      submissionDetails.current.set(rid,{model:parameters.model,prompt:parameters.prompt,parameters:workParameters({...parameters,reference_count:refs.length})});
+    }
     const placeholder={request_id:rid,billing_mode:mode,operation:reference?'asset_review':'generate',status:'submitting',local_attempt:true,
       model:values.model,resolution:parameters.resolution,is_draft:parameters.draft===true,requested_duration:parameters.duration,
       created_at:new Date().toISOString(),estimated_credits:quote?.text || '0'};
@@ -175,6 +198,7 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
     try {
       const data=await videoApi(reference?'/assets/reviews':'/generations',{...options,signal:controller.signal,body:{request_id:rid,parameters,references:refs}});
       if(controller.signal.aborted || started!==scopeRef.current)return;
+      captureDeliveredMedia(identity,'video',data,submissionDetails.current.get(rid));
       setJobs(p=>merge(p,[data.job]));onAccountRefresh();
     }catch(e){
       if(controller.signal.aborted || started!==scopeRef.current)return;
@@ -185,7 +209,7 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
   }
 
   return <div className="studio-page music-workspace video-workspace" hidden={!active}>
-    <div className="studio-page-title"><div><p className="studio-eyebrow">{flux?'VIDEO / FLUX 3':wan?'VIDEO / WAN 3.0':h3Max?'VIDEO / MINIMAX H3 MAX':h3?'VIDEO / MINIMAX H3':omni?'VIDEO / GEMINI OMNI':'VIDEO / SEEDANCE'}</p><h1>用分镜，讲属于自己的故事。</h1><p>{flux?'文字、有序关键帧或视频续写，创作 5–20 秒 HD / FHD 短片，也可先做草稿再转正式片。':wan?'从文字、首尾帧、音视频、文档或网页开始，创作 2–30 秒有声或静音视频。':h3Max?'文字、首尾帧或多模态参考，快速创作 5–15 秒、最高 1080P 的有声短片。':h3?'文字、首尾帧或多模态参考，创作 4–15 秒、最高 2K 的有声短片。':omni?'从文字、图片或视频开始，创作约 3–10 秒有声短片，也可编辑或续写已有视频。':newer?'文字、多模态参考、视频编辑与延长，最长 30 秒。':'从文字、首尾帧或多种参考素材开始，创作 4–15 秒短片。'}</p></div><span className="studio-outline-badge">{VIDEO_MODELS.find(m=>m.id===values.model)?.name || values.model}</span></div>
+    <div className="studio-page-title"><div><p className="studio-eyebrow">{flux?'VIDEO / FLUX 3':wan?'VIDEO / WAN 3.0':h3Max?'VIDEO / MINIMAX H3 MAX':h3?'VIDEO / MINIMAX H3':omni?'VIDEO / GEMINI OMNI':'VIDEO / SEEDANCE'}</p><h1>用分镜，讲属于自己的故事。</h1><p>{flux?'文字、有序关键帧或视频续写，创作 5–20 秒 HD / FHD 短片，也可先做草稿再转正式片。':wan?'从文字、首尾帧、音视频、文档或网页开始，创作 2–30 秒有声或静音视频。':h3Max?'文字、首尾帧或多模态参考，快速创作 5–15 秒、最高 1080P 的有声短片。':h3?'文字、首尾帧或多模态参考，创作 4–15 秒、最高 2K 的有声短片。':omni?'从文字、图片或视频开始，创作约 3–10 秒有声短片，也可编辑或续写已有视频。':newer?'文字、多模态参考、视频编辑与延长，最长 30 秒。':'从文字、首尾帧或多种参考素材开始，创作 4–15 秒短片。'}</p></div><CommunityPublishButton draft={{kind:"video"}}>发布已有视频</CommunityPublishButton><span className="studio-outline-badge">{VIDEO_MODELS.find(m=>m.id===values.model)?.name || values.model}</span></div>
     <div className="music-layout">
       <section className="music-editor" aria-label="视频创作设置"><header className="studio-panel-heading"><span><Film size={18} />创作设置</span><small>01 / CREATE</small></header><div className="studio-form-body">
         <div className="studio-segments">{[['platform','平台积分'],['own_key','自带 API Key']].map(([id,label])=><button key={id} type="button" aria-pressed={mode===id} onClick={()=>setMode(id)}>{label}</button>)}</div>
@@ -247,7 +271,7 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
           {result?.warning && <p className="music-query-error">{result.warning}</p>}
           {current.model===OMNI_FLASH && current.status==='completed' && ['settled','not_applicable'].includes(current.billing_status) && <button type="button" className="studio-primary" onClick={()=>{forms.current[values.model]={...values};onChange({...defaultOmniFlash(),task:'extend',continue_request_id:current.request_id});}}>继续编辑或续写此视频 · 单独计费</button>}
           {current.is_draft && current.status==='completed' && ['settled','not_applicable'].includes(current.billing_status) && <button type="button" className="studio-primary" onClick={()=>onChange({...current.model===FLUX3?defaultFlux3():defaultSeedance25(),workflow:'final',resolution:current.model===FLUX3?'fhd':'1080p',draft_request_id:current.request_id})}>用此样片生成正式片 · 单独计费</button>}
-          {(result?.videos || []).map((v,i)=><article key={v.url} className="video-result"><video src={v.url} controls playsInline preload="none" aria-label={`生成视频 ${i+1}`} /><div className="music-inline-actions"><a href={v.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">下载视频<ArrowUpRight size={14} /></a><a href={v.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">备用下载</a></div><p className="music-reference-note">若网络不佳或下载失败，请点击“备用下载”后保存视频。</p>{v.last_frame_url && <div className="video-tail"><img src={v.last_frame_url} alt="生成视频尾帧" loading="lazy" /><div className="music-inline-actions"><a href={v.last_frame_url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">下载尾帧</a><button type="button" className="studio-secondary" onClick={()=>importUrl(v.last_frame_url,'last-frame.png','first_frame')}>用作下一段首帧</button></div></div>}</article>)}
+          {(result?.videos || []).map((v,i)=><article key={v.url} className="video-result"><video src={v.url} controls playsInline preload="none" aria-label={`生成视频 ${i+1}`} /><div className="music-inline-actions">{canPublishResult && <CommunityPublishButton draft={{kind:"video", source_id:selected, asset_index:i}} />}<a href={v.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">下载视频<ArrowUpRight size={14} /></a><a href={v.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">备用下载</a></div><p className="music-reference-note">若网络不佳或下载失败，请点击“备用下载”后保存视频。</p>{v.last_frame_url && <div className="video-tail"><img src={v.last_frame_url} alt="生成视频尾帧" loading="lazy" /><div className="music-inline-actions"><a href={v.last_frame_url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">下载尾帧</a><button type="button" className="studio-secondary" onClick={()=>importUrl(v.last_frame_url,'last-frame.png','first_frame')}>用作下一段首帧</button></div></div>}</article>)}
         </div>}</>:<div className="music-empty"><span className="music-empty-icon"><Film size={42} /></span><p className="studio-eyebrow">YOUR NEXT SCENE</p><h2>一段故事，从这里开始。</h2><p>设置镜头与素材，生成后在这里预览与下载。</p></div>}
       </section>
     </div>

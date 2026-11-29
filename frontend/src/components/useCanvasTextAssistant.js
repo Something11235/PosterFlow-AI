@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { updateCanvasProject } from "../lib/creationCanvasProject";
-import { canvasTextRouteLabel, fetchCanvasText, finishCanvasText } from "../lib/creationCanvasText";
+import { fetchCanvasText, finishCanvasText } from "../lib/creationCanvasText";
 
 const preflight = new Set(["CANVAS_AI_INPUT_INVALID", "CANVAS_AI_MODEL_UNAVAILABLE", "CANVAS_AI_PENDING_LIMIT",
   "ACCOUNT_FROZEN", "EMAIL_UNVERIFIED", "INSUFFICIENT_CREDITS"]);
@@ -93,6 +93,6 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
       receive(next);
     } catch (error) { report(error); }
   }
-  return { start, apply, configured, routeLabel: canvasTextRouteLabel(config), missing: Boolean(pending && missingId === pending.id),
+  return { start, apply, configured, missing: Boolean(pending && missingId === pending.id),
     retry: () => pending && execute(projectId, pending, true).catch(report) };
 }

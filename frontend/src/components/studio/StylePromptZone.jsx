@@ -1,3 +1,4 @@
+import PromptAssistButton from "../PromptAssistButton";
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Copy, ImagePlus, Palette, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import styles from '../../lib/stylePromptsCatalog.json';
@@ -46,6 +47,7 @@ function StylePromptEditor({ style, onUsePrompt, onSavePrompt, onCopyStyle, busy
       {style.requiresReference && <p className="style-prompt-reference">此提示词需要你上传参考图，请在图像创作中选择支持参考图的模型并添加图片。</p>}
       <label className="studio-field style-prompt-field"><span>风格提示词 · 可直接编辑</span><textarea ref={input} aria-label="风格提示词" value={prompt} onChange={event => { setPrompt(event.target.value); setMessage(''); }} spellCheck={false} rows={10} /></label>
       <div className="style-prompt-actions">
+        <PromptAssistButton value={prompt} onApply={text => { setPrompt(text); setMessage(""); }} purpose="image" fieldLabel="图像风格提示词模板" maxLength={6000} disabled={busy} />
         <button type="button" className="studio-primary" disabled={!prompt.trim()} onClick={() => onUsePrompt(prompt)}><ArrowRight size={16} />填入图像创作</button>
         <button type="button" className="studio-secondary" disabled={copying || !prompt.trim()} onClick={copyPrompt}>{message === '提示词已复制。' ? <Check size={16} /> : <Copy size={16} />}{copying ? '正在复制…' : '复制提示词'}</button>
         <button type="button" className="style-prompt-reset" disabled={prompt === style.prompt} onClick={() => { setPrompt(style.prompt); setMessage('已恢复原文。'); }}><RotateCcw size={14} />恢复原文</button>

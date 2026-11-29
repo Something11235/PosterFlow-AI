@@ -18,6 +18,29 @@ export const APIMART_IMAGE_MODELS = [
 ];
 export const apimartImageModel = model => APIMART_IMAGE_MODELS.find(item => item.value === model);
 
+export const IMAGE_RATIOS = { square_1_1: '1:1', landscape_16_9: '16:9', portrait_9_16: '9:16',
+  landscape_4_3: '4:3', portrait_3_4: '3:4', landscape_3_2: '3:2', portrait_2_3: '2:3', wide_21_9: '21:9' };
+
+export function providerOrigin(endpoint) {
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.origin;
+  } catch { /* Configuration can be incomplete. */ }
+  return '';
+}
+
+export function usesApimartImageRatios(model, service = {}) {
+  if (!apimartImageModel(model)) return false;
+  if (service.billingMode === 'own_key') return service.providerOrigin === 'https://api.apimart.ai';
+  return !model.startsWith('gpt-image-2.6-');
+}
+
+export function imageRatioKeys(model, service) {
+  const extended = usesApimartImageRatios(model, service);
+  return Object.keys(IMAGE_RATIOS).filter(key => (!model?.startsWith('grok-') || key !== 'wide_21_9')
+    && (extended || !['landscape_3_2','portrait_2_3'].includes(key)));
+}
+
 export const IMAGE_MODEL_OPTIONS = [
   ...GPT26_IMAGE_MODELS,
   { value: "gpt-image-2.5-flare", label: "GPT Image 2.5 Flare", creditCost: 1, maxCount: 4, maxReferences: 8, canvasEdit: true, maskEdit: true, customSize: false, resolutions: ["1K", "2K", "4K"] },

@@ -1,6 +1,8 @@
 import React, { useRef, useState } from 'react';
 import { BookOpen, Library, Trash2, Upload } from 'lucide-react';
 import { TavernDialog, TavernImportDialog } from './TavernDialogs';
+import CommunityPublishButton from '../community/CommunityPublishButton';
+import { communityBookDraft } from '../../lib/tavernCommunity';
 import './tavern-lore-library.css';
 
 export default function TavernLoreLibrary({
@@ -75,6 +77,12 @@ export default function TavernLoreLibrary({
                     }} />
                   {label}
                 </label> : <div className="tv-lore-book"><BookOpen size={17} aria-hidden="true" />{label}</div>}
+                {book.communityCredit && <small>原作 · {book.communityCredit.originalCreator}
+                  {book.communityCredit.adapter && ' · 改编 ' + book.communityCredit.adapter} · {book.communityCredit.url
+                    ? <a href={book.communityCredit.url} target="_blank" rel="noopener noreferrer">{book.communityCredit.platform}</a>
+                    : book.communityCredit.platform}</small>}
+                <CommunityPublishButton className="tv-button tv-button-secondary" disabled={busy}
+                  getDraft={() => communityBookDraft(book)}>发布到广场</CommunityPublishButton>
                 <button type="button" className="tv-icon-button" disabled={busy}
                   aria-label={`删除《${book.name}》`} title="删除世界书"
                   onClick={() => { setError(''); setNotice(''); setDeleteId(book.id); }}>

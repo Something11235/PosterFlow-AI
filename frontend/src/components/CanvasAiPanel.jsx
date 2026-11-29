@@ -1,3 +1,4 @@
+import PromptAssistButton from "./PromptAssistButton";
 import React, { useRef } from "react";
 import ImageModelSelect from "./ImageModelSelect";
 import { MAX_REFERENCE_IMAGES, imageResolutionSpec, imageCreditCost } from "../lib/provider";
@@ -215,9 +216,12 @@ export default function CanvasAiPanel({
         </div>
 
         <div className="mt-4">
-          <label htmlFor="canvas-ai-prompt" className="text-xs font-medium text-text-muted">
-            {isFrameWorkflow ? "生成提示词" : "修改要求"}
-          </label>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label htmlFor="canvas-ai-prompt" className="text-xs font-medium text-text-muted">
+              {isFrameWorkflow ? "生成提示词" : "修改要求"}
+            </label>
+            <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={isFrameWorkflow ? "画布图框生成提示词" : "画布标注重绘要求"} maxLength={6000} disabled={busy} />
+          </div>
           <textarea
             ref={promptRef}
             id="canvas-ai-prompt"

@@ -1,3 +1,4 @@
+import PromptAssistButton from "../PromptAssistButton";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpRight, Check, History, MessageSquare, Plus, Send } from "lucide-react";
 import { PPT_MODEL_NAMES } from "../../lib/pptProject";
@@ -73,7 +74,7 @@ export default function PptChat({
             event.preventDefault(); event.currentTarget.form.requestSubmit();
           }
         }}/></label>
-      <div><small>对话按实际 Token 用量计费</small><button type="submit" className="ppt-primary" disabled={busy || !value.trim()}><Send size={15}/>发送</button></div>
+      <div><PromptAssistButton key={activeChatId} purpose="ppt" fieldLabel="PPT 对话提问" value={value} maxLength={6000} onApply={onChange} disabled={composerDisabled}/><small>对话按实际 Token 用量计费</small><button type="submit" className="ppt-primary" disabled={busy || !value.trim()}><Send size={15}/>发送</button></div>
     </form>
   </>;
 }

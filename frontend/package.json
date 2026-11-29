@@ -16,6 +16,7 @@
     "@supabase/supabase-js": "^2.116.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vercel/analytics": "^2.0.1",
+    "@zip.js/zip.js": "2.25.0",
     "fabric": "^7.4.0",
     "fflate": "0.8.3",
     "js-sha256": "1.1.0",

@@ -1,3 +1,4 @@
+import PromptAssistButton from "../PromptAssistButton";
 import React,{useId,useLayoutEffect,useRef,useState} from 'react';
 import {AtSign,FileText,Film,Image,Music2} from 'lucide-react';
 import {insertVideoMention,videoMentions} from '../../lib/videoMentions';
@@ -27,7 +28,7 @@ export default function VideoPromptEditor({value,onChange,items,mentionsEnabled,
       onSelect={e=>{if(!composing.current)detect(e.currentTarget);}}
       onCompositionStart={()=>{composing.current=true;}} onCompositionEnd={e=>{composing.current=false;detect(e.currentTarget);}}
       onKeyDown={e=>{if(!menu || e.nativeEvent.isComposing)return;if(e.key==='Escape'){setMenu(null);e.preventDefault();}else if(options.length && ['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();setHighlight(n=>(n+(e.key==='ArrowDown'?1:-1)+options.length)%options.length);}else if(options.length && e.key==='Enter'){e.preventDefault();choose(options[highlight] || options[0]);}}} />
-    <div className="video-prompt-actions">{mentionsEnabled && <button type="button" className="video-tool-button" aria-expanded={Boolean(menu)} aria-controls={listId} onClick={()=>{const range=editor.current?{start:editor.current.selectionStart,end:editor.current.selectionEnd}:selection.current;setMenu(menu?null:{...range,query:''});setHighlight(0);}}><AtSign size={16} />引用素材</button>}<small>所有已添加素材都会发送；{mentionsEnabled?'@ 用于指定各素材如何参与创作。':'无需切换图片用途。'}</small></div>
+    <div className="video-prompt-actions"><PromptAssistButton value={value} onApply={text => { onChange(text); setMenu(null); }} purpose="video" fieldLabel="视频生成提示词" maxLength={maximum} />{mentionsEnabled && <button type="button" className="video-tool-button" aria-expanded={Boolean(menu)} aria-controls={listId} onClick={()=>{const range=editor.current?{start:editor.current.selectionStart,end:editor.current.selectionEnd}:selection.current;setMenu(menu?null:{...range,query:''});setHighlight(0);}}><AtSign size={16} />引用素材</button>}<small>所有已添加素材都会发送；{mentionsEnabled?'@ 用于指定各素材如何参与创作。':'无需切换图片用途。'}</small></div>
     {menu && <div className="video-mention-panel"><div className="video-mention-title">选择参考素材<button type="button" aria-label="关闭素材引用" onClick={()=>setMenu(null)}>关闭</button></div><div id={listId} role="listbox" aria-label="可引用素材">{options.length?options.map((item,index)=>{const Icon={image:Image,video:Film,audio:Music2}[item.kind];return <button type="button" role="option" id={listId+'-'+index} aria-selected={index===highlight} key={item.id} onMouseDown={e=>e.preventDefault()} onClick={()=>choose(item)}><Icon size={17} /><strong>{item.token}</strong><span>{item.name}</span></button>;}):<p>请先添加并校验图片、视频或音频；仅列出匹配的可用素材。</p>}</div></div>}
   </div>;
 }

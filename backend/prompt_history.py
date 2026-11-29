@@ -54,6 +54,22 @@ def video_history_parameters(parameters):
         return {'model':'seedance-2.0-mini','prompt':str(clean.get('prompt',''))[:32000]}
 
 
+def creation_result_metadata(job):
+    """Selected controls from the existing owner's history, for a delivered original."""
+    fields = {'version', 'size', 'resolution', 'duration', 'length', 'bpm', 'seed', 'generate_audio',
+              'return_last_frame', 'nsfw_check', 'draft', 'output_format', 'watermark',
+              'omni_reference_task_type', 'aspect_ratio', 'task', 'audio', 'safety_tolerance',
+              'custom', 'instrumental', 'style', 'negative_tags', 'operation', 'strength',
+              'auto_lyrics', 'style_weight', 'weirdness_constraint', 'audio_weight', 'vocal_gender',
+              'variety', 'audio_format'}
+    values = job.get('history_parameters') or {}
+    values = values if isinstance(values, dict) else {}
+    parameters = {k: v for k, v in values.items() if k in fields and isinstance(v, (int, float, str, bool))}
+    if isinstance(values.get('tools'), list):
+        parameters['web_search'] = any(isinstance(t, dict) and t.get('type') == 'web_search' for t in values['tools'])
+    return {'prompt': job.get('history_prompt') or '', 'parameters': parameters}
+
+
 def history_cursor(row):
     value = json.dumps({"before": row["created_at"], "id": row["id"]}, separators=(",", ":"))
     return base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")

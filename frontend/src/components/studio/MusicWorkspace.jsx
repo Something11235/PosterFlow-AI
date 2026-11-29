@@ -1,8 +1,11 @@
+import MusicPromptField from "./MusicPromptField";
 import { displayCredits } from "../../lib/credits";
+import CommunityPublishButton from "../community/CommunityPublishButton";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine, Check, CircleHelp, Copy, KeyRound, LoaderCircle, Music2, RefreshCw } from "lucide-react";
 import { buildMusicParameters, defaultFlow, defaultSuno, downloadMusic, FLOW_VERSIONS, musicApi, musicLength, musicJobCost, musicShouldPoll, readMusicSession, saveMusicSession, SUNO_VERSIONS } from "../../lib/music";
 import { musicHistorySnapshot } from "../../lib/musicHistory";
+import { captureDeliveredMedia, isHistoricalMediaQuery, workParameters } from "../../lib/localWorkMedia";
 import { AUDIO_OPERATIONS, buildAudioOperationParameters, isRejectedMusicSelection, musicFailedBeforeSubmission, musicOperations, musicReferenceSelection } from "../../lib/musicReferences";
 import { useMusicReferences } from "../../lib/useMusicReferences";
 import SunoAudioComposer from "./SunoAudioComposer";
@@ -29,7 +32,7 @@ function mergeJobs(previous, jobs) {
   return [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 50);
 }
 
-export default function MusicWorkspace({ active, identity, authHeaders, session, account, accountLoading, onLogin, onAccountRefresh, values, onChange, onTaskActivity, bgmIntent, onUseTavernBgm }) {
+export default function MusicWorkspace({ active, identity, authHeaders, session, account, accountLoading, onLogin, onAccountRefresh, values, onChange, onTaskActivity, bgmIntent, onUseTavernBgm, remixId }) {
   const [mode, setMode] = useState(() => readMusicSession(identity, "mode") === "own_key" ? "own_key" : "platform");
   const [key, setKey] = useState(() => readMusicSession(identity, "key"));
   const [keyInput, setKeyInput] = useState(key);
@@ -56,6 +59,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   const generateBgm = useRef(null);
   const jobsRef = useRef(jobs); jobsRef.current = jobs;
   const lastQueried = useRef(new Map());
+  const submissionDetails = useRef(new Map());
   const scope = `${identity}:${mode}:${key}:${endpoint}:${queryTemplate}:${authType}`;
   const activeCount = jobs.filter(job => job.status === "submitting" || musicShouldPoll(job)).length;
   const hasJobs = jobs.length > 0;
@@ -63,7 +67,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   const forms = useRef({ suno: defaultSuno(), flowmusic: defaultFlow(), custom: { ...defaultSuno(), ...defaultFlow(), model: "custom", custom_model: "", custom_version: "", parameter_format: "suno" } });
   const prompts = useRef({ inspiration: "", custom: "" });
   const options = useMemo(() => ({ mode, key, endpoint, queryTemplate, authType, authHeaders }), [mode, key, endpoint, queryTemplate, authType, authHeaders]);
-  const audio = useMusicReferences(scope, options);
+  const audio = useMusicReferences(scope + ':' + (remixId || ''), options);
   const current = jobs.find(job => job.request_id === selected);
   const result = results[selected];
   useEffect(() => { onTaskActivity?.(activeCount); }, [activeCount, onTaskActivity]);
@@ -89,6 +93,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   useEffect(() => {
     setJobs([]); setSelected(""); setResults({}); setQueryErrors({}); setMessage(""); setSubmissionError(null); setBusy(false); setQuerying(false);
     lastQueried.current.clear();
+    submissionDetails.current.clear();
     const submissions = pending.current;
     return () => { for (const controller of submissions.values()) controller.abort(); submissions.clear(); queryingRef.current?.abort(); };
   }, [scope]);
@@ -112,8 +117,10 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     lastQueried.current.set(requestId, Date.now());
     setQuerying(true);
     try {
+      const historical = isHistoricalMediaQuery(jobsRef.current.find(job => job.request_id === requestId));
       const data = await musicApi(`/tasks/${encodeURIComponent(requestId)}`, { ...options, signal: controller.signal });
       if (controller.signal.aborted) return;
+      captureDeliveredMedia(identity, "audio", data, submissionDetails.current.get(requestId), historical);
       setJobs(previous => mergeJobs(previous, [data.job]));
       setResults(previous => ({ ...previous, [requestId]: { ...data, requestId } }));
       setQueryErrors(previous => ({ ...previous, [requestId]: null }));
@@ -128,7 +135,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     } finally {
       if (queryingRef.current === controller) { queryingRef.current = null; setQuerying(false); }
     }
-  }, [options, onAccountRefresh]);
+  }, [identity, options, onAccountRefresh]);
 
   useEffect(() => {
     if (!hasJobs) return;
@@ -193,7 +200,11 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     if (audioOperation && audio.ready.some(item => item.expires_at * 1000 <= Date.now() + 900000)) { setMessage("音频素材已过期或临近清理，请移除后重新添加。"); return; }
     const references = audioOperation ? audio.ready.map(item => item.receipt) : [];
     const requestId = crypto.randomUUID(), controller = new AbortController();
-    if (!session) { const snapshot = musicHistorySnapshot(parameters); rememberGuestPrompt(snapshot.prompt, requestId, Date.now(), snapshot); }
+    const snapshot = musicHistorySnapshot({...parameters, operation});
+    if (!session) rememberGuestPrompt(snapshot.prompt, requestId, Date.now(), snapshot);
+    if (submissionDetails.current.size >= 50) submissionDetails.current.delete(submissionDetails.current.keys().next().value);
+    submissionDetails.current.set(requestId, {model:parameters.model, prompt:snapshot.prompt,
+      parameters:workParameters({...parameters, operation, reference_count:references.length})});
     pending.current.set(requestId, controller);
     setBusy(true); setMessage(""); setSubmissionError(null); setSelected(requestId);
     saveMusicSession(identity, `selected.${mode}`, requestId);
@@ -202,6 +213,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     try {
       const data = await musicApi(audioOperation ? `/operations/${operation}` : "/generations", { ...options, body: { request_id: requestId, parameters, ...(audioOperation ? { references } : {}) }, signal: controller.signal });
       if (controller.signal.aborted) return;
+      captureDeliveredMedia(identity, "audio", data, submissionDetails.current.get(requestId));
       setJobs(previous => mergeJobs(previous, [data.job]));
       if (mode === "platform") onAccountRefresh();
     } catch (error) {
@@ -246,10 +258,11 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   const platformBlocked = mode === "platform" && (!config?.platform_configured || (session && (accountLoading || !account || !account.email_verified || account.profile?.status === "frozen" || Number(account.credits?.balance) < 2)));
   const disabled = rejectedSelection || activeCount >= 3 || !config?.database_configured || platformBlocked || (mode === "own_key" && !key) || (audioOperation && (!audioSupported || (session && (!canUpload || audio.busy || !audio.ready.length || audio.ready.length > audioLimit || audio.ready.length !== audio.items.length))));
   const tracks = result?.requestId === selected ? result.tracks || [] : [];
+  const canPublishResult = current?.billing_mode === "platform" && current.status === "completed" && current.billing_status === "settled";
   const AudioComposer = operation === "flow_cover" ? FlowAudioComposer : SunoAudioComposer;
 
   return <div className="studio-page studio-tone-music music-workspace" hidden={!active}>
-    <div className="studio-page-title"><div><p className="studio-eyebrow">MUSIC WORKSPACE</p><h1>给灵感，一段旋律。</h1><p>从一句描述或一段歌词开始，用 Suno 与 Flow Music 创作。</p></div><span className="studio-outline-badge">2 积分 / 次</span></div>
+    <div className="studio-page-title"><div><p className="studio-eyebrow">MUSIC WORKSPACE</p><h1>给灵感，一段旋律。</h1><p>从一句描述或一段歌词开始，用 Suno 与 Flow Music 创作。</p></div><CommunityPublishButton draft={{kind:"music"}}>发布已有音乐</CommunityPublishButton><span className="studio-outline-badge">2 积分 / 次</span></div>
     <div className="music-layout"><form className="studio-editor-panel music-editor" onSubmit={generate}>
       <div className="studio-panel-heading"><span><Music2 size={17} />创作设置</span><small>01 / CREATE</small></div>
       <div className="studio-form-body">
@@ -265,23 +278,30 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
         {audioOperation && session && !canUpload && <p className="music-config-note">请完成邮箱验证，并使用状态正常的账户添加音频素材。</p>}
         {audioOperation ? <AudioComposer operation={operation} values={values} onChange={onChange} audio={audio} canUpload={canUpload && audioSupported && (mode !== "own_key" || Boolean(key))} onLogin={() => { if (!session) onLogin(); else setMessage("请先完成账户验证及音乐服务配置，再添加音频。"); }} /> : isSuno ? <>
           <div className="studio-segments" aria-label="音乐创作模式"><button type="button" aria-pressed={!values.custom} onClick={() => switchMode(false)}>灵感成曲</button><button type="button" aria-pressed={values.custom} onClick={() => switchMode(true)}>自定义歌词</button></div>
-          {values.custom && <Field label="歌曲标题（可选）" hint={`${musicLength(values.title)} / 80 字符`}><input value={values.title} onChange={event => update({ title: event.target.value })} /></Field>}
-          <Field label={values.custom ? "歌词" : "音乐描述"} hint={`${musicLength(values.prompt)} / ${values.custom ? 5000 : 3000} 字符${values.custom && values.instrumental ? " · 纯音乐可留空" : ""}`}><textarea rows={7} value={values.prompt} placeholder={values.custom ? "[Verse]\n写下你的歌词…" : "描述音乐风格、情绪、乐器或主题…"} onChange={event => update({ prompt: event.target.value })} /></Field>
+          {values.custom && <MusicPromptField label="歌曲标题（可选）" hint={`${musicLength(values.title)} / 80 字符`} fieldLabel="歌曲标题" limit={80}
+            value={values.title} onChange={title => update({ title })} />}
+          <MusicPromptField label={values.custom ? "歌词" : "音乐描述"} hint={`${musicLength(values.prompt)} / ${values.custom ? 5000 : 3000} 字符${values.custom && values.instrumental ? " · 纯音乐可留空" : ""}`} purpose={values.custom ? "lyrics" : "music"} limit={values.custom ? 5000 : 3000}
+            rows={7} value={values.prompt} placeholder={values.custom ? "[Verse]\n写下你的歌词…" : "描述音乐风格、情绪、乐器或主题…"} onChange={prompt => update({ prompt })} />
           {!values.custom && <MusicInspiration onLoFi={() => update({ prompt: "适合深夜工作的 Lo-fi 纯音乐，温暖电钢琴、轻柔鼓点和雨声。" })} onChoose={prompt => update({ prompt })} />}
-          {values.custom && <Field label="音乐风格（可选）" hint={`${musicLength(values.style)} / 1000 字符`}><textarea rows={2} value={values.style} placeholder="例如：indie pop、原声吉他、温暖女声" onChange={event => update({ style: event.target.value })} /></Field>}
+          {values.custom && <MusicPromptField label="音乐风格（可选）" hint={`${musicLength(values.style)} / 1000 字符`} fieldLabel="音乐风格描述" limit={1000}
+            rows={2} value={values.style} placeholder="例如：indie pop、原声吉他、温暖女声" onChange={style => update({ style })} />}
           {values.custom && <MusicInspiration onChoose={style => update({ style })} />}
           <label className="studio-toggle"><span><strong>纯音乐</strong><small>开启后生成无人声作品</small></span><input type="checkbox" checked={values.instrumental} onChange={event => update({ instrumental: event.target.checked })} /><span className="studio-switch" aria-hidden="true" /></label>
           <details className="music-advanced"><summary>更多创作参数</summary><div className="music-advanced-body">
             <div className="music-field-pair"><Field label="人声"><Select label="人声" value={values.vocal_gender || ""} onChange={vocal_gender => update({ vocal_gender })} options={[{ value: "", label: "自动" }, { value: "Female", label: "女声" }, { value: "Male", label: "男声" }]} /></Field><Field label="音频格式"><Select label="音频格式" value={values.audio_format || ""} onChange={audio_format => update({ audio_format })} options={[{ value: "", label: "自动" }, "mp3", "m4a", "wav"]} /></Field></div>
-            {values.custom && <><Field label="目标时长（秒）" hint="可留空；10–360 秒，实际时长以生成结果为准。"><input type="number" min="10" max="360" step="1" placeholder="自动" value={values.duration ?? ""} onChange={event => update({ duration: event.target.value })} /></Field><Field label="排除风格（可选）"><input value={values.negative_tags || ""} onChange={event => update({ negative_tags: event.target.value })} /></Field><label className="music-check"><input type="checkbox" checked={Boolean(values.auto_lyrics)} onChange={event => update({ auto_lyrics: event.target.checked })} />允许模型改写歌词</label></>}
+            {values.custom && <><Field label="目标时长（秒）" hint="可留空；10–360 秒，实际时长以生成结果为准。"><input type="number" min="10" max="360" step="1" placeholder="自动" value={values.duration ?? ""} onChange={event => update({ duration: event.target.value })} /></Field><MusicPromptField label="排除风格（可选）" fieldLabel="排除的音乐风格标签" limit={1000}
+            value={values.negative_tags || ""} onChange={negative_tags => update({ negative_tags })} /><label className="music-check"><input type="checkbox" checked={Boolean(values.auto_lyrics)} onChange={event => update({ auto_lyrics: event.target.checked })} />允许模型改写歌词</label></>}
             <Field label="风格变化"><Select label="风格变化" value={values.variety || ""} onChange={variety => update({ variety })} options={[{ value: "", label: "自动" }, "off", "normal", "high", "extra", "max"]} /></Field>
             {[["style_weight", "风格权重"], ["weirdness_constraint", "创意度"], ["audio_weight", "音频权重"]].map(([name, label]) => <Field key={name} label={label} hint="0–1；留空使用模型默认值。"><input type="number" min="0" max="1" step="0.01" value={values[name] ?? ""} onChange={event => update({ [name]: event.target.value })} /></Field>)}
           </div></details>
         </> : <>
-          <Field label="歌曲标题（可选）"><input value={values.title || ""} onChange={event => update({ title: event.target.value })} /></Field>
-          <Field label="音乐描述" hint={`${musicLength(values.sound_prompt)} / 6000 字符（本站上限）`}><textarea rows={4} value={values.sound_prompt || ""} placeholder="描述曲风、情绪和乐器…" onChange={event => update({ sound_prompt: event.target.value })} /></Field>
+          <MusicPromptField label="歌曲标题（可选）" fieldLabel="歌曲标题" limit={200}
+            value={values.title || ""} onChange={title => update({ title })} />
+          <MusicPromptField label="音乐描述" hint={`${musicLength(values.sound_prompt)} / 6000 字符（本站上限）`} limit={6000}
+            rows={4} value={values.sound_prompt || ""} placeholder="描述曲风、情绪和乐器…" onChange={sound_prompt => update({ sound_prompt })} />
           <MusicInspiration onChoose={sound_prompt => update({ sound_prompt })} />
-          <Field label="歌词（可选）" hint={`${musicLength(values.lyrics)} / 6000 字符（本站上限）；音乐描述与歌词至少填写一项。`}><textarea rows={5} value={values.lyrics || ""} onChange={event => update({ lyrics: event.target.value })} /></Field>
+          <MusicPromptField label="歌词（可选）" hint={`${musicLength(values.lyrics)} / 6000 字符（本站上限）；音乐描述与歌词至少填写一项。`} purpose="lyrics" limit={6000}
+            rows={5} value={values.lyrics || ""} onChange={lyrics => update({ lyrics })} />
           <div className="music-field-pair"><Field label="目标时长（秒）" hint="可留空，自动决定；指定时为 1–240 秒。"><input type="number" min="1" max="240" step="1" placeholder="自动" value={values.length ?? ""} onChange={event => update({ length: event.target.value })} /></Field><Field label="BPM（可选）" hint="不小于 1"><input type="number" min="1" step="0.01" value={values.bpm || ""} onChange={event => update({ bpm: event.target.value })} /></Field></div>
           <Field label="随机种子（可选）"><input value={values.seed || ""} onChange={event => update({ seed: event.target.value })} /></Field>
         </>}
@@ -302,7 +322,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
         {current.billing_status === "awaiting_balance" && <p role="status" className="music-config-note">已生成 {current.generated_count} 首，共需 {musicJobCost(current)} 积分，已预留 {current.reserved_credits} 积分。请补足余额后刷新状态领取。</p>}
         {current.status === "failed" && <p role="status" className="music-config-note">{current.failure_reason || "音乐生成未完成，服务未提供可识别的具体原因。请保留任务编号核对。"}{current.billing_mode === "own_key" ? "本次使用自带 Key，未扣网站积分。" : current.billing_status === "refunded" ? "预留的网站积分已退回。" : "请在账户记录中核对网站积分处理结果。"}</p>}
         {current.billing_status === "settled" && <p className="music-settled"><Check size={15} />{current.generated_count} 首 · 已扣 {current.charged_credits} 积分</p>}
-        {tracks.map(track => <article className="music-track" key={track.audio_index}><div className="music-track-title"><span className="music-track-art"><Music2 size={24} /></span><div><h2>{track.title}</h2><p>音轨 {track.audio_index} · {Math.floor(track.duration / 60)}:{String(Math.floor(track.duration % 60)).padStart(2, "0")}{track.tags ? ` · ${track.tags}` : ""}</p></div></div><audio controls preload="none" crossOrigin="anonymous" src={track.audio_url} aria-label={`播放 ${track.title}`} onPlay={event => { document.querySelectorAll(".music-track audio").forEach(audio => { if (audio !== event.currentTarget) audio.pause(); }); }} /><div className="music-inline-actions"><button type="button" className="studio-secondary" disabled={Boolean(downloading)} onClick={() => download(track, "audio")}><ArrowDownToLine size={15} />下载音频</button>{onUseTavernBgm && <button type="button" className="studio-secondary" onClick={()=>{document.querySelectorAll(".music-track audio").forEach(audio=>audio.pause());onUseTavernBgm(track);}}><Music2 size={15}/>用于酒馆 BGM</button>}{track.wav_url && <button type="button" className="studio-secondary" disabled={Boolean(downloading)} onClick={() => download(track, "wav")}>下载 WAV</button>}<a href={track.audio_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">打开音频</a></div>{track.lyrics && <details className="music-lyrics"><summary>查看歌词</summary><pre>{track.lyrics}</pre><button type="button" className="studio-secondary" onClick={async () => { try { await navigator.clipboard.writeText(track.lyrics); setMessage("歌词已复制。"); } catch { setMessage("复制失败，请选择歌词后手动复制。"); } }}><Copy size={15} />复制歌词</button></details>}</article>)}
+        {tracks.map((track, index) => <article className="music-track" key={track.audio_index}><div className="music-track-title"><span className="music-track-art"><Music2 size={24} /></span><div><h2>{track.title}</h2><p>音轨 {track.audio_index} · {Math.floor(track.duration / 60)}:{String(Math.floor(track.duration % 60)).padStart(2, "0")}{track.tags ? ` · ${track.tags}` : ""}</p></div></div><audio controls preload="none" crossOrigin="anonymous" src={track.audio_url} aria-label={`播放 ${track.title}`} onPlay={event => { document.querySelectorAll(".music-track audio").forEach(audio => { if (audio !== event.currentTarget) audio.pause(); }); }} /><div className="music-inline-actions">{canPublishResult && <CommunityPublishButton draft={{kind:"music", source_id:selected, asset_index:index, title:track.title}} />}<button type="button" className="studio-secondary" disabled={Boolean(downloading)} onClick={() => download(track, "audio")}><ArrowDownToLine size={15} />下载音频</button>{onUseTavernBgm && <button type="button" className="studio-secondary" onClick={()=>{document.querySelectorAll(".music-track audio").forEach(audio=>audio.pause());onUseTavernBgm(track);}}><Music2 size={15}/>用于酒馆 BGM</button>}{track.wav_url && <button type="button" className="studio-secondary" disabled={Boolean(downloading)} onClick={() => download(track, "wav")}>下载 WAV</button>}<a href={track.audio_url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">打开音频</a></div>{track.lyrics && <details className="music-lyrics"><summary>查看歌词</summary><pre>{track.lyrics}</pre><button type="button" className="studio-secondary" onClick={async () => { try { await navigator.clipboard.writeText(track.lyrics); setMessage("歌词已复制。"); } catch { setMessage("复制失败，请选择歌词后手动复制。"); } }}><Copy size={15} />复制歌词</button></details>}</article>)}
       </div> : <div className="music-empty"><span className="music-empty-icon"><Music2 size={44} strokeWidth={1.25} /></span><p className="studio-eyebrow">YOUR NEXT TRACK</p><h2>让脑海里的声音<br />成为一首音乐。</h2><p>选择模型、写下描述或歌词。<br />生成后即可试听、查看歌词和下载。</p><div className="music-empty-steps"><span>01 写下灵感</span><span>02 生成音乐</span><span>03 试听与下载</span></div></div>}
     </section></div>
   </div>;

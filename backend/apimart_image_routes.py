@@ -360,6 +360,9 @@ def create_image_blueprint(server):
             begun = store.begin(owner, user_id, request_id, mode, model, body, str(data.get("prompt", "")).strip())
             if begun.get("existing"):
                 return jsonify(result(begun["job"], begun.get("balance"), idempotent=True)), 200
+            if mode == "platform" and not region_edit:
+                store.gateway.record_image_settings(user_id, request_id, data, resolution=body.get('resolution') or begun['job'].get('pricing_resolution'),
+                                                    quality=body.get('quality'), output_format=body.get('output_format'))
             copy_paths = []
             try:
                 if references:

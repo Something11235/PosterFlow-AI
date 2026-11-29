@@ -1,0 +1,119 @@
+import React, {useId, useLayoutEffect, useRef, useState} from 'react';
+import { AudioLines, BookOpen, Bookmark, Heart, Image, Layers3, MessageCircle, Quote, Users, Video, X } from 'lucide-react';
+import { COMMUNITY_KINDS, communityDate, communitySourceUrl } from '../../lib/community.js';
+
+const KIND_ICONS = {image: Image, music: AudioLines, video: Video, character: Users, worldbook: BookOpen, prompt: Quote};
+
+export function KindIcon({kind, ...props}) {
+  const Icon = KIND_ICONS[kind] || Layers3;
+  return <Icon {...props}/>;
+}
+
+export function CommunityDialog({title, children, onClose, busy = false, wide = false}) {
+  const id = useId();
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    element.showModal();
+    // Close while the dialog is still mounted so the browser can return focus to its opener.
+    return () => element.close();
+  }, []);
+  return <dialog ref={ref} aria-labelledby={id} className={'community-dialog' + (wide ? ' community-dialog-wide' : '')}
+    onCancel={event => {event.preventDefault(); if (!busy) onClose();}}
+    onClick={event => {if (!busy && event.target === ref.current) {
+      const box = ref.current.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) onClose();
+    }}}>
+    <header className="community-dialog-head"><h2 id={id}>{title}</h2>
+      <button className="community-icon" type="button" aria-label="关闭" onClick={onClose} disabled={busy}><X size={20}/></button>
+    </header>{children}
+  </dialog>;
+}
+
+export function AccessControls({access, onLogin}) {
+  if (access.loading) return <p className="community-muted" role="status">正在读取广场账户…</p>;
+  return <div className="community-access">
+    {access.error && <div role="alert">{access.error} <button type="button" onClick={access.refresh}>重试</button></div>}
+    {!access.viewer && !access.error && <button className="community-primary" type="button" onClick={onLogin}>登录 / 注册</button>}
+  </div>;
+}
+
+export function WorkCover({post, detail = false}) {
+  const Icon = KIND_ICONS[post.kind] || Quote;
+  const [failed, setFailed] = useState(false);
+  const [dimensions, setDimensions] = useState(null);
+  const url = post.media_url;
+  let media;
+  if (!failed && url) {
+    if (post.kind === 'image') media = <img src={url} alt={detail ? post.title : ''} loading={detail ? 'eager' : 'lazy'} decoding="async"
+      onLoad={detail ? event => {
+        const {naturalWidth, naturalHeight} = event.currentTarget;
+        setDimensions({width: naturalWidth, height: naturalHeight});
+      } : undefined} onError={() => setFailed(true)}/>;
+    if (post.kind === 'video' && detail) media = <video src={url} aria-label={post.title} controls playsInline preload="none" onError={() => setFailed(true)}/>;
+  }
+  const excerpt = post.description || post.prompt || (typeof post.content === 'string' ? post.content : '');
+  return <div className={'community-cover community-cover-' + post.kind + (detail ? ' is-detail' : '')}>
+    {!media && <div className="community-cover-art" aria-hidden="true"><Icon strokeWidth={1.15}/></div>}
+    {media}
+    {detail && media && dimensions && <small className="community-image-size">原图 {dimensions.width} × {dimensions.height} px</small>}
+    {!detail && <span className="community-kind"><Icon size={13}/>{COMMUNITY_KINDS[post.kind]}</span>}
+    {!detail && excerpt && !['image','video','music'].includes(post.kind) && <span className="community-cover-excerpt" aria-hidden="true">{excerpt}</span>}
+    {detail && post.kind === 'music' && url && !failed && <audio aria-label={post.title} controls preload="none" src={url} onError={() => setFailed(true)}/>}
+    {detail && failed && <span className="community-media-error" role="status">媒体暂时无法播放或加载</span>}
+  </div>;
+}
+
+export function WorkCard({post, onOpen}) {
+  return <button className="community-card" type="button" onClick={onOpen} aria-label={'查看' + COMMUNITY_KINDS[post.kind] + '《' + post.title + '》'}>
+    <WorkCover post={post}/><div className="community-card-body">
+      <h2>{post.title}</h2>
+      <div className="community-byline"><span className="community-author">{post.author_name}</span><time dateTime={post.created_at}>{communityDate(post.created_at)}</time></div>
+      <div className="community-counts">
+        <span aria-label={'点赞 ' + post.like_count}><Heart size={14} fill={post.liked ? 'currentColor' : 'none'}/>{post.like_count}</span>
+        <span aria-label={'收藏 ' + post.save_count}><Bookmark size={14} fill={post.saved ? 'currentColor' : 'none'}/>{post.save_count}</span>
+        <span aria-label={'评论 ' + post.comment_count}><MessageCircle size={14}/>{post.comment_count}</span>
+      </div>
+    </div>
+  </button>;
+}
+
+const PARAM_NAMES = {
+  size:'尺寸', quality:'画质', strength:'强度', resolution:'分辨率', duration:'时长', duration_seconds:'时长（秒）',
+  aspect_ratio:'画幅比例', ratio:'画幅比例', version:'版本', seed:'随机种子', style:'风格', instrumental:'纯音乐',
+  mode:'模式', operation:'创作方式', custom:'自定义模式', output_format:'输出格式', n:'数量', width:'宽度', height:'高度',
+  image_resolution:'图像分辨率', image_size:'图像尺寸', model_version:'模型版本', title:'名称', lyrics:'歌词',
+  custom_width:'自定义宽度（像素）', custom_height:'自定义高度（像素）', count:'生成张数',
+};
+export function PromptParameters({prompt, model, parameters = {}}) {
+  const fields = Object.entries(parameters || {}).filter(([,value]) => value !== null && ['number','string','boolean'].includes(typeof value));
+  if (!prompt && !model && !fields.length) return <p className="community-muted">没有公开的生成参数。</p>;
+  return <div className="community-recipe">
+    {prompt && <p className="community-prose">{prompt}</p>}
+    <dl className="community-facts">{model && <div><dt>模型</dt><dd>{model}</dd></div>}
+      {fields.map(([key,value]) => <div key={key}><dt>{PARAM_NAMES[key] || key}</dt><dd>{typeof value === 'boolean' ? value ? '是' : '否' : String(value)}</dd></div>)}
+    </dl>
+  </div>;
+}
+
+export function Attribution({value}) {
+  if (!value?.author) return null;
+  const link = communitySourceUrl(value.url);
+  return <div className="community-credit"><strong>作品署名</strong><span>原作者 · {value.author}</span>
+    {value.adapter && <span>改编者 · {value.adapter}</span>}<span>{value.platform || (value.original ? '原创作品' : '')}</span>
+    {link && <a href={link} rel="noopener noreferrer" target="_blank">原作品页 ↗</a>}
+  </div>;
+}
+
+export function BookPreview({kind, content}) {
+  const card = content?.data || content || {};
+  const entries = Object.values(card.entries || {});
+  const fields = kind === 'character'
+    ? [['人物设定',card.description],['性格',card.personality],['开场白',card.first_mes || card.firstMessage]].filter(([,value]) => value)
+    : entries.slice(0,3).map((entry,n) => [entry.comment || entry.name || '设定 ' + (n+1), entry.content]);
+  return <div className="community-book-preview">
+    {kind === 'worldbook' && <p className="community-muted">{entries.length} 条世界设定</p>}
+    {fields.map(([label,value],index) => <div key={index}><h5>{label}</h5><p>{value}</p></div>)}
+    <details className="community-disclosure"><summary>查看完整公开数据</summary><pre>{JSON.stringify(content,null,2)}</pre></details>
+  </div>;
+}

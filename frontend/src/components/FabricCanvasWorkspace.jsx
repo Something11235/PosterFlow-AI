@@ -45,6 +45,7 @@ import {
   X,
 } from "lucide-react";
 import { fetchImageBlob, recoverGeneration } from "../lib/client";
+import { workParameters } from "../lib/localWorkMedia";
 import CanvasAiPanel from "./CanvasAiPanel";
 import { imageResolutionSpec } from "../lib/provider.js";
 import { canvasEditCapability, canvasReferenceError, canvasGenerationSize, canvasReferencePayload, exportCanvasEditMask, isMaskAnnotation, canvasSelectionRegions, interactiveEditInstructions } from "../lib/canvasImageEditing";
@@ -1509,6 +1510,7 @@ export default function FabricCanvasWorkspace({
     let temporaryReferencePaths = [];
     let requestId = "";
     let generationRequestStarted = false;
+    let resultMetadata;
     try {
       let endpoint = "/api/generate";
       let body;
@@ -1585,6 +1587,7 @@ export default function FabricCanvasWorkspace({
       const spec = imageResolutionSpec(requestImageModel(body, providerHeaders));
       const imageGenerationVersion = generatedImportVersionRef.current;
       if (spec && !spec.automaticResolution) body.resolution = spec.resolutions.includes(imageResolution) ? imageResolution : spec.resolutions[0];
+      resultMetadata = {requestId, model: imageModel, billingMode, parameters: workParameters(body), createdAt: Date.now()};
       const response = await imageGenerationFetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Request-Id": requestId, ...providerHeaders },
@@ -1600,12 +1603,12 @@ export default function FabricCanvasWorkspace({
       }
       const result = data.images?.[0];
       if (!result?.filename) throw new Error("生成响应没有返回图片");
+      onCanvasGenerated?.({ ...resultMetadata, image: result, prompt });
       await placeGeneratedImage({
         filename: result.filename,
         target,
         targetWorkflow: workflow,
       });
-      onCanvasGenerated?.({ image: result, prompt: data.prompt || prompt });
       setStatus({ type: "saved", message: workflow === "frame" ? "图框内容已生成" : "重绘版本已放到原图右侧" });
       onNotice?.(workflow === "frame" ? "AI 图片框已替换为生成结果" : "重绘版本已生成并保留原图");
       await onAccountRefresh?.();
@@ -1616,12 +1619,12 @@ export default function FabricCanvasWorkspace({
         const recoveredImage = recovered?.images?.[0];
         if (recoveredImage?.filename) {
           try {
+            onCanvasGenerated?.({ ...resultMetadata, image: recoveredImage, prompt });
             await placeGeneratedImage({
               filename: recoveredImage.filename,
               target,
               targetWorkflow: workflow,
             });
-            onCanvasGenerated?.({ image: recoveredImage, prompt: recovered.prompt || prompt });
             setStatus({ type: "saved", message: workflow === "frame" ? "图框内容已恢复" : "重绘版本已恢复并放到原图右侧" });
             onNotice?.("生成已完成，结果已恢复到画布");
             await onAccountRefresh?.();

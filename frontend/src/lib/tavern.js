@@ -168,7 +168,7 @@ export function normalizeLorebook(input) {
   if (records.length > 30) throw new Error('每个角色最多保存 30 条世界书设定，请先在原文件中整理。');
   const warnings = new Set();
   if (Object.keys(source).some(key => !['name', 'description', 'version', 'entries', 'loreEntries', 'extensions'].includes(key))
-      || (source.extensions && (!object(source.extensions) || Object.keys(source.extensions).length > 0))) warnings.add(LORE_RULE_WARNING);
+      || (source.extensions && (!object(source.extensions) || Object.keys(source.extensions).some(key => key !== 'posterflow_source')))) warnings.add(LORE_RULE_WARNING);
   const mapped = records.map(([recordKey, entry]) => {
     if (!object(entry)) throw new Error('世界书条目格式无效。');
     for (const field of ['enabled', 'disable', 'constant']) {
@@ -186,16 +186,21 @@ export function normalizeLorebook(input) {
       constant: entry.constant === true,
     };
   });
+  const parent = input.data || input;
+  const communityCredit = normalizeSourcePage(source.extensions?.posterflow_source ?? source.communityCredit ?? parent.extensions?.posterflow_source);
   return {
+    ...(communityCredit ? { communityCredit } : {}),
     name: text(source.name, '世界书名称', 120, '导入的世界书') || '导入的世界书',
     entries: normalizeLoreEntries(mapped),
     warnings: [...warnings],
   };
 }
 
-export function exportLorebook(entries, name = '我的世界书') {
+export function exportLorebook(entries, name = '我的世界书', credit) {
   const normalized = normalizeLoreEntries(entries);
+  const source = normalizeSourcePage(credit);
   return {
+    ...(source ? { extensions: { posterflow_source: source } } : {}),
     name: text(name, '世界书名称', 120, '我的世界书') || '我的世界书',
     entries: Object.fromEntries(normalized.map((entry, index) => [String(index), {
       uid: index, key: [...entry.keys], keysecondary: [], comment: entry.name, content: entry.content,
@@ -204,8 +209,25 @@ export function exportLorebook(entries, name = '我的世界书') {
   };
 }
 
+export function normalizeSourcePage(page) {
+  if (!page || typeof page !== 'object' || Array.isArray(page)) return null;
+  let url = '';
+  if (typeof page.url === 'string' && page.url.length <= 2048 && page.url) {
+    try {
+      const source = new URL(page.url);
+      if (['http:', 'https:'].includes(source.protocol) && !source.username && !source.password) url = source.href;
+    } catch { /* Only a validated webpage can be opened from a credit. */ }
+  }
+  const result = { url };
+  for (const key of ['platform', 'originalCreator', 'adapter', 'originalTitle']) {
+    if (typeof page[key] === 'string') result[key] = page[key].trim().slice(0, 120);
+  }
+  return result.originalCreator || result.platform || result.url ? result : null;
+}
+
 export function normalizeCharacter(input) {
   const source = characterSource(input);
+  const communityCredit = normalizeSourcePage(source.extensions?.posterflow_source ?? source.communityCredit);
   const name = text(source.name, '角色名称', 80);
   if (!name) throw new Error('请填写角色名称。');
   const loreEntries = source.loreEntries !== undefined ? normalizeLoreEntries(source.loreEntries)
@@ -213,6 +235,7 @@ export function normalizeCharacter(input) {
       : normalizeLorebook(source.character_book).entries;
   return {
     id: id(source.id, 'character'),
+    ...(communityCredit ? { communityCredit } : {}),
     name,
     subtitle: preservedText(source.subtitle, '角色简介', 120, '自定义角色'),
     description: preservedText(source.description, '人物设定'),
@@ -375,7 +398,7 @@ function importCharacter(input, pngAvatar, initialWarnings = []) {
   }
   if (character.depthPrompt?.prompt.trim()) warnings.add('深度提示已按原文保存，可随角色卡导出；本站不执行按深度插入提示的规则。');
   if (source.extensions !== undefined && source.extensions !== null
-      && (!object(source.extensions) || Object.keys(source.extensions).some(key => key !== 'depth_prompt'))) {
+      && (!object(source.extensions) || Object.keys(source.extensions).some(key => !['depth_prompt','posterflow_source'].includes(key)))) {
     const sourceLabel = object(source.extensions) && Object.keys(source.extensions).every(key => ['depth_prompt', 'chub'].includes(key)) ? 'Chub 扩展资料' : '第三方扩展资料';
     warnings.add(`${sourceLabel}只保存在原始文件中，本站基础角色卡导出包含已支持的字段。`);
   }
@@ -405,13 +428,14 @@ export async function parseLorebookFile(file) {
   }
   const source = characterSource(imported.card);
   if (!object(source.character_book)) throw new Error('这张 PNG 角色卡没有内嵌世界书，请使用世界书 JSON。');
-  const lorebook = normalizeLorebook(source.character_book);
+  const lorebook = normalizeLorebook(imported.card);
   if (imported.duplicateMetadata) lorebook.warnings.push('图片包含多份角色资料，已从第一份对应角色卡提取世界书，与 SillyTavern 的读取顺序一致。');
   return lorebook;
 }
 
-export function exportCharacter(character) {
+export function exportCharacter(character, {includeCredit = true} = {}) {
   const card = normalizeCharacter(character);
+  const source = includeCredit && normalizeSourcePage(character.sourcePage || card.communityCredit);
   return {
     spec: 'chara_card_v2', spec_version: '2.0',
     data: {
@@ -419,7 +443,8 @@ export function exportCharacter(character) {
       scenario: card.scenario, first_mes: card.firstMessage, mes_example: card.exampleMessages,
       creator_notes: card.creatorNotes, system_prompt: card.systemPrompt, post_history_instructions: card.postHistoryInstructions,
       alternate_greetings: [...card.alternateGreetings], tags: [...card.tags], creator: card.creator, character_version: card.characterVersion,
-      extensions: card.depthPrompt === null ? {} : { depth_prompt: { ...card.depthPrompt } },
+      extensions: { ...(card.depthPrompt === null ? {} : { depth_prompt: { ...card.depthPrompt } }),
+        ...(source ? { posterflow_source: source } : {}) },
       character_book: { name: `${card.name}的世界书`, extensions: {}, entries: card.loreEntries.map((entry, index) => ({
         id: index, keys: entry.keys, secondary_keys: [], comment: entry.name, content: entry.content,
         constant: entry.constant, selective: false, insertion_order: index, enabled: entry.enabled,

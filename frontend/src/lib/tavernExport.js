@@ -9,7 +9,8 @@ const crcTable = Uint32Array.from({ length:256 }, (_, value) => { for(let i=0;i<
 const crc32 = bytes => { let value = 0xffffffff; for(const byte of bytes) value = crcTable[(value ^ byte) & 255] ^ value >>> 8; return (value ^ 0xffffffff) >>> 0; };
 
 export function characterForExport(character, session) {
-  return normalizeCharacter({ ...character, ...(session ? { scenario: session.scenario ?? character.scenario, loreEntries: session.loreEntries ?? character.loreEntries } : {}) });
+  return normalizeCharacter({ ...character, communityCredit: character.sourcePage || character.communityCredit,
+    ...(session ? { scenario: session.scenario ?? character.scenario, loreEntries: session.loreEntries ?? character.loreEntries } : {}) });
 }
 
 // Standard PNG tEXt/chara with UTF-8 JSON encoded as base64 (Character Card V2).
@@ -79,7 +80,7 @@ export async function downloadTavernExport(character, kind, session) {
   const card=characterForExport(character,session);
   if(kind==='png') return saveBrowserFile(`${filename(card.name)}-角色卡.png`,async () => new Blob([embedCharacterPng(await coverPng(card),card)],{type:'image/png'}));
   if(!['json','lorebook'].includes(kind)) throw new Error('请选择有效的导出格式。');
-  const value=kind==='lorebook' ? exportLorebook(card.loreEntries,`${card.name}的世界书`) : exportCharacter(card);
+  const value=kind==='lorebook' ? exportLorebook(card.loreEntries,`${card.name}的世界书`,card.communityCredit) : exportCharacter(card);
   const json=JSON.stringify(value,null,2);
   if(encoder.encode(json).length>1024*1024) throw new Error('导出资料超过1MB，请精简后重试。');
   return saveBrowserFile(`${filename(card.name)}-${kind==='lorebook' ? '世界书' : '角色卡'}.json`,async () => new Blob([json],{type:'application/json'}));

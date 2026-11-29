@@ -7,6 +7,7 @@ import {
   setShotModel, setShotParam, setShotPrompt, setShotReference, setStoryboardScript, storyboardPlan, updateStoryboardShot,
 } from "../lib/creationCanvasStoryboard";
 import CanvasNodeParameters from "./CanvasNodeParameters";
+import PromptAssistButton from "./PromptAssistButton";
 import useCanvasNodeMedia from "./useCanvasNodeMedia";
 import "./creationCanvasStoryboard.css";
 
@@ -29,15 +30,16 @@ function quoteDescription(quote, kind) {
 }
 
 // Keep composition and the cursor intact while IndexedDB acknowledges earlier keystrokes.
-function DraftField({ label, value = "", onChange, multiline, ...props }) {
+function DraftField({ label, value = "", onChange, multiline, purpose, ...props }) {
   const field = useRef(null);
   useEffect(() => {
     if (field.current && document.activeElement !== field.current) field.current.value = value;
   }, [value]);
   const Tag = multiline ? "textarea" : "input";
-  return <label className="cs-field"><span>{label}</span>
-    <Tag ref={field} defaultValue={value} onChange={event => onChange(event.target.value)} {...props}/>
-  </label>;
+  return <div className="cs-field"><div className="flex items-center justify-between gap-2"><span>{label}</span>
+    {purpose && <PromptAssistButton fieldLabel={label} purpose={purpose} value={value} onApply={onChange} maxLength={props.maxLength} disabled={props.disabled}/>}
+    </div><Tag ref={field} aria-label={label} defaultValue={value} onChange={event => onChange(event.target.value)} {...props}/>
+  </div>;
 }
 
 function ShotMedia({ owner, projectId, node, kind }) {
@@ -145,9 +147,9 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
     <div className="cs-edit-body">
       <div className="cs-shot-writing">
         <DraftField label="镜头名称" maxLength={120} value={shot.title} onChange={title => update({title})} placeholder="给这个镜头起个名字"/>
-        <DraftField label="镜头与运镜" maxLength={500} value={shot.camera} onChange={camera => update({camera})} placeholder="例如，近景，镜头缓慢推向人物"/>
+        <DraftField purpose="video" label="镜头与运镜" maxLength={500} value={shot.camera} onChange={camera => update({camera})} placeholder="例如，近景，镜头缓慢推向人物"/>
       </div>
-      <DraftField label="画面描述" multiline rows={2} maxLength={2000} value={shot.description} onChange={description => update({description})}
+      <DraftField purpose="image" label="画面描述" multiline rows={2} maxLength={2000} value={shot.description} onChange={description => update({description})}
         placeholder="谁在什么地方，正在发生什么？"/>
       <div className="cs-mode" role="group" aria-label="镜头生成类型">{Object.keys(modes).map(type => {
         const Icon = type === "image" ? ImageIcon : Film;
@@ -160,7 +162,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
             placeholder={kind === "image" ? "描述主体、构图、光线与风格…" : "描述人物动作、镜头运动与节奏…"}/>
           <div className="cs-assist-actions">{Object.entries(assistLabels).map(([action,label]) => <button type="button" key={action}
             disabled={pending || aiBusy || (action !== "draft" && !promptNode.text?.trim())}
-            onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small>按实际 Token 计费</small></div>
+            onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">Prompt Patterns + ZenStory</span> · 按 Token 计费</small></div>
         </div>
         <div className="cs-setup"><label className="cs-field"><span>{modes[kind]}模型</span><select value={quote.model || ""} disabled={pending || !quote.options?.length}
           onChange={event => { const model = event.target.value; onEdit(current => setShotModel(current, shot.id, kind, model, context)); }}>
@@ -187,7 +189,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
 }
 
 export default function CreationCanvasStoryboard({
-  project, owner, generationContext, textConfigured, routeLabel, onEdit, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack,
+  project, owner, generationContext, textConfigured, onEdit, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack,
 }) {
   const { script, shots } = getStoryboard(project);
   const [activeId, setActiveId] = useState(null);
@@ -249,9 +251,9 @@ export default function CreationCanvasStoryboard({
         <button type="button" className="cs-script-toggle" aria-expanded={scriptOpen} onClick={() => setScriptOpen(open => !open)}>
           <FileText size={17}/><strong>创作剧本</strong>{!scriptOpen && script && <span>{script}</span>}<ChevronDown size={16}/></button>
         {scriptOpen && <div className="cs-script-body">
-          <DraftField multiline label="剧本内容" maxLength={16000} value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
+          <DraftField purpose="text" multiline label="剧本内容" maxLength={16000} value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
             rows={3} placeholder="粘贴一段剧本或故事梗概，AI 可以把它拆成逐镜可编辑的草案。"/>
-          <div className="cs-script-foot"><small>AI 拆镜按实际 Token 计费{routeLabel && <><br/>{routeLabel}</>}</small>
+          <div className="cs-script-foot"><small><span title="short-drama-storyboard">技能 · ZenStory</span> · 按 Token 计费</small>
             <div className="cs-split-settings"><label>镜头数<select aria-label="拆分镜头数" value={shotCount} onChange={event => setShotCount(event.target.value)}>
               <option value="">自动</option>{Array.from({length:16},(_,i) => <option key={i+1} value={i+1}>{i+1} 镜</option>)}
             </select></label><button type="button" className="cs-accent" disabled={aiBusy || !script.trim()}
