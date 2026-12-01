@@ -8,13 +8,13 @@ from pathlib import Path
 if __package__:
     from . import music_provider, video_provider
     from .community_store import CommunityError
-    from .prompt_history import creation_result_metadata
+    from .prompt_history import creation_result_metadata, music_prompt_snapshot
     from .supabase_service import SupabaseError, SupabaseGateway
     from .apimart_image_provider import MODELS as ASYNC_IMAGE_MODELS
 else:
     import music_provider, video_provider
     from community_store import CommunityError
-    from prompt_history import creation_result_metadata
+    from prompt_history import creation_result_metadata, music_prompt_snapshot
     from supabase_service import SupabaseError, SupabaseGateway
     from apimart_image_provider import MODELS as ASYNC_IMAGE_MODELS
 
@@ -26,6 +26,10 @@ DEMO = {
     'video': ('海岸光影 · 本地示例视频', '将海岸的光影做成一段简短视频。'),
 }
 FILENAME = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,180}\.(?:png|jpe?g|webp|gif)', re.I)
+
+
+def original_image_name(value):
+    return value if isinstance(value, str) and FILENAME.fullmatch(value) else None
 
 
 def demo_source(viewer, kind):
@@ -87,11 +91,14 @@ def source_data(row, kind):
         prompt, parameters = creation['prompt'], creation['parameters']
         # Music's history_prompt is a formatted reading copy. Keep lyrics, sound
         # description and title as separate controls for an exact form refill.
-        history = row.get('history_parameters') or {}
+        history = row.get('history_parameters')
+        history = history if isinstance(history, dict) else {}
         if kind == 'music':
             for key in ('prompt','sound_prompt','title','lyrics','parameter_format'):
                 if isinstance(history.get(key),str):
                     parameters[key] = history[key]
+            if not prompt and any(parameters.get(key) for key in ('prompt', 'sound_prompt', 'lyrics', 'style', 'negative_tags')):
+                prompt = music_prompt_snapshot(history)['prompt']
             for key in ('version','operation'):
                 if row.get(key):
                     parameters.setdefault(key,row[key])
@@ -115,6 +122,9 @@ def list_sources(viewer, kind, source_id=None):
     available = []
     for row in owned_rows(viewer, kind, source_id):
         source = source_data(row, kind)
+        if kind == 'image':
+            # Preserve result positions. Never expose an unrecognized key as a path or URL.
+            source['preview_filenames'] = [original_image_name(name) for name in row.get('image_keys') or []]
         if source_id and kind == 'video':
             # The billing ledger counts a successful task once, even when its
             # provider supplies several distinct videos. Only resolve the one
@@ -160,8 +170,8 @@ def copy_source(server, media, viewer, item, post_id):
     if kind == 'image':
         if not 0 <= index < source['asset_count']:
             raise missing
-        name = row['image_keys'][index]
-        if not isinstance(name, str) or not FILENAME.fullmatch(name) or name.startswith('_thumb_'):
+        name = original_image_name(row['image_keys'][index])
+        if not name:
             raise missing
         if server._storage_backend() == 'local':
             path = Path(server.SAVE_FOLDER) / ('user-' + viewer['id']) / name

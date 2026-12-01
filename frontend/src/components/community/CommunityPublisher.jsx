@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import { Check, FileUp, Send } from 'lucide-react';
 import { COMMUNITY_KINDS, communityDate, communityPostUrl, communityRequest, isCommunityBook, isCommunityMedia } from '../../lib/community.js';
 import { AccessControls, BookPreview, CommunityDialog, PromptParameters } from './CommunityParts';
+import GalleryImagePreview from '../GalleryImagePreview';
 import './community.css';
 
 async function prepareBook(kind, {value, file}) {
@@ -37,6 +38,7 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
   const listed = sources?.find(item => item.id === sourceId);
   const loadVideoDetail = kind === 'video' && !initialId && Boolean(sourceId);
   const selected = loadVideoDetail ? (videoDetail?.id === sourceId ? videoDetail : null) : listed;
+  const previewName = selected?.preview_filenames?.[assetIndex];
 
   useEffect(() => {
     if (!media) return;
@@ -139,6 +141,14 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
       {selected && (selected.asset_count > 1 || assetIndex >= selected.asset_count) && <label>发布哪一个结果<select required value={assetIndex < selected.asset_count ? assetIndex : ''} onChange={event => setAssetIndex(Number(event.target.value))}>
         {assetIndex >= selected.asset_count && <option value="" disabled>原选结果已不可用，请重新选择</option>}
         {Array.from({length:selected.asset_count},(_,n) => <option key={n} value={n}>第 {n + 1} 个结果</option>)}</select></label>}
+      {kind === 'image' && selected && assetIndex < selected.asset_count && <figure className="m-0">
+        <figcaption className="mb-2 text-sm">待发布图片 · 第 {assetIndex + 1} 张，共 {selected.asset_count} 张</figcaption>
+        {previewName || selected.demo ? <div className="relative h-52 overflow-hidden rounded-lg bg-black/30 [&_img]:object-contain">
+          {selected.demo
+            ? <img src="/api/community/sources/demo-image" alt="待发布的本地示例图" className="h-full w-full"/>
+            : <GalleryImagePreview key={selected.id + ':' + assetIndex} filename={previewName} index={assetIndex} authenticated authHeaders={headers}/>}
+        </div> : <p className="community-muted" role="status">此结果没有可读取的图片预览，请重新选择。</p>}
+      </figure>}
     </>}
     {book && <><label className="community-file"><FileUp size={18}/>{content ? '重新选择文件' : '选择' + COMMUNITY_KINDS[kind] + '文件'}<input type="file" accept=".json,.png" aria-label={'选择' + COMMUNITY_KINDS[kind] + '文件'} onChange={event => readFile(event.target.files?.[0])}/></label>
       {preparing && <span role="status">正在读取内容…</span>}
@@ -154,7 +164,9 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
       <label>来源平台{provenance !== 'shared' && <small>选填</small>}<input required={provenance === 'shared'} maxLength={100} value={platform} onChange={event => setPlatform(event.target.value)}/></label>
       <label>原作品页{provenance !== 'shared' && <small>选填</small>}<input required={provenance === 'shared'} type="url" pattern="https?://.+" maxLength={2048} placeholder="https://" value={url} onChange={event => setUrl(event.target.value)}/></label>
       <label className="community-checkbox"><input type="checkbox" required checked={permission} onChange={event => setPermission(event.target.checked)}/>我确认拥有或已取得在本站公开提供此作品、供其他用户导入使用的权利。</label></section>}
-    {media && selected && <details className="community-disclosure" open><summary>即将公开的提示词与参数</summary><PromptParameters {...selected}/></details>}
+    {media && selected && <details className="community-disclosure" open><summary>即将公开的提示词与参数</summary>
+      {kind === 'music' && !selected.prompt && <p className="community-muted">这首音乐的原始提示词未保留。站内提示词历史保存 7 天，仍可发布音频和下方已有的参数。</p>}
+      <PromptParameters {...selected}/></details>}
     {kind === 'prompt' && (draft.model || Object.keys(draft.parameters || {}).length > 0) && <details className="community-disclosure" open><summary>即将公开的参数</summary><PromptParameters model={draft.model} parameters={draft.parameters}/></details>}
     </fieldset>
     {error && <p className="community-error" role="alert">{error}</p>}

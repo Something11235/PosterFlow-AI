@@ -1,0 +1,21 @@
+.community-like[aria-pressed=true] {
+  color: #ff9baa;
+  background: #3a212c;
+  border-color: #935061;
+}
+.community-save[aria-pressed=true] {
+  color: #f8cd65;
+  background: #332c1e;
+  border-color: #88713b;
+}
+.community-like[aria-pressed=true] svg,
+.community-counts .lucide-heart[fill=currentColor] {
+  color: #ff748e;
+  fill: currentColor;
+}
+.community-save[aria-pressed=true] svg,
+.community-counts .lucide-bookmark[fill=currentColor] {
+  color: #f8c54c;
+  fill: currentColor;
+}
+.community-detail-actions button[aria-busy=true] { cursor: progress; }

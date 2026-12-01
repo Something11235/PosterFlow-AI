@@ -60,7 +60,9 @@ export function WorkCover({post, detail = false}) {
     {!detail && <span className="community-kind"><Icon size={13}/>{COMMUNITY_KINDS[post.kind]}</span>}
     {!detail && excerpt && !['image','video','music'].includes(post.kind) && <span className="community-cover-excerpt" aria-hidden="true">{excerpt}</span>}
     {detail && post.kind === 'music' && url && !failed && <audio aria-label={post.title} controls preload="none" src={url} onError={() => setFailed(true)}/>}
-    {detail && failed && <span className="community-media-error" role="status">媒体暂时无法播放或加载</span>}
+    {detail && failed && <div className="community-media-error" role="status">
+      媒体暂时无法播放或加载<button type="button" onClick={() => setFailed(false)}>重新加载</button>
+    </div>}
   </div>;
 }
 

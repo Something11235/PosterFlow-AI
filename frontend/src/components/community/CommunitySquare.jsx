@@ -4,12 +4,18 @@ import { COMMUNITY_KINDS, communityPostFromSearch, communityRequest, publishComm
 import { AccessControls, KindIcon, WorkCard } from './CommunityParts';
 import CommunityDetail from './CommunityDetail';
 import CommunityModeration, { ModerationAction } from './CommunityModeration';
+import useCommunityReactions from './useCommunityReactions';
 import './community.css';
+import './community-reactions.css';
 
 const PAGE_SIZE = 24;
 const SCOPES = {all:'发现作品', saved:'我的收藏', mine:'我的发布'};
 
-export default function CommunitySquare({authHeaders, access, onLogin, published, onPublishedShown}) {
+export default function CommunitySquare(props) {
+  return <CommunityBrowser key={props.access.viewer?.id || props.access.owner || 'guest'} {...props}/>;
+}
+
+function CommunityBrowser({authHeaders, access, onLogin, published, onPublishedShown}) {
   const [scope, setScope] = useState('all');
   const [kind, setKind] = useState('');
   const [sort, setSort] = useState('latest');
@@ -37,6 +43,8 @@ export default function CommunitySquare({authHeaders, access, onLogin, published
   const [moderationTarget, setModerationTarget] = useState(null);
   const [moderationRevision, setModerationRevision] = useState(0);
   const viewer = access.viewer?.id;
+  const reactions = useCommunityReactions(authHeaders, access.refresh);
+  const {readVersion} = reactions;
   const restricted = scope !== 'all' && !viewer;
   useEffect(() => {setManageOpen(false); setModerationTarget(null);}, [viewer, access.canModerate]);
   useEffect(() => {
@@ -47,23 +55,26 @@ export default function CommunitySquare({authHeaders, access, onLogin, published
   }, [published, onPublishedShown]);
   useEffect(() => {
     setResult(null); setError('');
-    if (restricted || access.loading) return;
+    if (restricted) return;
     const controller = new AbortController();
+    const fetchedAt = readVersion();
     const params = new URLSearchParams({sort, scope, offset: String(offset), limit: String(PAGE_SIZE)});
     if (kind) params.set('kind', kind);
     if (query) params.set('q', query);
     communityRequest('posts?' + params, authHeaders, {signal: controller.signal}).then(value => {
       if (!controller.signal.aborted) {
         if (!value.posts.length && offset) setOffset(Math.max(0,offset-PAGE_SIZE));
-        else setResult(value);
+        else setResult({...value, fetchedAt});
       }
     }).catch(cause => {if (!controller.signal.aborted) setError(cause.message);});
     return () => controller.abort();
-  }, [scope, kind, sort, offset, query, revision, viewer, authHeaders, restricted, access.loading]);
+  }, [scope, kind, sort, offset, query, revision, authHeaders, restricted, readVersion]);
   function searchFor(value) {setSearch(value); setQuery(value.trim()); setOffset(0);}
   function update(post) {
-    setResult(current => current && ({...current,posts: current.posts.map(p => p.id === post.id ? post : p).filter(p => scope !== 'saved' || p.saved)}));
+    setResult(current => current && ({...current,posts: current.posts.map(p => p.id === post.id ? {...p,comment_count:post.comment_count} : p)}));
   }
+  const visiblePosts = result?.posts.map(post => viewer ? reactions.apply(post, result.fetchedAt) : {...post, liked:false, saved:false, is_mine:false})
+    .filter(post => scope !== 'saved' || post.saved);
   function completeModeration(target) {
     setModerationTarget(null);
     if (target.hidden && target.kind === 'post' && selected === target.id) selectPost(null);
@@ -96,11 +107,11 @@ export default function CommunitySquare({authHeaders, access, onLogin, published
       </div>
     </div>
     {query && <div className="community-query">搜索“{query}”<button type="button" aria-label="清除搜索" onClick={() => searchFor('')}><X size={14}/></button></div>}
-    {access.loading ? <div className="community-empty" role="status">正在读取广场…</div>
+    {restricted && access.loading ? <div className="community-empty" role="status">正在读取广场…</div>
       : restricted ? <div className="community-empty"><GalleryHorizontalEnd/><h2>登录后查看{SCOPES[scope]}</h2><AccessControls access={access} onLogin={onLogin}/></div>
       : error ? <div className="community-empty" role="alert"><h2>作品暂时无法加载</h2><p>{error}</p><button className="community-secondary" type="button" onClick={() => setRevision(n => n+1)}>重新加载</button></div>
       : !result ? <div className="community-empty" role="status">正在加载作品…</div>
-      : result.posts.length ? <div className="community-grid">{result.posts.map(post => <WorkCard post={post} key={post.id} onOpen={() => selectPost(post.id)}/>)}</div>
+      : visiblePosts.length ? <div className="community-grid">{visiblePosts.map(post => <WorkCard post={post} key={post.id} onOpen={() => selectPost(post.id)}/>)}</div>
       : <div className="community-empty"><GalleryHorizontalEnd size={34} strokeWidth={1.25}/><h2>{query ? '没有找到相关作品' : scope === 'saved' ? '还没有收藏的作品' : scope === 'mine' ? '还没有发布的作品' : '这里还没有' + (COMMUNITY_KINDS[kind] || '') + '作品'}</h2>
         <p>{query ? '换个关键词，或查看其他类型。' : scope === 'saved' ? '在作品详情中点收藏，就能在这里找到它。' : '从工作台选一件创作，或分享一段提示词。'}</p></div>}
     {result && (offset > 0 || result.has_more) && <div className="community-pages">
@@ -108,7 +119,8 @@ export default function CommunitySquare({authHeaders, access, onLogin, published
       <span>第 {1 + Math.floor(offset / PAGE_SIZE)} 页</span>
       <button type="button" className="community-secondary" disabled={!result.has_more} onClick={() => setOffset(n => n + PAGE_SIZE)}>下一页<ArrowRight size={15}/></button>
     </div>}
-    {selected && <CommunityDetail key={selected} id={selected} headers={authHeaders} access={access} onLogin={onLogin} onClose={() => selectPost(null)}
+    {selected && <CommunityDetail key={selected} id={selected} headers={authHeaders} access={access} reactions={reactions}
+      summary={result?.posts.find(post => post.id === selected)} summaryVersion={result?.fetchedAt} onLogin={onLogin} onClose={() => selectPost(null)}
       onModerate={setModerationTarget} moderationRevision={moderationRevision} onChange={update} onDelete={() => {selectPost(null);setRevision(n => n + 1);}}/>}
     {access.canModerate && manageOpen && <CommunityModeration headers={authHeaders} revision={moderationRevision}
       onRestore={setModerationTarget} onClose={() => setManageOpen(false)} onDenied={access.refresh}/>}

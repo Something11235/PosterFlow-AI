@@ -320,6 +320,34 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(self.guest.get(current).status_code,404)
         self.assertEqual(self.author.delete(path).status_code,200)
 
+    def test_private_image_preview_filenames_keep_result_positions(self):
+        rid = str(uuid.uuid4())
+        row = dict(request_id=rid, created_at='', image_keys=['first.png', 'https://example.org/other.png',
+                   '../other.png', 'last.webp', '_thumb_first.png'])
+        with patch.object(sources,'owned_rows',return_value=[row]) as ledger:
+            viewer = dict(id=str(uuid.uuid4()),local=False)
+            result = sources.list_sources(viewer, 'image', rid)[0]
+            ledger.assert_called_once_with(viewer,'image',rid)
+        self.assertEqual(result['preview_filenames'],['first.png',None,None,'last.webp',None])
+        self.assertEqual(result['asset_count'],5)
+        self.assertNotIn('preview_filenames',sources.source_data(row,'image'))
+        with self.guest.get(BASE+'/sources/demo-image') as denied, self.author.get(BASE+'/sources/demo-image') as demo:
+            self.assertEqual(denied.status_code,401)
+            self.assertEqual(demo.status_code,200)
+            self.assertEqual(demo.data[:8],b'\x89PNG\r\n\x1a\n')
+
+    def test_music_source_uses_the_saved_prompt_or_recorded_text_controls(self):
+        row = dict(request_id=str(uuid.uuid4()),created_at='',model='flowmusic',version='lyria-3-pro',
+                   generated_count=2,history_parameters={'title':'潮汐','sound_prompt':'海岸上的弦乐','lyrics':'日出，潮生'})
+        source = sources.source_data(row,'music')
+        self.assertIn('音乐描述：海岸上的弦乐',source['prompt'])
+        self.assertIn('歌词：日出，潮生',source['prompt'])
+        self.assertEqual(source['parameters']['lyrics'],'日出，潮生')
+        self.assertEqual(sources.source_data({**row,'history_prompt':'原始快照'},'music')['prompt'],'原始快照')
+        expired = sources.source_data({**row,'history_parameters':None},'music')
+        self.assertEqual(expired['prompt'],'')
+        self.assertEqual(expired['parameters'],{'version':'lyria-3-pro'})
+
     def test_verified_account_image_uses_only_its_original(self):
         user_id = str(uuid.uuid4())
         self.server.optional_authenticated_user.return_value = SimpleNamespace(id=user_id)

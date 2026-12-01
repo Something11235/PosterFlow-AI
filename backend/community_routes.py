@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.local import LocalProxy
 
@@ -378,6 +378,13 @@ def create_community_blueprint(server):
         if source_id and kind == 'video' and not who['local']:
             server.enforce_rate_limit('video-query',who['id'],60,60)
         return jsonify(sources=sources.list_sources(who, kind, source_id))
+
+    @bp.get('/sources/demo-image')
+    def demo_image():
+        if not viewer(required=True)['local']:
+            raise CommunityError('SOURCE_UNAVAILABLE', '本地示例图片不可用。', 404)
+        media = media_adapter()
+        return send_file(media.ROOT / 'scripts/community-preview-assets' / media.DEMO_FILES['image'])
 
     def pagination(default_limit):
         try:

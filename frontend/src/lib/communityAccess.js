@@ -40,6 +40,6 @@ export function useCommunityAccess(active, headers, owner) {
     return () => controller.abort();
   }, [active, headers, revision, owner]);
 
-  return {viewer: status?.viewer || null, canModerate: status?.can_moderate === true,
+  return {owner, viewer: status?.viewer || null, canModerate: status?.can_moderate === true,
     loading: active && !status && !error, error, refresh};
 }
