@@ -66,18 +66,29 @@ export function WorkCover({post, detail = false}) {
   </div>;
 }
 
-export function WorkCard({post, onOpen}) {
-  return <button className="community-card" type="button" onClick={onOpen} aria-label={'查看' + COMMUNITY_KINDS[post.kind] + '《' + post.title + '》'}>
+export function WorkCard({post, onOpen, onReact, reactionState, loading, fetchedAt}) {
+  return <article className="community-card">
+    <button className="community-card-open" type="button" onClick={onOpen} aria-label={'查看' + COMMUNITY_KINDS[post.kind] + '《' + post.title + '》'}/>
     <WorkCover post={post}/><div className="community-card-body">
       <h2>{post.title}</h2>
       <div className="community-byline"><span className="community-author">{post.author_name}</span><time dateTime={post.created_at}>{communityDate(post.created_at)}</time></div>
       <div className="community-counts">
-        <span aria-label={'点赞 ' + post.like_count}><Heart size={14} fill={post.liked ? 'currentColor' : 'none'}/>{post.like_count}</span>
-        <span aria-label={'收藏 ' + post.save_count}><Bookmark size={14} fill={post.saved ? 'currentColor' : 'none'}/>{post.save_count}</span>
+        <button type="button" className="community-card-reaction community-like" aria-label={'点赞《' + post.title + '》'}
+          aria-description={'共 ' + post.like_count + ' 个赞'} aria-pressed={post.liked} aria-busy={!!reactionState?.like?.pending}
+          aria-disabled={!!reactionState?.like?.pending} disabled={loading} onClick={event => onReact(post, 'like', event.currentTarget)}>
+          <Heart size={16} aria-hidden="true"/>{post.like_count}
+        </button>
+        <button type="button" className="community-card-reaction community-save" aria-label={'收藏《' + post.title + '》'}
+          aria-description={'共 ' + post.save_count + ' 次收藏'} aria-pressed={post.saved} aria-busy={!!reactionState?.save?.pending}
+          aria-disabled={!!reactionState?.save?.pending} disabled={loading} onClick={event => onReact(post, 'save', event.currentTarget)}>
+          <Bookmark size={16} aria-hidden="true"/>{post.save_count}
+        </button>
         <span aria-label={'评论 ' + post.comment_count}><MessageCircle size={14}/>{post.comment_count}</span>
       </div>
+      {Object.entries(reactionState || {}).map(([action, entry]) => entry.error && entry.version > fetchedAt &&
+        <p key={action} className="community-error" role="alert">{action === 'like' ? '点赞' : '收藏'}未确认。{entry.error}</p>)}
     </div>
-  </button>;
+  </article>;
 }
 
 const PARAM_NAMES = {

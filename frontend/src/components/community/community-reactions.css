@@ -8,14 +8,49 @@
   background: #332c1e;
   border-color: #88713b;
 }
-.community-like[aria-pressed=true] svg,
-.community-counts .lucide-heart[fill=currentColor] {
+.community-like[aria-pressed=true] svg {
   color: #ff748e;
   fill: currentColor;
 }
-.community-save[aria-pressed=true] svg,
-.community-counts .lucide-bookmark[fill=currentColor] {
+.community-save[aria-pressed=true] svg {
   color: #f8c54c;
   fill: currentColor;
 }
-.community-detail-actions button[aria-busy=true] { cursor: progress; }
+.community-card { position: relative; isolation: isolate; }
+.community-card-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: inherit;
+}
+.community-page .community-card-open:focus-visible { outline-offset: -3px; }
+.community-card .community-counts {
+  gap: 4px;
+  flex-wrap: wrap;
+  margin: 6px -4px -4px;
+}
+.community-card-reaction {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 4px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  touch-action: manipulation;
+}
+.community-card .community-counts > span { margin-inline-start: 3px; }
+@media (hover: hover) {
+  .community-card-reaction:hover { border-color: #647f9f; }
+}
+.community-detail-actions button[aria-busy=true],
+.community-card-reaction[aria-busy=true] { cursor: progress; }
