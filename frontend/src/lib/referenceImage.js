@@ -1,4 +1,10 @@
+import { imageResolutionSpec } from "./provider.js";
+
 export const MAX_REFERENCE_FILE_BYTES = 16 * 1024 * 1024;
+export function imageReferenceLimits(model) {
+  const spec = imageResolutionSpec(model);
+  return { maxBytes: spec?.maxReferenceBytes ?? MAX_REFERENCE_FILE_BYTES, maxTotalBytes: spec?.maxTotalReferenceBytes ?? Infinity };
+}
 const extensions = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/heif": "heif" };
 export const REFERENCE_UPLOAD_TYPES = Object.keys(extensions).filter(type => type !== "image/heif");
 export const REFERENCE_FILE_ACCEPT = [...REFERENCE_UPLOAD_TYPES, "image/heic", "image/heif", ".png", ".jpeg", ".jpg", ".webp", ".gif", ".heic", ".heif"].join(",");

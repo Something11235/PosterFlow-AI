@@ -321,7 +321,10 @@ def create_image_blueprint(server):
                 if tiers.unit_cost(model, tier, int(refs)) != old:
                     raise provider.ImageTaskError('IMAGE_PRICING_CHANGED', '分辨率计费已更新，请刷新页面后提交。', 409)
         server.enforce_rate_limit("apimart-image-submit", owner, 8, 60)
-        paths = server.validate_reference_storage_paths(data.get("reference_storage_paths"))
+        nano3 = model == provider.NANO3
+        count_limit = {'max_count': provider.NANO3_REFERENCE_COUNT} if nano3 else {}
+        byte_limit = {'max_bytes': provider.NANO3_REFERENCE_BYTES} if nano3 else {}
+        paths = server.validate_reference_storage_paths(data.get("reference_storage_paths"), **count_limit)
         temporary_paths = list(paths)
         try:
             mask_path = server.validate_reference_storage_path(data.get("mask_storage_path"))
@@ -330,16 +333,22 @@ def create_image_blueprint(server):
                     temporary_paths.append(mask_path)
                 if mask_path in paths or data.get("mask_b64"):
                     raise provider.ImageTaskError("IMAGE_MASK_INVALID", "原图与蒙版须分别上传，请重新选择编辑区域。")
-            references = [server.stored_reference_to_base64(path) for path in paths] if paths else server.validate_reference_images_b64(data.get("reference_images_b64"))
+            if paths and nano3:
+                # Read one owned object at a time so the 64 MiB total is checked before fetching the next.
+                references = (server.stored_reference_to_base64(path, **byte_limit) for path in paths)
+            elif paths:
+                references = [server.stored_reference_to_base64(path) for path in paths]
+            else:
+                references = server.validate_reference_images_b64(data.get("reference_images_b64"), **count_limit, **byte_limit)
             if not references:
-                single = server.validate_reference_image_b64(data.get("reference_b64"))
+                single = server.validate_reference_image_b64(data.get("reference_b64"), **byte_limit)
                 if single:
                     references = [single]
             if not references and data.get("previous_image"):
                 previous = server.stored_image_to_base64(os.path.basename(str(data["previous_image"])))
                 if not previous:
                     raise provider.ImageTaskError("PREVIOUS_IMAGE_MISSING", "原图已过期或暂时无法读取，请更换参考图。")
-                references = [server.validate_reference_image_b64(previous)]
+                references = [server.validate_reference_image_b64(previous, **byte_limit)]
             references = provider.normalize_model_references(model, references)
             if model.startswith("gpt-image-2.6-") and mode == "platform" and references and (type(data.get("pricing_version")) is not int or data["pricing_version"] != 2):
                 raise provider.ImageTaskError("IMAGE_PRICING_CHANGED", "图片编辑价格已更新为每张1.5积分，纯文字生图仍为1积分。请刷新页面核对后再提交；本次尚未预留积分或提交生图。", 409)
@@ -356,7 +365,7 @@ def create_image_blueprint(server):
                 except ValueError as error:
                     raise provider.ImageTaskError("IMAGE_MASK_INVALID", str(error)) from None
             body = grok_region.build_request(data, key, owner) if region_edit else provider.build_request(model, data, references, **({"mask": mask} if mask else {}))
-            store = ImageTierStore() if model in tiers.TIERS and data.get('pricing_version') == tiers.VERSION else Seedream55ImageStore() if model == "seedream-5-5" else ImageStore()
+            store = ImageTierStore() if nano3 or (model in tiers.TIERS and data.get('pricing_version') == tiers.VERSION) else Seedream55ImageStore() if model == "seedream-5-5" else ImageStore()
             begun = store.begin(owner, user_id, request_id, mode, model, body, str(data.get("prompt", "")).strip())
             if begun.get("existing"):
                 return jsonify(result(begun["job"], begun.get("balance"), idempotent=True)), 200

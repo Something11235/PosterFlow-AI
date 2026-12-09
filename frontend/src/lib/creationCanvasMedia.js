@@ -1,12 +1,12 @@
 import { getCanvasAsset } from './creationCanvasProject.js';
-import { MAX_REFERENCE_FILE_BYTES, prepareReferenceImage, referenceImageName, referenceImageType } from './referenceImage.js';
+import { imageReferenceLimits, prepareReferenceImage, referenceImageName, referenceImageType } from './referenceImage.js';
+import { NANO_BANANA_3 } from './provider.js';
 import { HAPPYWAN } from './happywan.js';
 import { videoFile, videoMediaDuration } from './video.js';
 import { WAN30, WAN_DOCUMENTS } from './wan30.js';
 
 const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const imageExtension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
-const maxImageBytes = MAX_REFERENCE_FILE_BYTES;
 const extensions = filename => String(filename || '').split('.').at(-1).toLowerCase();
 export const CANVAS_REFERENCE_ACCEPT = [...new Set(['png','jpg','jpeg','webp','bmp','tif','tiff','gif','heic','heif',
   'mp4','mov','mp3','wav',...WAN_DOCUMENTS])].map(ext => '.' + ext).join(',');
@@ -68,7 +68,7 @@ export function canvasInputInfo(input) {
   return { kind, name, ...(['video','audio'].includes(kind) && Number.isSafeInteger(duration) && duration > 0 ? { duration_ms: duration } : {}) };
 }
 
-async function fetchRemoteImage(url) {
+async function fetchRemoteImage(url, maxImageBytes) {
   let response;
   try {
     response = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(15000) });
@@ -85,14 +85,14 @@ async function fetchRemoteImage(url) {
     bytes += value.byteLength;
     if (bytes > maxImageBytes) {
       await reader.cancel();
-      throw new Error('生图节点的单张参考图最多 16 MB。');
+      throw new Error(`生图节点的单张参考图最多 ${maxImageBytes / 1024 / 1024} MB。`);
     }
     chunks.push(value);
   }
   return new Blob(chunks, { type: (response.headers.get('content-type') || '').split(';')[0] });
 }
 
-export async function readCanvasReference(owner, projectId, input, targetKind) {
+export async function readCanvasReference(owner, projectId, input, targetKind, model) {
   const info = canvasInputInfo(input);
   if (input.run && input.run.status !== 'completed') throw new Error(`「${input.title}」的生成结果尚未完成。`);
   if (info.kind === 'text' || targetKind === 'image' && info.kind !== 'image') {
@@ -105,10 +105,10 @@ export async function readCanvasReference(owner, projectId, input, targetKind) {
   const filename = input.run ? input.run.filename : input.filename;
   const urlExt = url && extensions(new URL(url).pathname);
   if (targetKind === 'image') {
-    if (!blob) blob = await fetchRemoteImage(url);
-    if (blob.size > maxImageBytes) throw new Error('生图节点的单张参考图最多 16 MB。');
-    blob = await prepareReferenceImage(blob, { name: filename });
-    if (!Object.values(imageTypes).includes(blob.type)) throw new Error('生图节点的参考图支持 JPG、PNG、WebP 和 HEIC/HEIF。');
+    const { maxBytes } = imageReferenceLimits(model);
+    if (!blob) blob = await fetchRemoteImage(url, maxBytes);
+    blob = await prepareReferenceImage(blob, { name: filename, maxBytes });
+    if (!(model === NANO_BANANA_3 && blob.type === 'image/gif') && !Object.values(imageTypes).includes(blob.type)) throw new Error('生图节点的参考图支持 JPG、PNG、WebP 和 HEIC/HEIF。');
     info.name = blob.name;
   }
   if (!filename && info.kind === 'image') {

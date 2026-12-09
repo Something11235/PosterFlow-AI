@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard, ExternalLink, FileImage, FileText, Loader2, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
 import { IMAGE_PROMPT_RESOURCE } from "../lib/promptResources";
 import { MAX_REFERENCE_IMAGES } from "../lib/provider";
+import { MAX_REFERENCE_FILE_BYTES } from "../lib/referenceImage";
 import { REFERENCE_FILE_ACCEPT, referenceFileKey } from "../lib/referenceSelection";
 
 import ImageModelSelect from "./ImageModelSelect";
@@ -40,6 +41,8 @@ export default function PromptEditor({
   generationLimitReached = false,
   activeTaskCount = 0,
   referenceLimit = MAX_REFERENCE_IMAGES,
+  maxReferenceBytes = MAX_REFERENCE_FILE_BYTES,
+  maxTotalReferenceBytes,
   currentPrompt,
   referenceFiles = [],
   onReferenceAdd,
@@ -136,7 +139,7 @@ export default function PromptEditor({
         <div className="mb-4" role="group" aria-label="参考图片管理">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium text-text-secondary"><Paperclip size={16} />参考素材</span>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted"><span className="tabular-nums">{referencesDisabled ? "当前模型仅支持文生图" : `${files.length}/${referenceLimit} 张`}</span><span>单张最多 16 MB</span></div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted"><span className="tabular-nums">{referencesDisabled ? "当前模型仅支持文生图" : `${files.length}/${referenceLimit} 张`}</span><span>单张最多 {maxReferenceBytes / 1024 / 1024} MB{Number.isFinite(maxTotalReferenceBytes) && `，合计最多 ${maxTotalReferenceBytes / 1024 / 1024} MB`}</span></div>
           </div>
           {referenceUploads.map(item => <ReferenceUploadProgress key={item.requestId} progress={item} />)}
           {files.length > 0 && <div className="mb-2 grid grid-cols-2 gap-2 sm:grid-cols-4">

@@ -18,6 +18,7 @@ class ImageTierTests(unittest.TestCase):
             'gpt-image-2.6-flare': ([1, 1.5, 2], [1.5, 2, 2.5]),
             'gpt-image-2.6-sunburst': ([1, 1.5, 2], [1.5, 2, 2.5]),
             'gemini-nano-banana-2.1': ([1, 1.5, 2], [1, 1.5, 2]),
+            'gemini-nano-banana-3': ([1, 1.5, 2], [1, 1.5, 2]),
             'grok-imagine-image-2.0': ([1, 1.5], [2, 2.5]),
             'seedream-5-5': ([1, 1, 1.5], [1, 1, 1.5]),
             'seedream-5-0-pro': ([2, 2, 2.5], [2, 2, 2.5]),

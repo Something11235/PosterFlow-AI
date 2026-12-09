@@ -175,7 +175,7 @@
 
 | 创作类型 | 已接入的模型系列 |
 | --- | --- |
-| 图像 | GPT Image 2.6 Flare / Sunburst、GPT Image 2.5 Flare / Sunburst、Nano Banana 2.1、Grok Imagine Image 2.0 / Ext、（即梦）Seedream 5.5、Seedream 5.0 Pro / Flash |
+| 图像 | GPT Image 2.6 Flare / Sunburst、GPT Image 2.5 Flare / Sunburst、Nano Banana 3、Nano Banana 2.1、Grok Imagine Image 2.0 / Ext、（即梦）Seedream 5.5、Seedream 5.0 Pro / Flash |
 | 音乐 | Suno、Flow Music |
 | 视频 | HappyWan Prime、HappyWan Standard、Seedance 2.5、Seedance 2.5 Flash、Seedance 2.0 / Fast / Mini、Gemini Omni 1.1 Flash、MiniMax H3 / H3 Max、Wan 3.0、FLUX 3 Video |
 | 角色对话 | 平台 DeepSeek V4.1 Flash；自带 Key 可配置兼容的 `/chat/completions` 服务与模型 |

@@ -1,5 +1,7 @@
 export const PROVIDER_STORAGE_KEY = "posterflow.provider.session.v1";
 export const MAX_REFERENCE_IMAGES = 8;
+export const NANO_BANANA_3 = "gemini-nano-banana-3";
+const NANO_BANANA_3_RATIOS = { landscape_5_4: '5:4', portrait_4_5: '4:5', landscape_4_1: '4:1', portrait_1_4: '1:4', landscape_8_1: '8:1', portrait_1_8: '1:8' };
 export const GPT26_IMAGE_MODELS = ["flare", "sunburst"].map(version => ({ value: `gpt-image-2.6-${version}`, label: `GPT Image 2.6 ${version === "flare" ? "Flare" : "Sunburst"}`, upstreamVersion: version, provider: "buytoken", outputFormats: ["png"], gifReferences: false, creditCost: 1, referenceCreditCost: 1.5, maxCount: 4, maxReferences: 8, resolutions: ["1K", "2K", "4K"], canvasEdit: true, maskEdit: true, customSize: false }));
 // Historical pricing only: retired entries never populate creation menus.
 const RETIRED_IMAGE_MODELS = [
@@ -9,6 +11,7 @@ export const isRetiredImageModel = model => model === "gpt-image-2" || RETIRED_I
 
 export const APIMART_IMAGE_MODELS = [
   ...GPT26_IMAGE_MODELS,
+  { value: NANO_BANANA_3, label: "Nano Banana 3", creditCost: 1, maxCount: 4, maxReferences: 14, maxReferenceBytes: 20 * 1024 * 1024, maxTotalReferenceBytes: 64 * 1024 * 1024, resolutions: ["1K", "2K", "4K"], customSize: false },
   { value: "gemini-nano-banana-2.1", label: "Nano Banana 2.1", creditCost: 1, resolutionCreditCosts: { "4K": 2 }, maxCount: 1, maxReferences: 8, resolutions: ["1K", "2K", "4K"] },
   { value: "grok-imagine-image-2.0", label: "Grok Imagine Image 2.0", creditCost: 1, referenceCreditCost: 2, maxCount: 4, maxReferences: 3, resolutions: ["1K", "2K"] },
   { value: "grok-imagine-2.0-ext", label: "Grok Imagine 2.0 Ext", creditCost: 1, maxCount: 4, maxReferences: 0, automaticResolution: true, resolutions: ["quality"] },
@@ -19,7 +22,7 @@ export const APIMART_IMAGE_MODELS = [
 export const apimartImageModel = model => APIMART_IMAGE_MODELS.find(item => item.value === model);
 
 export const IMAGE_RATIOS = { square_1_1: '1:1', landscape_16_9: '16:9', portrait_9_16: '9:16',
-  landscape_4_3: '4:3', portrait_3_4: '3:4', landscape_3_2: '3:2', portrait_2_3: '2:3', wide_21_9: '21:9' };
+  landscape_4_3: '4:3', portrait_3_4: '3:4', landscape_3_2: '3:2', portrait_2_3: '2:3', wide_21_9: '21:9', ...NANO_BANANA_3_RATIOS };
 
 export function providerOrigin(endpoint) {
   try {
@@ -38,6 +41,7 @@ export function usesApimartImageRatios(model, service = {}) {
 export function imageRatioKeys(model, service) {
   const extended = usesApimartImageRatios(model, service);
   return Object.keys(IMAGE_RATIOS).filter(key => (!model?.startsWith('grok-') || key !== 'wide_21_9')
+    && (!Object.hasOwn(NANO_BANANA_3_RATIOS, key) || model === NANO_BANANA_3 && extended)
     && (extended || !['landscape_3_2','portrait_2_3'].includes(key)));
 }
 
@@ -49,7 +53,7 @@ export const IMAGE_MODEL_OPTIONS = [
 ];
 
 export const imageResolutionSpec = model => IMAGE_MODEL_OPTIONS.find(item => item.value === model) || RETIRED_IMAGE_MODELS.find(item => item.value === model);
-export const IMAGE_TIER_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-0-pro", "seedream-5-5"]);
+export const IMAGE_TIER_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", NANO_BANANA_3, "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-0-pro", "seedream-5-5"]);
 export function imageCreditCost(model, referenceCount = 0, resolution = "") {
   const spec = imageResolutionSpec(model);
   const resolutionCost = spec?.resolutionCreditCosts?.[String(resolution).trim().toUpperCase()];

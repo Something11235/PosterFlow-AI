@@ -15,7 +15,7 @@ import {
   Textbox,
   Triangle,
 } from "fabric";
-import { apimartImageModel } from "../lib/provider";
+import { apimartImageModel, imageRatioKeys, NANO_BANANA_3 } from "../lib/provider";
 import { cleanupReferencePaths, uploadReferenceBlobs } from "../lib/referenceUpload";
 import { prepareReferenceImage, REFERENCE_FILE_ACCEPT } from "../lib/referenceImage";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
@@ -71,6 +71,16 @@ const CANVAS_FRAME_RATIOS = {
   portrait_3_4: { label: "3:4", width: 1024, height: 1360, displayWidth: 510, displayHeight: 680 },
   landscape_16_9: { label: "16:9", width: 1792, height: 1008, displayWidth: 800, displayHeight: 450 },
   portrait_9_16: { label: "9:16", width: 1008, height: 1792, displayWidth: 450, displayHeight: 800 },
+};
+const NANO3_FRAME_RATIOS = {
+  ...CANVAS_FRAME_RATIOS,
+  landscape_5_4: { label: "5:4", width: 1280, height: 1024, displayWidth: 640, displayHeight: 512 },
+  portrait_4_5: { label: "4:5", width: 1024, height: 1280, displayWidth: 512, displayHeight: 640 },
+  wide_21_9: { label: "21:9", width: 2016, height: 864, displayWidth: 756, displayHeight: 324 },
+  landscape_4_1: { label: "4:1", width: 2048, height: 512, displayWidth: 800, displayHeight: 200 },
+  portrait_1_4: { label: "1:4", width: 512, height: 2048, displayWidth: 200, displayHeight: 800 },
+  landscape_8_1: { label: "8:1", width: 2048, height: 256, displayWidth: 800, displayHeight: 100 },
+  portrait_1_8: { label: "1:8", width: 256, height: 2048, displayWidth: 100, displayHeight: 800 },
 };
 
 FabricObject.customProperties = ["posterflowId", "posterflowType", "posterflowMeta"];
@@ -699,7 +709,9 @@ export default function FabricCanvasWorkspace({
   const [referencePreview, setReferencePreview] = useState(null);
   const [aiPanelOpen, setAiPanelOpen] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [workflow, setWorkflow] = useState("frame");
-  const [ratioKey, setRatioKey] = useState("landscape_16_9");
+  const [selectedFrameRatio, setRatioKey] = useState("landscape_16_9");
+  const frameRatios = imageModel === NANO_BANANA_3 ? NANO3_FRAME_RATIOS : CANVAS_FRAME_RATIOS;
+  const ratioKey = Object.hasOwn(frameRatios, selectedFrameRatio) ? selectedFrameRatio : "landscape_16_9";
   const [drafts, setDrafts] = useState(loadCanvasDrafts);
   const [aiError, setAiError] = useState(null);
   const [selection, setSelection] = useState(() => selectionSnapshot(null));
@@ -1362,7 +1374,7 @@ export default function FabricCanvasWorkspace({
 
   const createAiFrame = () => {
     if (!canvas || isBusy) return;
-    const ratio = CANVAS_FRAME_RATIOS[ratioKey];
+    const ratio = frameRatios[ratioKey];
     const center = canvasCenter(canvas);
     const frame = new Rect({
       left: center.x - ratio.displayWidth / 2,
@@ -1504,6 +1516,12 @@ export default function FabricCanvasWorkspace({
       return;
     }
 
+    const frameKey = target.meta?.posterflowRatioKey;
+    const extendedFrame = Object.hasOwn(NANO3_FRAME_RATIOS, frameKey) && !Object.hasOwn(CANVAS_FRAME_RATIOS, frameKey);
+    if (workflow === "frame" && extendedFrame && apimartImageModel(imageModel) && !imageRatioKeys(imageModel).includes(frameKey)) {
+      setAiError({ message: "当前模型无法使用这个图框比例", detail: "请按当前模型可选的比例新建图框，或切换回 Nano Banana 3。" });
+      return;
+    }
     setAiBusy(true);
     setAiError(null);
     setStatus({ type: "loading", message: workflow === "frame" ? "正在生成图框内容" : "正在生成重绘版本" });
@@ -1516,7 +1534,7 @@ export default function FabricCanvasWorkspace({
       let body;
       if (workflow === "frame") {
         const ratio =
-          CANVAS_FRAME_RATIOS[target.meta?.posterflowRatioKey] ||
+          NANO3_FRAME_RATIOS[target.meta?.posterflowRatioKey] ||
           { width: target.props.w, height: target.props.h };
         body = {
           prompt,
@@ -1539,6 +1557,7 @@ export default function FabricCanvasWorkspace({
         setStatus({ type: "loading", message: "正在上传画布参考图" });
         const onUploadProgress = upload => setStatus({ type: "loading", message: upload.label, upload });
         temporaryReferencePaths = await uploadReferenceBlobs(referenceEntries, {
+          model: imageModel,
           headers: referenceUploadHeaders,
           onUploadProgress,
         });
@@ -1904,7 +1923,7 @@ export default function FabricCanvasWorkspace({
               setAiError(null);
             }}
             onClose={() => setAiPanelOpen(false)}
-            ratios={CANVAS_FRAME_RATIOS}
+            ratios={frameRatios}
             ratioKey={ratioKey}
             onRatioChange={setRatioKey}
             onCreateFrame={createAiFrame}

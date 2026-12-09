@@ -288,7 +288,7 @@ export default function CreationCanvasWorkspace({
       for (const input of media) {
         if (["image", "video"].includes(input.type) && input.run?.status !== "completed") throw new Error(`「${input.title}」还没有本次生成的结果。`);
         if (needsFrameUpdate(current, input)) throw new Error("上一个视频镜头已变化，请先重新提取尾帧。");
-        references.push(await readCanvasReference(owner, current.id, input, node.type));
+        references.push(await readCanvasReference(owner, current.id, input, node.type, settings.model));
       }
       validateCanvasInputs({ ...settings, kind: node.type }, references);
       if (latestQuote.needsDuration) {

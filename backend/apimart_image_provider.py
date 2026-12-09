@@ -18,9 +18,16 @@ except ModuleNotFoundError:
     from generation_failures import image_failure_code, image_failure_reason, IMAGE_TIMEOUT, IMAGE_TIMEOUT_RECOVERY
 
 BASE = "https://api.apimart.ai/v1"
+NANO3 = "gemini-nano-banana-3"
+NANO3_REFERENCE_COUNT = 14
+NANO3_REFERENCE_BYTES = 20 * 1024 * 1024
+NANO3_TOTAL_REFERENCE_BYTES = 64 * 1024 * 1024
+NANO3_RATIOS = {"landscape_5_4": "5:4", "portrait_4_5": "4:5",
+                "landscape_4_1": "4:1", "portrait_1_4": "1:4", "landscape_8_1": "8:1", "portrait_1_8": "1:8"}
 MODELS = {
     "gpt-image-2.6-flare": {"name": "GPT Image 2.6 Flare", "version": "flare", "references": 8, "count": 4, "resolutions": ("1K",), "credit_cost": 1, "reference_credit_cost": 1.5, "canvas_edit": True},
     "gpt-image-2.6-sunburst": {"name": "GPT Image 2.6 Sunburst", "version": "sunburst", "references": 8, "count": 4, "resolutions": ("1K",), "credit_cost": 1, "reference_credit_cost": 1.5, "canvas_edit": True},
+    NANO3: {"name": "Nano Banana 3", "references": NANO3_REFERENCE_COUNT, "count": 4, "resolutions": ("1K", "2K", "4K"), "resolution_credit_costs": {"2K": 1.5, "4K": 2}},
     "gemini-nano-banana-2.1": {"name": "Nano Banana 2.1", "references": 8, "count": 1, "resolutions": ("1K", "2K", "4K"), "resolution_credit_costs": {"4K": 2}},
     "grok-imagine-image-2.0": {"name": "Grok Imagine Image 2.0", "references": 3, "count": 4, "resolutions": ("1K", "2K"), "reference_credit_cost": 2},
     "grok-imagine-2.0-ext": {"name": "grok-imagine-2.0-ext", "references": 0, "count": 4, "resolutions": ("quality",), "automatic_resolution": True},
@@ -94,6 +101,8 @@ def build_request(model, data, references=(), *, mask=None):
         return build_gpt26_request(model, data, references, mask=mask)
     if model.startswith("seedream-"):
         return build_seedream_request(model, data, references)
+    if model == NANO3 and any(data.get(key) for key in ("task", "generation_type", "mask_url", "google_search", "google_image_search")):
+        raise ImageTaskError("IMAGE_OPERATION_UNSUPPORTED", "Nano Banana 3 当前支持文生图和参考图编辑。")
     prompt = data.get("prompt", "")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt.strip()) > 6000:
         raise ImageTaskError("PROMPT_INVALID", "提示词须为 1–6000 个字符。")
@@ -105,6 +114,8 @@ def build_request(model, data, references=(), *, mask=None):
     if data.get("mask_b64") or data.get("mask_storage_path"):
         raise ImageTaskError("IMAGE_MASK_UNSUPPORTED", "该模型当前未接入蒙版编辑，请使用参考图编辑或原有模型。")
     size = data.get("size", "")
+    if not isinstance(size, str):
+        raise ImageTaskError("IMAGE_SIZE_INVALID", "请选择有效的画面比例。")
     ratio = RATIOS.get(size) if size else "auto"
     if size == "custom":
         try:
@@ -116,6 +127,12 @@ def build_request(model, data, references=(), *, mask=None):
         except (ValueError, TypeError):
             raise ImageTaskError("IMAGE_SIZE_INVALID", "请填写有效尺寸，或直接选择画面比例。") from None
     allowed = {"auto", "1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"}
+    if model == NANO3:
+        allowed.update(NANO3_RATIOS.values())
+        if size in NANO3_RATIOS:
+            ratio = NANO3_RATIOS[size]
+        elif size in allowed:
+            ratio = size
     if model == "grok-imagine-image-2.0":
         allowed = {"auto", "1:1", "2:3", "3:2", "3:4", "4:3", "9:16", "16:9", "9:19.5", "19.5:9", "9:20", "20:9", "1:2", "2:1"}
     if model == "grok-imagine-2.0-ext":
@@ -127,6 +144,8 @@ def build_request(model, data, references=(), *, mask=None):
     body = {"model": model, "prompt": prompt.strip(), "n": count}
     if not spec.get("automatic_resolution"):
         resolution = data.get("resolution", spec["resolutions"][0])
+        if model == NANO3 and isinstance(resolution, str):
+            resolution = resolution.upper()
         if resolution not in spec["resolutions"]:
             raise ImageTaskError("IMAGE_RESOLUTION_INVALID", "此模型不支持所选清晰度档位。")
         body["resolution"] = resolution.lower() if model == "grok-imagine-image-2.0" else resolution
@@ -142,6 +161,21 @@ def build_request(model, data, references=(), *, mask=None):
 
 
 def normalize_model_references(model, references):
+    if model == NANO3:
+        normalized = []
+        total = 0
+        for ref in references:
+            if len(normalized) == NANO3_REFERENCE_COUNT:
+                raise ImageTaskError("REFERENCE_MODEL_LIMIT", "Nano Banana 3 最多支持 14 张参考图。")
+            if not isinstance(ref, str) or not ref:
+                raise ImageTaskError("REFERENCE_IMAGE_INVALID", "请选择有效的参考图。")
+            # Incoming Base64 has already been decoded, sanitized and normalized.
+            size = len(ref) // 4 * 3 - ref.count("=", -2)
+            total += size
+            if size > NANO3_REFERENCE_BYTES or total > NANO3_TOTAL_REFERENCE_BYTES:
+                raise ImageTaskError("REFERENCE_IMAGE_INVALID", "Nano Banana 3 参考图单张最多 20 MB，合计最多 64 MB。")
+            normalized.append(ref)
+        return normalized
     if model.startswith("gpt-image-2.6-") and any(len(base64.b64decode(ref)) > 20 * 1024 * 1024 for ref in references):
         raise ImageTaskError("REFERENCE_IMAGE_INVALID", "GPT Image 2.6 每张参考图不能超过 20 MB。")
     if model == "gemini-nano-banana-2.1" and sum(len(base64.b64decode(ref)) for ref in references) > 50 * 1024 * 1024:

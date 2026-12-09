@@ -5,7 +5,7 @@ import {isHappyWan} from './happywan.js';
 export const BADGE_LABELS = {'': '无', new: '新', hot: '热'};
 function defaultBadge(id) {
   if (id.startsWith('gpt-image-2.6-') || id === 'seedance-2-5-flash') return 'hot';
-  if (id.startsWith('seedream-') || isHappyWan(id)) return 'new';
+  if (id === 'gemini-nano-banana-3' || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
   return '';
 }
 export const DEFAULT_MODEL_BADGES = Object.fromEntries(MODEL_BADGE_OPTIONS.map(({ value }) => [value, defaultBadge(value)]));

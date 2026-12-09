@@ -53,6 +53,7 @@ try:
     from backend.image_edit_mask import validate_edit_mask
     from backend.credits import credit_amount, credit_text
     from backend import image_tier_pricing as image_tiers
+    from backend.apimart_image_provider import NANO3, NANO3_REFERENCE_BYTES, NANO3_REFERENCE_COUNT
     from backend.reference_upload_parts import ReferenceUploadParts
     from backend.admin_multimedia import enrich_overview
     from backend.supabase_service import (
@@ -73,6 +74,7 @@ except ModuleNotFoundError:  # Allows `python backend/server.py` in local develo
     from image_edit_mask import validate_edit_mask
     from credits import credit_amount, credit_text
     import image_tier_pricing as image_tiers
+    from apimart_image_provider import NANO3, NANO3_REFERENCE_BYTES, NANO3_REFERENCE_COUNT
     from reference_upload_parts import ReferenceUploadParts
     from admin_multimedia import enrich_overview
     from supabase_service import (
@@ -171,6 +173,7 @@ CORS(
     allow_headers=[
         "Content-Type",
         "X-Provider-Api-Key",
+        "X-Image-Model",
         "X-Music-Api-Key",
         "X-Music-Endpoint",
         "X-Music-Query-Template",
@@ -696,15 +699,15 @@ def _reference_storage_prefix():
     return f"posterflow/{storage_scope_name()}/references/"
 
 
-def validate_reference_storage_paths(values):
+def validate_reference_storage_paths(values, *, max_count=MAX_REFERENCE_IMAGES):
     if values in (None, ""):
         return []
-    if not isinstance(values, list) or not 1 <= len(values) <= MAX_REFERENCE_IMAGES:
+    if not isinstance(values, list) or not 1 <= len(values) <= max_count:
         raise ProviderError(
             "REFERENCE_STORAGE_INVALID",
             "参考图数量无效",
             400,
-            "参考图列表必须包含 1 至 8 个临时文件。",
+            f"参考图列表必须包含 1 至 {max_count} 个临时文件。",
             ["重新选择参考图", "减少参考图数量", "再次生成"],
         )
     prefix = _reference_storage_prefix()
@@ -748,7 +751,9 @@ def _reference_image_mime(image_bytes):
     return None
 
 
-def validate_reference_image_bytes(image_bytes):
+def validate_reference_image_bytes(image_bytes, *, max_bytes=None):
+    if max_bytes is None:
+        max_bytes = MAX_REFERENCE_IMAGE_BYTES
     if not isinstance(image_bytes, (bytes, bytearray)):
         raise ProviderError(
             "REFERENCE_IMAGE_INVALID",
@@ -757,12 +762,12 @@ def validate_reference_image_bytes(image_bytes):
             "参考图内容无法读取。",
             ["重新选择参考图", "再次生成"],
         )
-    if len(image_bytes) > MAX_REFERENCE_IMAGE_BYTES:
+    if len(image_bytes) > max_bytes:
         raise ProviderError(
             "REFERENCE_IMAGE_TOO_LARGE",
             "参考图超过大小限制",
             413,
-            "参考图解码后不能超过 16 MB。",
+            f"参考图解码后不能超过 {max_bytes // (1024 * 1024)} MB。",
             ["压缩参考图", "降低图片大小", "再次生成"],
         )
     if not _reference_image_mime(bytes(image_bytes)):
@@ -776,7 +781,7 @@ def validate_reference_image_bytes(image_bytes):
     return bytes(image_bytes)
 
 
-def stored_reference_to_base64(pathname):
+def stored_reference_to_base64(pathname, *, max_bytes=MAX_REFERENCE_IMAGE_BYTES):
     if _storage_backend() != "supabase":
         raise ProviderError(
             "REFERENCE_STORAGE_UNAVAILABLE",
@@ -785,8 +790,17 @@ def stored_reference_to_base64(pathname):
             "线上参考图需要启用 Supabase Storage。",
             ["检查 Supabase Storage 配置", "稍后重试"],
         )
-    response = _storage_download(pathname)
-    content = validate_reference_image_bytes(response.content)
+    if max_bytes == MAX_REFERENCE_IMAGE_BYTES:
+        response = _storage_download(pathname)
+        content = validate_reference_image_bytes(response.content)
+    else:
+        content = bytearray()
+        with _storage_download(pathname, stream=True) as response:
+            for chunk in response.iter_content(65536):
+                if len(content) + len(chunk) > max_bytes:
+                    raise ProviderError("REFERENCE_IMAGE_TOO_LARGE", "参考图超过模型大小限制。", 413)
+                content.extend(chunk)
+        content = validate_reference_image_bytes(content, max_bytes=max_bytes)
     return base64.b64encode(content).decode("ascii")
 
 
@@ -1322,7 +1336,7 @@ def stored_image_to_base64(filename):
     return image_to_base64(path) if os.path.exists(path) else None
 
 
-def validate_reference_image_b64(value):
+def validate_reference_image_b64(value, *, max_bytes=None):
     if value in (None, ""):
         return None
     if not isinstance(value, str):
@@ -1362,21 +1376,21 @@ def validate_reference_image_b64(value):
             ["重新导入图片", "降低图片大小", "再次生成"],
         ) from exc
 
-    return base64.b64encode(validate_reference_image_bytes(image_bytes)).decode("ascii")
+    return base64.b64encode(validate_reference_image_bytes(image_bytes, max_bytes=max_bytes)).decode("ascii")
 
 
-def validate_reference_images_b64(values):
+def validate_reference_images_b64(values, *, max_count=MAX_REFERENCE_IMAGES, max_bytes=None):
     if values in (None, ""):
         return []
-    if not isinstance(values, list) or not 1 <= len(values) <= MAX_REFERENCE_IMAGES:
+    if not isinstance(values, list) or not 1 <= len(values) <= max_count:
         raise ProviderError(
             "REFERENCE_IMAGES_INVALID",
             "参考图数量无效",
             400,
-            "参考图列表必须包含 1 至 8 张图片。",
+            f"参考图列表必须包含 1 至 {max_count} 张图片。",
             ["重新选择画布原图", "减少参考图数量", "再次生成"],
         )
-    return [validate_reference_image_b64(value) for value in values]
+    return [validate_reference_image_b64(value, max_bytes=max_bytes) for value in values]
 
 
 def reference_image_data_url(encoded):
@@ -2517,19 +2531,20 @@ def reference_upload_url():
             announced_size = int(data.get("size") or 0)
         except (TypeError, ValueError) as exc:
             raise ProviderError("REFERENCE_UPLOAD_INVALID", "参考图大小无效", 400, "请重新选择图片。") from exc
-        if announced_size < 0 or announced_size > REFERENCE_UPLOAD_MAX_BYTES:
+        upload_limit = NANO3_REFERENCE_BYTES if request.headers.get("X-Image-Model") == NANO3 else REFERENCE_UPLOAD_MAX_BYTES
+        if announced_size < 0 or announced_size > upload_limit:
             raise ProviderError(
                 "REFERENCE_IMAGE_TOO_LARGE",
                 "参考图超过大小限制",
                 413,
-                "参考图不能超过 16 MB。",
+                f"参考图不能超过 {upload_limit // (1024 * 1024)} MB。",
                 ["压缩参考图", "选择较小图片", "重新上传"],
             )
         pathname = f"{_reference_storage_prefix()}{uuid.uuid4().hex}.{extension}"
         signed = _supabase_create_signed_upload(pathname)
         if announced_size > REFERENCE_RELAY_MAX_BYTES:
             signed["relay_ticket"] = reference_parts.issue(pathname, signed["token"], announced_size)
-        return jsonify({"success": True, **signed, "max_bytes": REFERENCE_UPLOAD_MAX_BYTES})
+        return jsonify({"success": True, **signed, "max_bytes": upload_limit})
     except (ProviderError, SupabaseError) as error:
         return provider_error_response(as_provider_error(error))
 
@@ -2655,8 +2670,8 @@ def reference_cleanup():
         else:
             set_optional_storage_scope()
         raw_paths = data.get("paths", data.get("reference_storage_paths"))
-        paths = [] if raw_paths in (None, "") else validate_reference_storage_paths(raw_paths)
-        relay_paths = validate_reference_storage_paths(data["relay_paths"]) if data.get("relay_paths") else []
+        paths = [] if raw_paths in (None, "") else validate_reference_storage_paths(raw_paths, max_count=NANO3_REFERENCE_COUNT)
+        relay_paths = validate_reference_storage_paths(data["relay_paths"], max_count=NANO3_REFERENCE_COUNT) if data.get("relay_paths") else []
         if not set(relay_paths).issubset(paths):
             raise ProviderError("REFERENCE_STORAGE_INVALID", "参考图分块与本次清理对象不匹配。", 400)
         if paths:

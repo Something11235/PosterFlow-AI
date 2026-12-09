@@ -180,7 +180,8 @@ class SupabaseGateway:
             except (KeyError, TypeError, ValueError, OverflowError):
                 pass
         elif size in ('square_1_1', 'landscape_16_9', 'portrait_9_16', 'landscape_4_3', 'portrait_3_4',
-                      'landscape_3_2', 'portrait_2_3', 'wide_21_9'):
+                      'landscape_3_2', 'portrait_2_3', 'wide_21_9', 'landscape_5_4', 'portrait_4_5',
+                      'landscape_4_1', 'portrait_1_4', 'landscape_8_1', 'portrait_1_8'):
             settings['size'] = size
         if isinstance(resolution, str) and resolution.upper() in ('1K','1.5K','2K','3K','4K'):
             settings['resolution'] = resolution.upper()

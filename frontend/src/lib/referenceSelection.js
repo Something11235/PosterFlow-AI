@@ -10,9 +10,10 @@ export function referenceFileKey(file) {
   return sourceKeys.get(file) ?? JSON.stringify([file.name, file.size, file.lastModified ?? 0, file.type]);
 }
 
-export async function prepareReferenceBatch(current, incoming, limit, signal) {
+export async function prepareReferenceBatch(current, incoming, limit, signal, { maxBytes, maxTotalBytes = Infinity } = {}) {
   const keys = new Set(current.map(referenceFileKey));
-  const batch = { files: [], duplicates: 0, oversized: 0, unsupported: 0, unreadable: 0, overflow: 0 };
+  let totalBytes = current.reduce((total, file) => total + file.size, 0);
+  const batch = { files: [], duplicates: 0, oversized: 0, totalOverflow: 0, unsupported: 0, unreadable: 0, overflow: 0 };
   // Decode serially so multiple camera photos don't occupy memory together.
   for (const file of incoming) {
     if (signal?.aborted) break;
@@ -20,7 +21,9 @@ export async function prepareReferenceBatch(current, incoming, limit, signal) {
     if (keys.has(key)) { batch.duplicates++; continue; }
     if (current.length + batch.files.length >= limit) { batch.overflow++; continue; }
     try {
-      const normalized = await prepareReferenceImage(file, { signal });
+      const normalized = await prepareReferenceImage(file, { signal, maxBytes });
+      if (totalBytes + normalized.size > maxTotalBytes) { batch.totalOverflow++; continue; }
+      totalBytes += normalized.size;
       sourceKeys.set(normalized, key);
       batch.files.push(normalized);
       keys.add(key);
@@ -33,15 +36,18 @@ export async function prepareReferenceBatch(current, incoming, limit, signal) {
   return batch;
 }
 
-export function appendReferenceFiles(current, incoming, limit = MAX_REFERENCE_IMAGES) {
+export function appendReferenceFiles(current, incoming, limit = MAX_REFERENCE_IMAGES, { maxBytes = MAX_REFERENCE_FILE_BYTES, maxTotalBytes = Infinity } = {}) {
   const files = [...current], keys = new Set(current.map(referenceFileKey));
-  const result = { files, added: 0, duplicates: 0, oversized: 0, unsupported: 0, overflow: 0 };
+  const result = { files, added: 0, duplicates: 0, oversized: 0, totalOverflow: 0, unsupported: 0, overflow: 0 };
+  let totalBytes = current.reduce((total, file) => total + file.size, 0);
   for (const file of incoming) {
     if (!SUPPORTED_TYPES.has(String(file.type || "").toLowerCase())) { result.unsupported++; continue; }
-    if (file.size > MAX_REFERENCE_FILE_BYTES) { result.oversized++; continue; }
+    if (file.size > maxBytes) { result.oversized++; continue; }
     const key = referenceFileKey(file);
     if (keys.has(key)) { result.duplicates++; continue; }
     if (files.length >= limit) { result.overflow++; continue; }
+    if (totalBytes + file.size > maxTotalBytes) { result.totalOverflow++; continue; }
+    totalBytes += file.size;
     files.push(file); keys.add(key); result.added++;
   }
   return result;

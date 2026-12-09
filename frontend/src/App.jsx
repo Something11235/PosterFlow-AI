@@ -49,6 +49,7 @@ import {
   apimartImageModel,
   imageResolutionSpec,
   imageRatioKeys,
+  NANO_BANANA_3,
   providerOrigin,
   DEFAULT_PLATFORM_MODEL,
   clearProviderConfig,
@@ -64,6 +65,7 @@ import { saveBrowserFile } from "./lib/browserSave";
 import { DEFAULT_PRESET } from "./lib/presets";
 import { cleanupReferencePaths, uploadReferenceFiles } from "./lib/referenceUpload";
 import { appendReferenceFiles, prepareReferenceBatch, removeReferenceMentions } from "./lib/referenceSelection";
+import { imageReferenceLimits } from "./lib/referenceImage";
 import { supabase, supabaseConfigured } from "./lib/supabase";
 import { invitationFromSearch } from "./lib/referrals";
 
@@ -526,7 +528,7 @@ export default function App() {
     ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : imageResolution;
   const routedImageConfigured = activeImageModel?.startsWith("gpt-image-2.6-") ? buytokenConfigured : apimartConfigured;
   const gifMode = apimartSpec?.outputFormats?.includes("gif") && imageOutputFormat === "gif";
-  const referenceSpec = referenceCapability(gifMode && !apimartSpec.gifReferences ? {...apimartSpec, maxReferences: 0} : apimartSpec);
+  const referenceSpec = { ...referenceCapability(gifMode && !apimartSpec.gifReferences ? {...apimartSpec, maxReferences: 0} : apimartSpec), ...imageReferenceLimits(activeImageModel) };
   const materialReferenceSpec = useRef(referenceSpec);
   materialReferenceSpec.current = referenceSpec;
   const platformReady = Boolean((apimartImageModel(activeImageModel) ? routedImageConfigured : serverProvider.platformConfigured) && session);
@@ -637,23 +639,25 @@ export default function App() {
     pendingReferenceBatch.current = batchController;
     setPreparingReferences(true);
     setReferenceFeedback({ text: "正在读取参考图，HEIC/HEIF 照片将自动转换…", warning: false });
-    const batch = await prepareReferenceBatch(referenceFilesRef.current, files, materialReferenceSpec.current.limit, batchController.signal);
+    const selectionSpec = materialReferenceSpec.current;
+    const batch = await prepareReferenceBatch(referenceFilesRef.current, files, selectionSpec.limit, batchController.signal, selectionSpec);
     if (batchController.signal.aborted) return;
     pendingReferenceBatch.current = null;
     setPreparingReferences(false);
     const spec = materialReferenceSpec.current;
-    const result = appendReferenceFiles(referenceFilesRef.current, batch.files, spec.limit);
-    for (const count of ["duplicates", "oversized", "unsupported", "overflow"]) result[count] += batch[count];
+    const result = appendReferenceFiles(referenceFilesRef.current, batch.files, spec.limit, spec);
+    for (const count of ["duplicates", "oversized", "unsupported", "overflow", "totalOverflow"]) result[count] += batch[count];
     referenceFilesRef.current = result.files;
     setReferenceFiles(result.files);
     const messages = [];
     if (result.added) messages.push(`已添加 ${result.added} 张参考图`);
     if (result.duplicates) messages.push(`已跳过 ${result.duplicates} 张重复图片`);
-    if (result.oversized) messages.push(`${result.oversized} 张超过 16 MB，未添加`);
+    if (result.oversized) messages.push(`${result.oversized} 张超过 ${Math.min(selectionSpec.maxBytes,spec.maxBytes) / 1024 / 1024} MB，未添加`);
+    if (result.totalOverflow) messages.push(`参考图合计最多 ${Math.min(selectionSpec.maxTotalBytes,spec.maxTotalBytes) / 1024 / 1024} MB，另外 ${result.totalOverflow} 张未添加`);
     if (result.unsupported) messages.push(`${result.unsupported} 张格式无法识别，请使用 PNG、JPG、WebP、GIF 或 HEIC/HEIF`);
     if (batch.unreadable) messages.push(`${batch.unreadable} 张图片读取失败，请从相册导出为 JPG 或 PNG 后重试`);
     if (result.overflow) messages.push(`当前模型最多支持 ${spec.limit} 张，另外 ${result.overflow} 张未添加`);
-    setReferenceFeedback({ text: messages.join("；"), warning: Boolean(result.oversized || result.unsupported || result.overflow || batch.unreadable) });
+    setReferenceFeedback({ text: messages.join("；"), warning: Boolean(result.oversized || result.unsupported || result.overflow || result.totalOverflow || batch.unreadable) });
   }, []);
 
   const handleReferenceRemove = useCallback((index) => {
@@ -720,7 +724,8 @@ export default function App() {
     if (target === "reference") {
       const spec = materialReferenceSpec.current;
       if (spec.disabled) throw new Error("当前图片模型不支持参考图，请先到图像创作切换支持参考图的模型。");
-      const result = appendReferenceFiles(referenceFilesRef.current, [file], spec.limit);
+      const result = appendReferenceFiles(referenceFilesRef.current, [file], spec.limit, spec);
+      if (result.totalOverflow) throw new Error(`参考图合计最多 ${spec.maxTotalBytes / 1024 / 1024} MB，请先移除部分图片。`);
       if (result.overflow) throw new Error(`当前模型最多支持 ${spec.limit} 张参考图，请先移除部分图片。`);
       if (!result.added && !result.duplicates) throw new Error("素材未能加入参考图，请重试。");
       referenceFilesRef.current = result.files;setReferenceFiles(result.files);
@@ -752,7 +757,7 @@ export default function App() {
     const requestId = createRequestId(), store = imageTaskStore;
     const backgroundTarget = !previousImage && tavernBackgroundTarget?.identity === store.identity ? tavernBackgroundTarget : null;
     const body = { prompt: taskPrompt.trim(), request_id: requestId,
-      ...(previousImage ? { previous_image: previousImage, ...(apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
+      ...(previousImage ? { previous_image: previousImage, ...(activeImageModel === NANO_BANANA_3 || apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
       ...(size ? { size } : {}),
       ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
       quality: "auto", ...(previousImage ? { canvas_workflow: "iterative" } : {}), ...(billingMode === "platform" ? { platform_model: platformModel } : {}),
@@ -798,7 +803,7 @@ export default function App() {
     try {
       if (!previousImage && !referenceSpec.disabled && referenceFiles.length) {
         uploadingReferences = true;
-        paths = await uploadReferenceFiles(referenceFiles, { headers: referenceUploadHeaders, onUploadProgress: updateUpload });
+        paths = await uploadReferenceFiles(referenceFiles, { model: activeImageModel, headers: referenceUploadHeaders, onUploadProgress: updateUpload });
         uploadingReferences = false;
         clearUpload();
         if (selected()) setNotice("参考图已上传，正在提交生图。");
@@ -1332,6 +1337,8 @@ export default function App() {
                 generationLimitReached={imageActiveCount >= IMAGE_TASK_LIMIT}
                 activeTaskCount={imageActiveCount}
                 referenceLimit={referenceSpec.limit}
+                maxReferenceBytes={referenceSpec.maxBytes}
+                maxTotalReferenceBytes={referenceSpec.maxTotalBytes}
                 currentPrompt={currentPrompt}
                 referenceFiles={referenceFiles}
                 onReferenceAdd={handleReferenceAdd}

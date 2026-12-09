@@ -5,6 +5,7 @@ VERSION = 3
 GPT25 = frozenset({'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'})
 GPT26 = frozenset({'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'})
 TIERS = {**{model: ('1K', '2K', '4K') for model in GPT25 | GPT26},
+         'gemini-nano-banana-3': ('1K', '2K', '4K'),
          'gemini-nano-banana-2.1': ('1K', '2K', '4K'),
          'grok-imagine-image-2.0': ('1K', '2K'),
          'seedream-5-5': ('1K', '1.5K', '2K'),

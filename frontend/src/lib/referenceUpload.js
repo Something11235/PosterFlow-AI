@@ -1,6 +1,7 @@
 import { CLIENT_HEADERS } from "./client.js";
 import { optimizeReferenceBlob } from "./referenceCompression.js";
-import { MAX_REFERENCE_FILE_BYTES, prepareReferenceImage, REFERENCE_UPLOAD_TYPES } from "./referenceImage.js";
+import { imageReferenceLimits, prepareReferenceImage, REFERENCE_UPLOAD_TYPES } from "./referenceImage.js";
+import { NANO_BANANA_3 } from "./provider.js";
 import { imageTransportDiagnostic, referenceNetworkInterrupted, referenceNetworkRetryHint } from "./imageGenerationError.js";
 import { referenceDigest } from "./referenceDigest.js";
 
@@ -173,16 +174,16 @@ async function uploadSignedReference(signed, entry, headers, report) {
   }
 }
 
-async function normalizeEntry(entry, index) {
+async function normalizeEntry(entry, index, maxBytes) {
   let blob = entry?.blob || entry;
   if (!(blob instanceof Blob)) throw Object.assign(new Error("参考图内容无法读取"), {code:"REFERENCE_IMAGE_INVALID"});
   let name = entry?.name || blob.name;
   if (!SUPPORTED_TYPES.has(blob.type)) {
-    blob = await prepareReferenceImage(blob, { name });
+    blob = await prepareReferenceImage(blob, { name, maxBytes });
     name = blob.name;
   }
   const contentType = String(blob.type || "").toLowerCase();
-  if (blob.size > MAX_REFERENCE_FILE_BYTES) throw Object.assign(new Error("参考图不能超过 16 MB"), {code:"REFERENCE_IMAGE_TOO_LARGE"});
+  if (blob.size > maxBytes) throw Object.assign(new Error(`单张参考图不能超过 ${maxBytes / 1024 / 1024} MB。`), {code:"REFERENCE_IMAGE_TOO_LARGE"});
   const extension = contentType === "image/jpeg" ? "jpg" : contentType.split("/")[1];
   const filename = name || `reference-${index + 1}.${extension}`;
   return { blob, contentType, filename, preservePixels: Boolean(entry?.preservePixels) };
@@ -203,7 +204,7 @@ export async function cleanupReferencePaths(paths, headers = {}, relayPaths = []
   }
 }
 
-export async function uploadReferenceBlobs(entries, { headers = {}, onProgress, onUploadProgress } = {}) {
+export async function uploadReferenceBlobs(entries, { model, headers = {}, onProgress, onUploadProgress } = {}) {
   const files = Array.isArray(entries) ? entries : [entries];
   const total = files.length;
   function notify(current, filename, totalBytes, stage, label, data) {
@@ -213,9 +214,14 @@ export async function uploadReferenceBlobs(entries, { headers = {}, onProgress, 
     } catch { /* A UI observer cannot change an upload or trigger a retry. */ }
   }
   const normalizedEntries = [];
+  const { maxBytes, maxTotalBytes } = imageReferenceLimits(model);
+  let totalInputBytes = 0;
   for (const [index, file] of files.entries()) {
     notify(index + 1, file?.name || file?.blob?.name || "", (file?.blob || file)?.size || 0, "validating", "正在检查参考图");
-    normalizedEntries.push(await normalizeEntry(file, index));
+    const entry = await normalizeEntry(file, index, maxBytes);
+    totalInputBytes += entry.blob.size;
+    if (totalInputBytes > maxTotalBytes) throw Object.assign(new Error(`参考图合计不能超过 ${maxTotalBytes / 1024 / 1024} MB。`), {code:"REFERENCE_IMAGE_TOO_LARGE"});
+    normalizedEntries.push(entry);
   }
   const siteHeaders = referenceHeaders(headers);
   const signedPaths = [];
@@ -233,7 +239,7 @@ export async function uploadReferenceBlobs(entries, { headers = {}, onProgress, 
       report("signing", "正在获取上传地址");
       const { response: urlResponse, payload: urlPayload } = await uploadRequest(`${API_BASE}/reference-upload-url`, {
         method: "POST",
-        headers: { ...siteHeaders, "Content-Type": "application/json" },
+        headers: { ...siteHeaders, "Content-Type": "application/json", ...(model === NANO_BANANA_3 ? { "X-Image-Model": model } : {}) },
         credentials: "same-origin",
         body: JSON.stringify({ content_type: entry.contentType, size: entry.blob.size }),
       }, 30000, "未能取得参考图上传地址，请刷新页面后重试。");

@@ -28,7 +28,7 @@ class ReferenceUploadParts:
             expected_path, token_digest, size = self._signer().loads(ticket, max_age=3600)
             if (path != expected_path or hashlib.sha256(token.encode()).hexdigest() != token_digest
                     or type(size) is not int
-                    or not self.server.REFERENCE_RELAY_MAX_BYTES < size <= self.server.REFERENCE_UPLOAD_MAX_BYTES):
+                    or not self.server.REFERENCE_RELAY_MAX_BYTES < size <= self.server.NANO3_REFERENCE_BYTES):
                 raise ValueError()
         except (BadData, ValueError, TypeError):
             raise self.server.ProviderError("REFERENCE_UPLOAD_INVALID", "分块上传凭证无效或已过期，请重新上传。", 403) from None
@@ -44,7 +44,7 @@ class ReferenceUploadParts:
         return f"posterflow/reference-upload-parts/{upload_id}/{index}.part"
 
     def cleanup_paths(self, path):
-        return [self._part_path(path, index) for index in range(self._part_count(self.server.REFERENCE_UPLOAD_MAX_BYTES))]
+        return [self._part_path(path, index) for index in range(self._part_count(self.server.NANO3_REFERENCE_BYTES))]
 
     def accept(self, path, token, ticket, part_index, content):
         size = self._verified_size(path, token, ticket)

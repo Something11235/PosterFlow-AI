@@ -19,7 +19,7 @@ test("Nano tiers are one, one-and-half and two, independent of reference count",
 });
 test("all image cards describe capabilities without migration or configuration jargon", () => {
   const images = MODEL_CATALOG.filter(model => model.area === "image");
-  assert.equal(images.length, 10);
+  assert.equal(images.length, 11);
   assert.ok(!images.some(model => model.id === 'seedream-5-0-lite'));
   for (const model of images) {
     assert.ok(model.summary && model.capability);

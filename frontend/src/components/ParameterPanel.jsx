@@ -15,6 +15,8 @@ const SIZE_USES = {
   square_1_1: "社媒封面", landscape_16_9: "官网/横幅", portrait_9_16: "竖版海报",
   landscape_4_3: "演示配图", portrait_3_4: "信息单页", wide_21_9: "大屏横幅",
   landscape_3_2: "横幅摄影", portrait_2_3: "竖幅摄影",
+  landscape_5_4: "横版印刷", portrait_4_5: "竖版封面",
+  landscape_4_1: "横向条幅", portrait_1_4: "竖向条幅", landscape_8_1: "超长横幅", portrait_1_8: "超长竖幅",
 };
 
 export default function ParameterPanel({

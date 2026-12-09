@@ -24,7 +24,6 @@ const failed = message => ({ status: 'failed', message: message || '本次生成
 const APIMART_IMAGES = 'https://api.apimart.ai/v1/images/generations';
 const BUYTOKEN_IMAGES = 'https://api.buytoken.work/v1/images/generations';
 const APIMART_VIDEOS = 'https://api.apimart.ai/v1/videos/generations';
-const imageOption = ({ value, label }) => ({ value, label });
 
 function billingFor(kind, context) {
   return (kind === 'video' ? context.videoConnection?.mode : context.billingMode) || 'platform';
@@ -35,17 +34,19 @@ function imageEndpoint(headers) {
 }
 
 export function canvasModelOptions(kind, context = {}) {
+  const option = (value, name) => {
+    const badge = (context.modelBadges ?? DEFAULT_MODEL_BADGES)[value];
+    return { value, label: badge && Object.hasOwn(BADGE_LABELS,badge) ? name + ' · ' + BADGE_LABELS[badge] : name };
+  };
   if (kind === 'video') {
     const connection = context.videoConnection || {};
     const available = VIDEO_MODELS.filter(model => model.available);
     const custom = connection.mode === 'own_key' && connection.endpoint && connection.endpoint !== APIMART_VIDEOS;
     return available.filter(model => !custom || model.id === connection.model)
-      .map(({ id: value, name }) => {
-        const badge = (context.modelBadges ?? DEFAULT_MODEL_BADGES)[value];
-        return { value, label: badge ? name + ' · ' + BADGE_LABELS[badge] : name };
-      });
+      .map(({ id, name }) => option(id, name));
   }
   if (kind !== 'image') return [];
+  const imageOption = ({ value, label }) => option(value, label);
   if (billingFor(kind, context) === 'platform') return IMAGE_MODEL_OPTIONS.map(imageOption);
   const headers = new Headers(context.providerHeaders);
   const configured = headers.get('X-Provider-Model') || context.imageModel;
@@ -333,7 +334,7 @@ async function submitImage({ context, settings, prompt, requestId, references, s
     return failed(maxReferences ? `当前模型最多支持 ${maxReferences} 张参考图。` : '当前模型仅支持文字生图，请断开参考图或切换模型。');
   }
   if (spec && !spec.resolutions.includes(settings.resolution)) return failed('当前模型不支持所选清晰度。');
-  const paths = references.length ? await uploadReferenceBlobs(references.map(refEntry), { headers: uploadHeaders, onUploadProgress }) : [];
+  const paths = references.length ? await uploadReferenceBlobs(references.map(refEntry), { model: settings.model, headers: uploadHeaders, onUploadProgress }) : [];
   try {
     if (signal?.aborted) return failed('参考图准备已取消，尚未提交生成。');
     const body = { request_id: requestId, prompt, count: 1, quality: 'auto',

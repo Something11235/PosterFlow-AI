@@ -10,6 +10,7 @@
 | --- | --- | --- | --- |
 | GPT Image 2.5 Flare／Sunburst | 1K／2K／4K | 1／1.5／2 | 1／1.5／2 |
 | GPT Image 2.6 Flare／Sunburst | 1K／2K／4K | 1／1.5／2 | 1.5／2／2.5 |
+| Nano Banana 3 | 1K／2K／4K | 1／1.5／2 | 1／1.5／2 |
 | Nano Banana 2.1 官方 | 1K／2K／4K | 1／1.5／2 | 1／1.5／2 |
 | Grok Imagine Image 2.0 | 1K／2K | 1／1.5 | 2／2.5 |
 | Grok Imagine 2.0 Ext | 自动 | 1 | 普通参考图不支持；单图选区编辑仍1 |
