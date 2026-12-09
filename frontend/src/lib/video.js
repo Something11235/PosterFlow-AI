@@ -1,4 +1,5 @@
 import {FLUX3,defaultFlux3,buildFlux3,flux3Quote,validateFluxReferences} from './flux3.js';
+import {isHappyWan, defaultHappyWan, buildHappyWan, happyWanQuote, validateHappyWanDimensions, validateHappyWanReferences} from './happywan.js';
 import {WAN30,WAN_DOCUMENTS,defaultWan30,buildWan30,wan30Quote,validateWanReferences,validateWanDimensions} from './wan30.js';
 import { isMinimaxH3, buildMinimaxH3, defaultMinimaxH3, minimaxH3Quote, validateH3References, validateH3Dimensions } from './minimaxH3.js';
 import { creditText } from './credits.js';
@@ -12,6 +13,7 @@ export const defaultVideo = () => ({ model: VIDEO_MODEL, prompt: '', resolution:
 export const videoStatus = { submitting:'正在提交', submitted:'已受理', pending:'等待生成', processing:'生成中', completed:'已完成', failed:'生成失败', not_submitted:'提交未受理', unknown:'状态待确认', submission_unknown:'提交结果待确认' };
 
 export function buildVideoParameters(values) {
+  if (isHappyWan(values.model)) return buildHappyWan(values);
   if(values.model===FLUX3)return buildFlux3(values);
   if(values.model===WAN30)return buildWan30(values);
   if(isMinimaxH3(values.model))return buildMinimaxH3(values);
@@ -34,6 +36,7 @@ export function buildVideoParameters(values) {
 }
 
 export function defaultVideoForModel(model){
+  if (isHappyWan(model)) return defaultHappyWan(model);
   if(isSeedance25(model))return defaultSeedance25(model);
   if(isSeedance20(model))return defaultSeedance20(model);
   if(isMinimaxH3(model))return defaultMinimaxH3(model);
@@ -44,11 +47,18 @@ export function defaultVideoForModel(model){
 }
 
 export function cleanVideoHistory(parameters) {
-  try { return buildVideoParameters({...defaultVideoForModel(parameters?.model),...parameters,workflow:parameters?.draft_request_id?'final':parameters?.draft?'draft':'generate',web_search:parameters?.tools?.some(t=>t?.type==='web_search')}); }
+  try {
+    if (isHappyWan(parameters?.model)) return buildHappyWan(parameters);
+    return buildVideoParameters({...defaultVideoForModel(parameters?.model),...parameters,workflow:parameters?.draft_request_id?'final':parameters?.draft?'draft':'generate',web_search:parameters?.tools?.some(t=>t?.type==='web_search')});
+  }
   catch { return {model:VIDEO_MODEL,prompt:String(parameters?.prompt || '').slice(0,32000)}; }
 }
 export function restoreVideoHistory(entry) {
   const body=cleanVideoHistory(entry?.parameters);
+  if (isHappyWan(body.model)) {
+    const {aspect_ratio, ...settings} = body;
+    return {...defaultHappyWan(body.model), ...settings, size: aspect_ratio, prompt: body.prompt || entry?.prompt || ''};
+  }
   return {...defaultVideoForModel(body.model),...body,workflow:body.draft_request_id?'final':body.draft?'draft':'generate',prompt:body.prompt || entry?.prompt || '',seed:body.seed ?? '',web_search:Boolean(body.tools?.length)};
 }
 
@@ -61,6 +71,7 @@ export function restoreCommunityVideo(entry) {
     if (Object.hasOwn(values,key) && ['number','string','boolean'].includes(typeof parameters[key])) values[key] = parameters[key];
   }
   values.prompt = parameters.prompt || entry?.prompt || '';
+  if (isHappyWan(values.model) && typeof parameters.aspect_ratio === 'string') values.size = parameters.aspect_ratio;
   if (parameters.draft && Object.hasOwn(values,'workflow')) values.workflow = 'draft';
   return values;
 }
@@ -88,6 +99,10 @@ export function videoReferenceInput(items,imageMode,model=VIDEO_MODEL,parameters
     return { ...r, ...(r.kind==='image' && imageMode==='unified' ? {role:item.role || undefined} : r.kind==='image' && imageMode==='frames' ? {role:item.role || (newer?'reference_image':'first_frame')} : r.kind==='image' && imageMode==='portrait' ? {role:'reference_image'} : {}) };
   });
   const images=refs.filter(r=>r.kind==='image'),videos=refs.filter(r=>r.kind==='video'),audios=refs.filter(r=>r.kind==='audio');
+  if (isHappyWan(model)) {
+    validateHappyWanReferences(refs, {...parameters, model});
+    return refs.map(r => r.kind === 'image' ? {receipt:r.receipt, role:r.role || 'reference_image'} : {receipt:r.receipt});
+  }
   if(flash && images.length+videos.length+audios.length!==refs.length)throw new Error('Seedance 2.5 Flash 支持图片、视频和音频，请移除其他类型的参考素材。');
   if(model===FLUX3){validateFluxReferences(refs,parameters);return refs.map(r=>({receipt:r.receipt}));}
   if(model===WAN30){validateWanReferences(refs,parameters);return refs.map(r=>({receipt:r.receipt,...r.role?{role:r.role}:{}}));}
@@ -125,6 +140,7 @@ export function videoReferenceInput(items,imageMode,model=VIDEO_MODEL,parameters
 }
 
 export function videoQuote(values,references=[],source,{verified=true}={}) {
+  if (isHappyWan(values.model)) return happyWanQuote(values,references,verified);
   if(values.model===FLUX3)return flux3Quote(values,references,source,verified);
   if(values.model===WAN30)return wan30Quote(values,references,verified);
   if(isMinimaxH3(values.model))return minimaxH3Quote(values,references,verified);
@@ -140,10 +156,10 @@ export function videoQuote(values,references=[],source,{verified=true}={}) {
 
 export function videoFile(file,model=VIDEO_MODEL) {
   const ext=String(file?.name || '').split('.').at(-1).toLowerCase();
-  if(model===SEEDANCE25_FLASH){
+  if(model===SEEDANCE25_FLASH || isHappyWan(model)){
     const kind=['png','jpg','jpeg','webp','bmp','tif','tiff','gif','heic','heif'].includes(ext)?'image':['mp4','mov'].includes(ext)?'video':['mp3','wav'].includes(ext)?'audio':'';
     const limit={image:30,video:200,audio:15}[kind]*1024*1024;
-    if(!kind || !file.size || (kind==='image'?file.size>=limit:file.size>limit))throw new Error('Seedance 2.5 Flash 图片须小于 30 MB，MP4/MOV 视频最多 200 MB，MP3/WAV 音频最多 15 MB。');
+    if(!kind || !file.size || (kind==='image' && model===SEEDANCE25_FLASH?file.size>=limit:file.size>limit))throw new Error(isHappyWan(model)?'HappyWan 图片最多 30 MB、MP4/MOV 视频最多 200 MB、MP3/WAV 音频最多 15 MB。':'Seedance 2.5 Flash 图片须小于 30 MB，MP4/MOV 视频最多 200 MB，MP3/WAV 音频最多 15 MB。');
     return kind;
   }
   const kind=['png','jpg','jpeg','webp',...isMinimaxH3(model)?['heic','heif']:model===WAN30?['bmp']:[]].includes(ext)?'image':['mp4','mov'].includes(ext)?'video':['mp3','wav'].includes(ext)?'audio':model===WAN30&&WAN_DOCUMENTS.includes(ext)?'document':'';
@@ -174,12 +190,12 @@ export async function videoApi(path,{body,mode='platform',key='',model=VIDEO_MOD
 
 export async function uploadVideoReference(file,options,signal) {
   const kind=videoFile(file,options?.model);
-  const checkImageOnServer=(isMinimaxH3(options?.model) && /\.hei[cf]$/i.test(file.name)) || (options?.model===SEEDANCE25_FLASH && /\.(hei[cf]|tiff?)$/i.test(file.name));
+  const checkImageOnServer=(isMinimaxH3(options?.model) && /\.hei[cf]$/i.test(file.name)) || ((options?.model===SEEDANCE25_FLASH || isHappyWan(options?.model)) && /\.(hei[cf]|tiff?)$/i.test(file.name));
   if (kind==='image' && !checkImageOnServer) {
     let bitmap;
     try { bitmap=await createImageBitmap(file); }
     catch { throw new Error('图片无法解码，请使用有效的 PNG、JPG 或 WebP 图片。'); }
-    try { if(options?.model===WAN30)validateWanDimensions(bitmap.width,bitmap.height);else if(isMinimaxH3(options?.model))validateH3Dimensions(bitmap.width,bitmap.height);else if([OMNI_FLASH,FLUX3].includes(options?.model)){if(bitmap.width*bitmap.height>32000000)throw new Error('图片超出本站 3200 万像素限制。');}else validateVideoImageDimensions(bitmap.width,bitmap.height); }
+    try { if(isHappyWan(options?.model))validateHappyWanDimensions(bitmap.width,bitmap.height);else if(options?.model===WAN30)validateWanDimensions(bitmap.width,bitmap.height);else if(isMinimaxH3(options?.model))validateH3Dimensions(bitmap.width,bitmap.height);else if([OMNI_FLASH,FLUX3].includes(options?.model)){if(bitmap.width*bitmap.height>32000000)throw new Error('图片超出本站 3200 万像素限制。');}else validateVideoImageDimensions(bitmap.width,bitmap.height); }
     finally { bitmap?.close(); }
   } else if(['video','audio'].includes(kind)) {
     const duration=await videoMediaDuration(file,kind,signal);
@@ -201,6 +217,10 @@ export function validateVideoImageDimensions(width,height) {
 }
 
 export function validateVideoReferenceDuration(seconds,model=VIDEO_MODEL) {
+  if (isHappyWan(model)) {
+    if (!Number.isFinite(seconds) || seconds < 2 || seconds > 45) throw new Error('HappyWan 视频或音频每段须为 2–45 秒。');
+    return;
+  }
   if(model===FLUX3){if(!Number.isFinite(seconds)||seconds<=0||seconds>30)throw new Error('FLUX 续写素材本站暂限 30 秒。');return;}
   if(model===WAN30){if(!Number.isFinite(seconds)||seconds<1||seconds>15)throw new Error('Wan 视频或音频每段须为 1–15 秒。');return;}
   if(model===OMNI_FLASH){if(!Number.isFinite(seconds)||seconds<=0||seconds>10)throw new Error('Omni 参考视频最多 10 秒，请截短后重新添加。');return;}

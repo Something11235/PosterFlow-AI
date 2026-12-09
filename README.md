@@ -95,7 +95,7 @@
 
 ### 视频创作：让文字与素材成为镜头
 
-默认使用 Seedance 2.5，也可以切换其他已接入模型。根据模型能力，使用文字、图片、音频、参考视频或首尾帧进行创作；支持对应模型的视频编辑、延长与样片流程。
+默认使用 Seedance 2.5。视频模型列表前两项是 HappyWan Prime 和 HappyWan Standard，均支持 480P、720P、1080P，可选自动时长或 2–45 秒。可用文字生成视频，也可以指定首帧、尾帧，组合图片、视频和音频进行参考创作，或编辑与延长已有视频。[HappyWan 使用与计费说明](docs/video-happywan.md)
 
 - **多种创作方式**：文字成片、参考素材创作，以及支持模型的首尾帧、视频编辑和延长。
 - **自动判断入口**：结合素材和描述辅助选择创作方式，也可以手动指定。
@@ -177,7 +177,7 @@
 | --- | --- |
 | 图像 | GPT Image 2.6 Flare / Sunburst、GPT Image 2.5 Flare / Sunburst、Nano Banana 2.1、Grok Imagine Image 2.0 / Ext、（即梦）Seedream 5.5、Seedream 5.0 Pro / Flash |
 | 音乐 | Suno、Flow Music |
-| 视频 | Seedance 2.5、Seedance 2.5 Flash、Seedance 2.0 / Fast / Mini、Gemini Omni 1.1 Flash、MiniMax H3 / H3 Max、Wan 3.0、FLUX 3 Video |
+| 视频 | HappyWan Prime、HappyWan Standard、Seedance 2.5、Seedance 2.5 Flash、Seedance 2.0 / Fast / Mini、Gemini Omni 1.1 Flash、MiniMax H3 / H3 Max、Wan 3.0、FLUX 3 Video |
 | 角色对话 | 平台 DeepSeek V4.1 Flash；自带 Key 可配置兼容的 `/chat/completions` 服务与模型 |
 | 一键 PPT | GPT 6.2 Astra（默认）、GPT 6.2 Sol、DeepSeek 4.1 Flash，可为生成、修改或对话选择模型 |
 | 画布拆镜与提示词助写 | 优先 GPT 6.2 Astra，遇到超时或模型不可用时依次尝试 GPT 6.2 Sol、DeepSeek 4.1 Flash |

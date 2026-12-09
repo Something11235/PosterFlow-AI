@@ -17,12 +17,12 @@ try:
     from backend.music_provider import pinned_custom_response, safe_media_url
     from backend.music_references import MusicReferences
     from backend.video_provider import VideoError, validate_image_dimensions
-    from backend import seedance25
+    from backend import happywan, seedance25
 except ModuleNotFoundError:
     from music_provider import pinned_custom_response, safe_media_url
     from music_references import MusicReferences
     from video_provider import VideoError, validate_image_dimensions
-    import seedance25
+    import happywan, seedance25
 
 LIMITS={'image':16*1024*1024,'audio':20*1024*1024,'video':50*1024*1024}
 TYPES={'png':('image','image/png'),'jpg':('image','image/jpeg'),'jpeg':('image','image/jpeg'),
@@ -39,6 +39,8 @@ REFERENCE_ID=re.compile(r'^[0-9]{10}-[a-f0-9]{32}\.(png|jpe?g|webp|bmp|gif|tiff?
 
 def image_formats(model):
     formats={'png':'PNG','jpg':'JPEG','jpeg':'JPEG','webp':'WEBP'}
+    if model in happywan.MODELS:
+        return {**formats,'bmp':'BMP','heic':'HEIF','heif':'HEIF','gif':'GIF','tif':'TIFF','tiff':'TIFF'}
     if model in {seedance25.FLASH_MODEL,'wan3.0-video'}:formats['bmp']='BMP'
     if model in {seedance25.FLASH_MODEL,'MiniMax-H3','MiniMax-H3-Max'}:formats.update(heic='HEIF',heif='HEIF')
     if model==seedance25.FLASH_MODEL:formats.update(gif='GIF',tif='TIFF',tiff='TIFF')
@@ -46,6 +48,7 @@ def image_formats(model):
 
 
 def media_limits(model):
+    if model in happywan.MODELS:return happywan.LIMITS
     if model==seedance25.FLASH_MODEL:return seedance25.FLASH_MEDIA_LIMITS
     if model=='wan3.0-video':
         try:from backend.wan30 import LIMITS as wan_limits
@@ -64,7 +67,7 @@ def enable_heif(extension):
         pillow_heif.register_heif_opener()
 
 
-def mp4_metadata(data):
+def mp4_metadata(data, *, identify_container=False):
     """Bounded ISO-BMFF movie/track headers; no shell, ffmpeg or user codecs."""
     view=memoryview(data);budget=[0]
     def boxes(start,end):
@@ -88,7 +91,14 @@ def mp4_metadata(data):
         if scale<=0 or ticks<=0:raise ValueError('invalid duration')
         return ticks/scale
     movie_duration=None;video_duration=None;width=height=None;has_media=False;has_movie=False;video_tracks=0;frame_count=None;codec=None;audio_codecs=[]
+    container='mov'  # Legacy QuickTime can omit ftyp.
     for kind,start,end in boxes(0,len(view)):
+        if identify_container and kind==b'ftyp':
+            if not 8<=end-start<=4096 or (end-start)%4:raise ValueError('invalid file type box')
+            brands=[bytes(view[start:start+4]),*(bytes(view[p:p+4]) for p in range(start+8,end,4))]
+            if brands[0]==b'qt  ':container='mov'
+            elif any(brand in (b'isom',b'mp41',b'mp42',b'avc1',b'hvc1',b'hev1',b'dash',b'M4V ') or re.fullmatch(rb'iso[2-9]',brand) for brand in brands):container='mp4'
+            else:raise ValueError('unsupported video container')
         if kind==b'mdat' and end>start:has_media=True
         if kind!=b'moov':continue
         has_movie=True
@@ -122,12 +132,33 @@ def mp4_metadata(data):
     if video_tracks!=1 or not has_media or not has_movie or not seconds or not width or not height or not math.isfinite(seconds):
         raise ValueError('missing video stream')
     return {'duration_ms':round(seconds*1000),'width':width,'height':height,'audio_codecs':audio_codecs,
+            **({'container':container} if identify_container else {}),
             **({'fps':round(frame_count/video_duration,6),'codec':codec} if frame_count and video_duration and codec else {})}
+
+
+def happywan_wav_duration(data):
+    # TinyTag also reads IEEE float and compressed WAVE, while the stdlib WAV
+    # reader supports PCM only. Bound the chunk sizes before trusting duration.
+    if data[:4]!=b'RIFF' or data[8:12]!=b'WAVE' or int.from_bytes(data[4:8],'little')!=len(data)-8:
+        raise ValueError('invalid WAVE header')
+    start=12
+    for _ in range(10000):
+        if start==len(data):break
+        if len(data)-start<8:raise ValueError('invalid WAVE chunk')
+        size=int.from_bytes(data[start+4:start+8],'little')
+        start+=8+size
+        if start>len(data):raise ValueError('truncated WAVE chunk')
+        if start<len(data):start+=size%2
+    else:raise ValueError('too many WAVE chunks')
+    tag=TinyTag.get(file_obj=io.BytesIO(data),tags=False)
+    if not tag.samplerate or not tag.channels:raise ValueError('invalid WAVE format')
+    return tag.duration
 
 
 def reference_metadata(data,extension,model='seedance-2.0-mini'):
     kind,mime=TYPES[extension]
     wan=model=='wan3.0-video'
+    happy=model in happywan.MODELS
     flux=model=='flux-3-video'
     flash=model==seedance25.FLASH_MODEL
     if flux and (kind not in {'image','video'} or kind=='video' and extension!='mp4'):raise VideoError('VIDEO_REFERENCE_TYPE','FLUX 支持 JPG / PNG / WebP 或 MP4，不支持独立音频。')
@@ -147,12 +178,14 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
         if kind=='image':
             with Image.open(io.BytesIO(data)) as img:
                 expected=image_formats(model)[extension]
-                if img.format!=expected or img.width*img.height>(64000000 if wan else 5760*5760 if h3 else 36_000_000 if flash else 32_000_000) or min(img.size)<1:raise ValueError('invalid image')
+                if img.format!=expected or img.width*img.height>(64000000 if wan or happy else 5760*5760 if h3 else 36_000_000 if flash else 32_000_000) or min(img.size)<1:raise ValueError('invalid image')
                 if wan and extension=='png' and ('A' in img.getbands() or 'transparency' in img.info):raise VideoError('VIDEO_REFERENCE_FORMAT','Wan 不支持带透明通道的 PNG，请转换为不透明 PNG 或 JPG。')
                 has_alpha=extension=='png' and ('A' in img.getbands() or 'transparency' in img.info)
                 width,height=img.size;img.verify()
             info={'width':width,'height':height,'has_alpha':has_alpha}
-            if wan:
+            if happy:
+                happywan.check_dimensions(width,height,8000)
+            elif wan:
                 try:from backend.wan30 import validate_dimensions
                 except ModuleNotFoundError:from wan30 import validate_dimensions
                 validate_dimensions(width,height)
@@ -162,8 +195,11 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
                 validate_image(width,height)
             elif not omni and not flux:validate_image_dimensions(width, height)
         elif kind=='video':
-            info=mp4_metadata(data)
-            if wan:
+            info=mp4_metadata(data,identify_container=happy)
+            if happy:
+                if info['container']!=extension:raise VideoError('VIDEO_REFERENCE_FORMAT','文件后缀与视频容器不一致，请按原格式重新上传。')
+                happywan.check_media({'kind':'video','size':len(data),**info})
+            elif wan:
                 try:from backend.wan30 import validate_references
                 except ModuleNotFoundError:from wan30 import validate_references
                 validate_references([{'id':'verified-file','kind':'video','size':len(data),**info}],{'duration':-1},require_content=False)
@@ -178,7 +214,9 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
             elif model not in seedance25.MODELS and (not 2000<=info['duration_ms']<=15000 or not 480<=min(info['width'],info['height'])<=720):
                 raise VideoError('VIDEO_REFERENCE_FORMAT','Mini 参考视频须为 480P–720P，单段时长 2–15 秒。')
         else:
-            if extension=='wav':
+            if extension=='wav' and happy:
+                seconds=happywan_wav_duration(data)
+            elif extension=='wav':
                 with wave.open(io.BytesIO(data),'rb') as wav:
                     if wav.getcomptype()!='NONE' or not wav.getframerate() or len(wav.readframes(wav.getnframes()))!=wav.getnframes()*wav.getnchannels()*wav.getsampwidth():raise ValueError('invalid PCM WAV')
                     seconds=wav.getnframes()/wav.getframerate()
@@ -186,11 +224,14 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
                 if not(data.startswith(b'ID3') or len(data)>1 and data[0]==255 and data[1]&224==224):raise ValueError('invalid MP3')
                 tag=TinyTag.get(file_obj=io.BytesIO(data));seconds=tag.duration
                 if not tag.samplerate:raise ValueError('missing sample rate')
-            if not seconds or not math.isfinite(seconds) or not (1 if wan else 2)<=seconds<=(30 if model in seedance25.MODELS else 15):
+            if happy and (not seconds or not math.isfinite(seconds) or not 2<=seconds<=45):
+                raise VideoError('VIDEO_REFERENCE_DURATION','HappyWan 参考音频每段须为 2–45 秒。')
+            if not happy and (not seconds or not math.isfinite(seconds) or not (1 if wan else 2)<=seconds<=(30 if model in seedance25.MODELS else 15)):
                 raise VideoError('VIDEO_REFERENCE_DURATION','Wan 参考音频每段须为 1–15 秒。' if wan else '2.5 参考音频须为 2–30 秒。' if model in seedance25.MODELS else 'Mini 参考音频每段须为 2–15 秒，总时长最多 15 秒。')
             info={'duration_ms':round(seconds*1000)}
     except VideoError:raise
     except Exception as exc:
+        if happy:raise VideoError('VIDEO_REFERENCE_FORMAT','素材内容无法识别，请核对图片、MP4/MOV 视频或 WAV/MP3 音频格式。') from None
         raise VideoError('VIDEO_REFERENCE_FORMAT','素材内容无法识别，请使用有效的 PNG/JPG/WebP、MP4/MOV 或 MP3/PCM WAV。') from None
     result={'kind':kind,'size':len(data),'content_type':mime,**info}
     if model in seedance25.MODELS:
@@ -226,7 +267,7 @@ class VideoReferences(MusicReferences):
         return value
 
     def issue(self,owner,filename,size,content_type='',model='seedance-2.0-mini'):
-        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         if not isinstance(filename,str):raise VideoError('VIDEO_REFERENCE_TYPE','请选择有效文件。')
         name=re.sub(r'[\x00-\x1f\x7f]','',re.split(r'[\\/]',filename)[-1])[:120];ext=name.rsplit('.',1)[-1].lower()
         if ext not in TYPES:raise VideoError('VIDEO_REFERENCE_TYPE','支持 PNG/JPG/WebP、MP4/MOV、MP3/WAV。')
@@ -280,7 +321,7 @@ class VideoReferences(MusicReferences):
         return self._verified(value,b''.join(chunks))
 
     def import_url(self,owner,url,filename,model='seedance-2.0-mini'):
-        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         if not safe_media_url(url):raise VideoError('VIDEO_REFERENCE_URL','请填写可公开读取的 HTTPS 素材链接。')
         ext=filename.rsplit('.',1)[-1].lower() if isinstance(filename,str) else ''
         if ext not in TYPES:raise VideoError('VIDEO_REFERENCE_TYPE','链接需要对应支持的素材文件名。')

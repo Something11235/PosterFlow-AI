@@ -46,7 +46,7 @@ def video_history_parameters(parameters):
     except ModuleNotFoundError:
         from video_provider import normalized_video_parameters, VideoError
     allowed = {'model','prompt','duration','size','resolution','seed','generate_audio','return_last_frame','tools','nsfw_check',
-               'draft','draft_request_id','output_format','watermark','omni_reference_task_type','aspect_ratio','task','continue_request_id','audio','safety_tolerance'}
+               'draft','draft_request_id','output_format','watermark','omni_reference_task_type','generation_type','aspect_ratio','task','continue_request_id','audio','safety_tolerance'}
     clean = {k:v for k,v in parameters.items() if k in allowed} if isinstance(parameters,dict) else {}
     try:
         return normalized_video_parameters(clean)
@@ -58,7 +58,7 @@ def creation_result_metadata(job):
     """Selected controls from the existing owner's history, for a delivered original."""
     fields = {'version', 'size', 'resolution', 'duration', 'length', 'bpm', 'seed', 'generate_audio',
               'return_last_frame', 'nsfw_check', 'draft', 'output_format', 'watermark',
-              'omni_reference_task_type', 'aspect_ratio', 'task', 'audio', 'safety_tolerance',
+              'omni_reference_task_type', 'generation_type', 'aspect_ratio', 'task', 'audio', 'safety_tolerance',
               'custom', 'instrumental', 'style', 'negative_tags', 'operation', 'strength',
               'auto_lyrics', 'style_weight', 'weirdness_constraint', 'audio_weight', 'vocal_gender',
               'variety', 'audio_format'}

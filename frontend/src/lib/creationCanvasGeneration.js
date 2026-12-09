@@ -5,6 +5,8 @@ import { APIMART_IMAGE_MODELS, apimartImageModel, DEFAULT_PLATFORM_MODEL, IMAGE_
 import { cleanupReferencePaths, uploadReferenceBlobs } from './referenceUpload.js';
 import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, seedance25AutoVideo } from './seedance25.js';
 import { FLUX3 } from './flux3.js';
+import { isHappyWan } from './happywan.js';
+import { BADGE_LABELS, DEFAULT_MODEL_BADGES } from './modelBadges.js';
 import { OMNI_FLASH } from './omniFlash.js';
 import { WAN30 } from './wan30.js';
 import { isMinimaxH3 } from './minimaxH3.js';
@@ -38,7 +40,10 @@ export function canvasModelOptions(kind, context = {}) {
     const available = VIDEO_MODELS.filter(model => model.available);
     const custom = connection.mode === 'own_key' && connection.endpoint && connection.endpoint !== APIMART_VIDEOS;
     return available.filter(model => !custom || model.id === connection.model)
-      .map(({ id: value, name: label }) => ({ value, label }));
+      .map(({ id: value, name }) => {
+        const badge = (context.modelBadges ?? DEFAULT_MODEL_BADGES)[value];
+        return { value, label: badge ? name + ' · ' + BADGE_LABELS[badge] : name };
+      });
   }
   if (kind !== 'image') return [];
   if (billingFor(kind, context) === 'platform') return IMAGE_MODEL_OPTIONS.map(imageOption);
@@ -100,7 +105,9 @@ function imageRoles(settings, refs) {
   return refs.map(ref => {
     if (inputKind(ref) !== 'image' || settings.model === FLUX3) return undefined;
     if (ref.role) return ref.role;
+    if (isHappyWan(settings.model) && mode === 'last_frame') return 'last_frame';
     if (frames) return images.indexOf(ref) === 0 ? 'first_frame' : 'last_frame';
+    if (isHappyWan(settings.model)) return 'reference_image';
     return undefined;
   });
 }
@@ -132,7 +139,10 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
   if (model === WAN30 && (counts.document || frames.length) && params.link_url) throw new Error('Wan 网页不能与首尾帧或参考文档混用。');
   if (model === OMNI_FLASH && params.task === 'text_to_video' && refs.length) throw new Error('文生视频只需提示词，请断开参考素材。');
   const durationOf = kind => refs.filter(ref => inputKind(ref) === kind).reduce((sum, ref) => sum + (ref.duration_ms ?? 0), 0);
-  if (isSeedance25(model)) {
+  if (isHappyWan(model)) {
+    if (frames.length && params.omni_reference_task_type !== 'auto') throw new Error('使用首帧或尾帧时请选择自动创作方式。');
+    if (durationOf('video') > 45000 || durationOf('audio') > 45000) throw new Error('参考视频和参考音频各自合计最多 45 秒。');
+  } else if (isSeedance25(model)) {
     if (durationOf('video') > 30000 || durationOf('audio') > 30000) throw new Error('参考视频或音频各自合计最多 30 秒。');
     if ((params.omni_reference_task_type === 'edit' || model === SEEDANCE25 && params.omni_reference_task_type === 'auto')
       && refs.some(ref => inputKind(ref) === 'video' && ref.duration_ms != null && ref.duration_ms < 4000)) {
@@ -146,11 +156,12 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
   }
   if (partial) return;
   if (params.imageMode === 'frames' && !counts.image) throw new Error('请连接一张首帧图片。');
+  if (params.imageMode === 'last_frame' && !counts.image) throw new Error('请连接一张尾帧图片。');
   if (frames.includes('last_frame') && !frames.includes('first_frame') && (model === OMNI_FLASH || model === WAN30 || model === SEEDANCE25_FLASH)) throw new Error('尾帧须搭配首帧使用。');
   if (['edit','extend'].includes(params.task || params.omni_reference_task_type) && !counts.video) throw new Error('此创作方式至少需要一段视频。');
   if (['reference_to_video','image_to_video'].includes(params.task) && !counts.image) throw new Error('此创作方式至少需要一张图片。');
-  if (model === SEEDANCE25_FLASH && params.omni_reference_task_type === 'reference' && !refs.length) throw new Error('参考素材创作至少需要一份素材。');
-  if (!isSeedance25(model) && model !== WAN30 && counts.audio && !counts.video && !counts.image) throw new Error('参考音频须与视频或普通参考图搭配。');
+  if ((model === SEEDANCE25_FLASH || isHappyWan(model)) && params.omni_reference_task_type === 'reference' && !refs.length) throw new Error('参考素材创作至少需要一份素材。');
+  if (!isSeedance25(model) && !isHappyWan(model) && model !== WAN30 && counts.audio && !counts.video && !counts.image) throw new Error('参考音频须与视频或普通参考图搭配。');
 }
 
 function videoSettingsForInputs(settings, refs) {
@@ -347,10 +358,10 @@ async function submitImage({ context, settings, prompt, requestId, references, s
 async function submitVideo({ context, settings, prompt, requestId, references, signal, beforeDispatch, expectedCredits, expectedReservedCredits }) {
   validateCanvasInputs(settings,references);
   if (!references.length && !prompt && !settings.params.link_url) return failed('请连接提示词或添加参考素材后再生成。');
-  const fallback = references.length && references.every(ref => inputKind(ref) === 'image')
+  const fallback = !isHappyWan(settings.model) && references.length && references.every(ref => inputKind(ref) === 'image')
     ? '延续参考图的画面内容和风格，生成自然连贯的镜头。' : '';
   const parameters = videoParameters(settings, prompt || fallback, references);
-  if (isSeedance25(settings.model) || settings.model === WAN30) {
+  if (isSeedance25(settings.model) || settings.model === WAN30 || isHappyWan(settings.model)) {
     const issue = videoMentionError(parameters.prompt,references.map(ref => ({kind:inputKind(ref)})));
     if (issue) return failed(issue);
   }

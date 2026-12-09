@@ -1,4 +1,5 @@
 import { FLUX3, FLUX_RATIOS } from './flux3.js';
+import { isHappyWan } from './happywan.js';
 import { isMinimaxH3, MINIMAX_H3_MAX } from './minimaxH3.js';
 import { OMNI_FLASH } from './omniFlash.js';
 import { IMAGE_RATIOS, imageRatioKeys, imageResolutionSpec, MAX_REFERENCE_IMAGES, usesApimartImageRatios } from './provider.js';
@@ -8,7 +9,7 @@ import { defaultVideoForModel, VIDEO_SIZES } from './video.js';
 import { WAN30 } from './wan30.js';
 
 const labels = { auto: '自动', adaptive: '自适应', quality: '由模型决定', generate: '正式生成', draft: '生成样片',
-  frames: '首帧 / 首尾帧', reference: '参考素材', keyframes: '有序关键帧', edit: '视频编辑', extend: '视频续写',
+  frames: '首帧 / 首尾帧', last_frame: '仅尾帧', reference: '参考素材', keyframes: '有序关键帧', edit: '视频编辑', extend: '视频续写',
   text_to_video: '文生视频', image_to_video: '图生视频', reference_to_video: '参考素材创作', '-1': '自动时长' };
 function select(key, label, values, names = labels) {
   return { key, label, type: 'select', options: values.map(value => ({ value, label: names[value] ?? String(value) })) };
@@ -33,6 +34,7 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   if (kind !== 'video') throw new Error('请选择生图或视频节点。');
   const flux = model === FLUX3, omni = model === OMNI_FLASH, wan = model === WAN30;
   const newer = isSeedance25(model), flash = model === SEEDANCE25_FLASH, h3 = isMinimaxH3(model), h3Max = model === MINIMAX_H3_MAX;
+  const happy = isHappyWan(model);
   const source = defaultVideoForModel(model);
   const defaults = { ...source, imageMode: flux ? 'keyframes' : 'auto' };
   for (const key of ['model', 'prompt', 'draft_request_id', 'continue_request_id']) delete defaults[key];
@@ -47,24 +49,26 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   else if (h3) resolutions = h3Max ? ['480p', '768p', '1080p'] : ['768p', '2k'];
   else if (draft) resolutions = ['480p'];
   else if (model === SEEDANCE20) resolutions = ['480p', '720p', '1080p', '4k'];
-  else if (flash || model === SEEDANCE20_FAST || !wan && !newer) resolutions = ['480p', '720p'];
+  else if (flash || model === SEEDANCE20_FAST || !wan && !newer && !happy) resolutions = ['480p', '720p'];
   else resolutions = ['480p', '720p', '1080p'];
   controls.push(select('resolution', '清晰度', resolutions));
   if (omni) controls.push(select('task', '创作方式', ['auto','text_to_video','image_to_video','reference_to_video','edit','extend']));
-  if (newer) controls.push(select('omni_reference_task_type', '创作方式', ['auto','reference','edit','extend']));
+  if (newer || happy) controls.push(select('omni_reference_task_type', '创作方式', ['auto','reference','edit','extend']));
   const textOnly = omni && params.task === 'text_to_video';
   const videoEdit = ['edit','extend'].includes(omni ? params.task : params.omni_reference_task_type);
-  if (!flux && !textOnly) controls.push(select('imageMode', '图片用途', videoEdit ? ['auto','reference'] : ['auto','frames','reference']));
-  const edit = newer && params.omni_reference_task_type === 'edit';
+  const referenceTask = happy && ['reference','edit','extend'].includes(params.omni_reference_task_type);
+  if (happy) controls.push(select('imageMode', '图片用途', referenceTask ? ['reference'] : ['auto','frames','last_frame','reference']));
+  else if (!flux && !textOnly) controls.push(select('imageMode', '图片用途', videoEdit ? ['auto','reference'] : ['auto','frames','reference']));
+  const edit = (newer || happy) && params.omni_reference_task_type === 'edit';
   if (!omni) {
-    const min = flux || h3Max ? 5 : wan ? 2 : 4;
-    const max = newer || wan ? 30 : flux ? 20 : 15;
+    const min = flux || h3Max ? 5 : wan || happy ? 2 : 4;
+    const max = happy ? 45 : newer || wan ? 30 : flux ? 20 : 15;
     const seconds = Array.from({ length: max - min + 1 }, (_, i) => min + i);
-    controls.push(select('duration', '生成时长', edit ? [-1] : newer || wan ? [-1, ...seconds] : seconds,
+    controls.push(select('duration', '生成时长', edit ? [-1] : newer || wan || happy ? [-1, ...seconds] : seconds,
       Object.fromEntries([[-1, '自动时长'], ...seconds.map(value => [value, value + ' 秒'])])));
   }
   const ratioKey = flux || omni ? 'aspect_ratio' : 'size';
-  const adaptive = newer && ['edit','extend'].includes(params.omni_reference_task_type) || params.imageMode === 'frames' && (newer || wan || h3);
+  const adaptive = (newer || happy) && videoEdit || params.imageMode === 'frames' && (newer || wan || h3);
   controls.push(select(ratioKey, '画幅', flux ? FLUX_RATIOS : omni ? ['16:9','9:16'] : adaptive ? ['adaptive']
     : VIDEO_SIZES.filter(ratio => !wan || ratio !== '21:9')));
   for (const [key, label] of [['audio','生成声音'], ['generate_audio','生成声音'], ['watermark','水印'], ['web_search','联网搜索'],
@@ -75,6 +79,11 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   if (newer) controls.push(select('output_format','视频格式',['mp4','mov']));
   if (flux) controls.push(select('safety_tolerance','审核容忍度',[0,1,2,3,4]));
   if (wan) controls.push({key:'link_url',label:'网页参考',type:'text',optional:true});
+  if (happy) {
+    const frameLimit = referenceTask ? 0 : {frames:2,last_frame:1}[params.imageMode];
+    return { controls, defaults, maxImages:frameLimit || 50, maxVideos:frameLimit ? 0 : 10,
+      maxAudios:frameLimit || params.omni_reference_task_type === 'extend' ? 0 : 10, maxDocuments:0 };
+  }
   if (textOnly) return { controls, defaults, maxImages:0, maxVideos:0, maxAudios:0, maxDocuments:0 };
   if (params.imageMode === 'frames' && !flux && !videoEdit) return { controls, defaults, maxImages:2, maxVideos:0, maxAudios:0, maxDocuments:0 };
   return { controls, defaults, maxImages:flash||wan||omni||flux ? 10 : newer ? 30 : 9,

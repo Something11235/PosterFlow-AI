@@ -14,7 +14,7 @@ class ModelBadgeTests(unittest.TestCase):
     def test_default_hot_badges_include_seedance_flash(self):
         self.assertEqual({model for model, tag in badges.DEFAULTS.items() if tag == 'hot'},
                          {'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash'})
-        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 3)
+        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 5)
         with patch.object(badges, 'is_supabase_configured', return_value=False), patch.object(badges, 'SupabaseGateway') as gateway:
             response = self.client.get('/api/model-badges')
         self.assertEqual(response.status_code, 200)
@@ -22,8 +22,8 @@ class ModelBadgeTests(unittest.TestCase):
         gateway.assert_not_called()
 
     def test_music_video_and_legacy_image_reads_preserve_existing_tags(self):
-        self.assertEqual(len(badges.MODEL_IDS),22)
-        self.assertEqual(len(set(badges.MODEL_IDS)),22)
+        self.assertEqual(len(badges.MODEL_IDS),24)
+        self.assertEqual(len(set(badges.MODEL_IDS)),24)
         self.gateway.rpc.return_value={'revision':7,'badges':{model:('new' if model=='gpt-image-2.6-flare' else '') for model in badges.IMAGE_MODEL_IDS}}
         with patch.object(badges,'is_supabase_configured',return_value=True),patch.object(badges,'SupabaseGateway',return_value=self.gateway):
             response=self.client.get('/api/model-badges')
@@ -102,7 +102,7 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_flash_admin_save_preserves_current_flash_badge(self):
         current = {**badges.DEFAULTS, badges.SEEDANCE25_FLASH_MODEL: 'new'}
-        edits = {model: tag for model, tag in current.items() if model != badges.SEEDANCE25_FLASH_MODEL}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.HAPPYWAN_MODELS, badges.SEEDANCE25_FLASH_MODEL)}
         edits['seedance-2.5'] = 'hot'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
@@ -111,6 +111,15 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json['badges'], expected)
         self.assertEqual(self.gateway.rpc.call_args.args[1]['p_badges'], expected)
+
+    def test_pre_happywan_admin_save_preserves_manually_changed_video_badges(self):
+        current = {**badges.DEFAULTS, 'happywan-prime': '', 'happywan': 'hot'}
+        edits = {model: tag for model, tag in current.items() if model not in badges.HAPPYWAN_MODELS}
+        edits['suno'] = 'new'
+        expected = {**current, **edits}
+        self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
+                                        {'ok': True, 'revision': 9, 'badges': expected}]
+        self.assertEqual(self.post({'revision': 8, 'badges': edits}).json['badges'], expected)
 
     def test_partial_multimedia_map_and_bad_music_value_are_rejected_before_rpc(self):
         for mapping in [{**{key:badges.DEFAULTS[key] for key in badges.IMAGE_MODEL_IDS},'suno':'hot'},{**badges.DEFAULTS,'suno':'<script>'},{key:value for key,value in badges.DEFAULTS.items() if key!='wan3.0-video'}]:

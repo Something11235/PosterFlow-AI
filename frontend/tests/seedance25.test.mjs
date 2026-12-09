@@ -105,8 +105,8 @@ test('automatic video constraints preserve the original fixed settings and never
 });
 
 test('model order matches the roadmap and Mini, standard and 2.5 are available',()=>{
- assert.deepEqual(VIDEO_MODELS.map(m=>m.name),['Seedance 2.5','Seedance 2.5 Flash','Seedance 2.0','Seedance 2.0 Fast','Seedance 2.0 Mini','Gemini Omni 1.1 Flash','MiniMax H3','MiniMax H3 Max','Wan 3.0','FLUX 3 Video']);
- assert.deepEqual(VIDEO_MODELS.filter(m=>m.available).map(m=>m.id),['seedance-2.5','seedance-2-5-flash','seedance-2.0','seedance-2.0-fast','seedance-2.0-mini','gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video']);
+ assert.deepEqual(VIDEO_MODELS.map(m=>m.name),['HappyWan Prime','HappyWan Standard','Seedance 2.5','Seedance 2.5 Flash','Seedance 2.0','Seedance 2.0 Fast','Seedance 2.0 Mini','Gemini Omni 1.1 Flash','MiniMax H3','MiniMax H3 Max','Wan 3.0','FLUX 3 Video']);
+ assert.deepEqual(VIDEO_MODELS.filter(m=>m.available).map(m=>m.id),['happywan-prime','happywan','seedance-2.5','seedance-2-5-flash','seedance-2.0','seedance-2.0-fast','seedance-2.0-mini','gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video']);
 });
 test('2.5 quote uses half-credit units with a separate reservation and excludes audio duration',()=>{
  const v={...defaultSeedance25(),prompt:'clip'};

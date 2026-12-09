@@ -3,19 +3,21 @@ from flask import Blueprint, jsonify, request
 try:
     from backend.apimart_image_provider import ACTIVE_MODELS as MODELS
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
-    from backend.video_provider import SEEDANCE25_FLASH_MODEL
+    from backend.video_provider import HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
 except ModuleNotFoundError:
     from apimart_image_provider import ACTIVE_MODELS as MODELS
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
-    from video_provider import SEEDANCE25_FLASH_MODEL
+    from video_provider import HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
 
 IMAGE_MODEL_IDS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", *(model for model in MODELS if not model.startswith("gpt-image-2.6-")))
 MUSIC_MODEL_IDS = ("suno", "flowmusic")
-VIDEO_MODEL_IDS = ("seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
+VIDEO_MODEL_IDS = (*HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
 MODEL_IDS = (*IMAGE_MODEL_IDS, *MUSIC_MODEL_IDS, *VIDEO_MODEL_IDS)
 DEFAULTS = {model: "hot" if model.startswith("gpt-image-2.6-") else "new" if model.startswith("seedream-") else "" for model in MODEL_IDS}
 DEFAULTS[SEEDANCE25_FLASH_MODEL] = "hot"
-SUPPORTED_KEY_SETS = (set(MODEL_IDS), set(MODEL_IDS) - {SEEDANCE25_FLASH_MODEL}, set(IMAGE_MODEL_IDS))
+DEFAULTS.update(dict.fromkeys(HAPPYWAN_MODELS, "new"))
+PRE_HAPPYWAN_IDS = set(MODEL_IDS) - set(HAPPYWAN_MODELS)
+SUPPORTED_KEY_SETS = (set(MODEL_IDS), PRE_HAPPYWAN_IDS, PRE_HAPPYWAN_IDS - {SEEDANCE25_FLASH_MODEL}, set(IMAGE_MODEL_IDS))
 
 
 def validate_badges(data):

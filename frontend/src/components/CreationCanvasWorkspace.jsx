@@ -13,6 +13,7 @@ import { canvasInputInfo, prepareCanvasReference, readCanvasReference, readCanva
 import { canvasDownloadName, canvasNodeDownloads, readCanvasDownload } from "../lib/creationCanvasDownloads";
 import { queueLocalWork } from "../lib/localWorksCapture";
 import { checkedMediaBlob, readWorkMedia, workDate, workParameters } from "../lib/localWorkMedia";
+import { useModelBadges } from "../lib/modelBadges";
 import CreationCanvasGraph from "./CreationCanvasGraph";
 import CreationCanvasTour from "./CreationCanvasTour";
 import useCanvasGuide, { graphGuide, storyboardGuide } from "./useCanvasGuide";
@@ -44,8 +45,10 @@ async function remoteBlob(url, mime) {
 }
 
 export default function CreationCanvasWorkspace({
-  ownerId = "guest", user, generationContext = {}, onOpenAccount, onBalanceChange,
+  ownerId = "guest", user, generationContext: connection = {}, onOpenAccount, onBalanceChange,
 }) {
+  const { badges } = useModelBadges();
+  const generationContext = { ...connection, modelBadges: badges };
   const owner = ownerId || "guest";
   const [project, setProject] = useState(null);
   const { tourOpen, openTour, closeTour } = useCanvasGuide(owner, user, Boolean(project));

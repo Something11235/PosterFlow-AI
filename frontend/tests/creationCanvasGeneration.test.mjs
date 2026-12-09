@@ -15,6 +15,30 @@ const ownImage = (endpoint, model) => ({ ...context, billingMode: 'own_key', ima
 } });
 const idList = options => options.map(({ value }) => value);
 
+test('HappyWan models lead the list and canvas settings follow frame and reference task constraints', () => {
+  assert.deepEqual(canvasModelOptions('video').slice(0,2), [
+    {value:'happywan-prime',label:'HappyWan Prime · 新'}, {value:'happywan',label:'HappyWan Standard · 新'},
+  ]);
+  for (const model of ['happywan-prime','happywan']) {
+    const settings = params => canvasGenerationSettings({kind:'video',model,params});
+    const refs = (kind,seconds) => ({kind, duration_ms:seconds*1000});
+    const edit = settings({omni_reference_task_type:'edit',resolution:'1080p',size:'9:16',duration:5});
+    assert.deepEqual([edit.params.size,edit.duration,edit.params.imageMode],['adaptive',-1,'reference']);
+    assert.throws(() => validateCanvasInputs(edit,[]),/视频/);
+    validateCanvasInputs(edit,[refs('video',45)]);
+    const reference = settings({omni_reference_task_type:'reference',duration:45});
+    validateCanvasInputs(reference,[refs('audio',45)]);
+    validateCanvasInputs(reference,[refs('audio',45),refs('video',45)]);
+    assert.throws(() => validateCanvasInputs(reference,[refs('video',21),refs('video',25)]),/45 秒/);
+    assert.throws(() => validateCanvasInputs(settings({omni_reference_task_type:'extend'}),[refs('video',3),refs('audio',3)]),/音频/);
+    const tail = settings({imageMode:'last_frame',size:'21:9'});
+    validateCanvasInputs(tail,[{kind:'image'}]);
+    assert.throws(() => validateCanvasInputs(tail,[]),/尾帧/);
+    assert.throws(() => validateCanvasInputs(tail,[{kind:'image'},{kind:'image'}]),/最多/);
+    assert.equal(canvasEffectiveControls(tail,[{kind:'image'}]).find(f=>f.key==='size').effectiveValue,'21:9');
+  }
+});
+
 test('each image node exposes the actual reference and resolution limits and sends the selected ratio', async t => {
   const bodies = [];
   t.mock.method(globalThis,'fetch',async (_url, init) => {

@@ -14,6 +14,7 @@ except ModuleNotFoundError:
     from music_provider import safe_media_url, custom_endpoints, pinned_custom_response, MusicError
 
 MODEL = 'seedance-2.0-mini'
+HAPPYWAN_MODELS = ('happywan-prime', 'happywan')
 SEEDANCE25_FLASH_MODEL = 'seedance-2-5-flash'
 SEEDANCE25_MODELS = ('seedance-2.5', SEEDANCE25_FLASH_MODEL)
 API = 'https://api.apimart.ai/v1'
@@ -43,6 +44,10 @@ def video_text(value, label, maximum):
 
 
 def normalized_video_parameters(data):
+    if isinstance(data,dict) and data.get('model') in HAPPYWAN_MODELS:
+        try:from backend.happywan import normalized_parameters
+        except ModuleNotFoundError:from happywan import normalized_parameters
+        return normalized_parameters(data)
     if isinstance(data,dict) and data.get('model')=='flux-3-video':
         try:from backend.flux3 import normalized_parameters
         except ModuleNotFoundError:from flux3 import normalized_parameters
@@ -92,6 +97,10 @@ def normalized_video_parameters(data):
 
 
 def validate_video_references(references,parameters=None):
+    if isinstance(parameters,dict) and parameters.get('model') in HAPPYWAN_MODELS:
+        try:from backend.happywan import validate_references
+        except ModuleNotFoundError:from happywan import validate_references
+        return validate_references(references,parameters)
     if isinstance(parameters,dict) and parameters.get('model')=='flux-3-video':
         try:from backend.flux3 import validate_references
         except ModuleNotFoundError:from flux3 import validate_references
@@ -148,6 +157,10 @@ def validate_video_references(references,parameters=None):
 
 
 def video_price(body, references):
+    if body.get('model') in HAPPYWAN_MODELS:
+        try:from backend.happywan import estimate
+        except ModuleNotFoundError:from happywan import estimate
+        return estimate(body,references)['reserved']
     if body.get('model')=='flux-3-video':
         try:from backend.flux3 import estimate
         except ModuleNotFoundError:from flux3 import estimate
@@ -178,6 +191,10 @@ def video_price(body, references):
 
 
 def video_payload(body, references, urls):
+    if body.get('model') in HAPPYWAN_MODELS:
+        try:from backend.happywan import payload
+        except ModuleNotFoundError:from happywan import payload
+        return payload(body,references,urls)
     if body.get('model')=='flux-3-video':
         try:from backend.flux3 import payload
         except ModuleNotFoundError:from flux3 import payload
@@ -224,7 +241,7 @@ def video_fingerprint(body, references):
     return hashlib.sha256(json.dumps({'parameters':body,'references':stable},sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
 
 
-def video_failure(error):
+def video_failure(error,model=None):
     try:from backend.generation_failures import error_text, is_timeout
     except ModuleNotFoundError:from generation_failures import error_text, is_timeout
     raw=error_text(error)
@@ -243,7 +260,14 @@ def video_failure(error):
         ('VIDEO_REFERENCE_INVALID',r'(?:image|video|audio|asset|reference).{0,100}(?:invalid|unsupported|unavailable|duration|resolution|not found)|素材|图片|时长|分辨率','参考素材或视频参数不符合要求，请检查格式、时长、分辨率和素材审核状态。'),
         ('VIDEO_PROVIDER_BUSY',r'rate_limit|too many|busy|capacity|繁忙|频繁','视频服务当前繁忙，请稍后重试。'),
         ('VIDEO_PROVIDER_TIMEOUT',r'timeout|timed out|超时','视频服务未能及时完成任务，请保留原任务编号核对。')]:
-        if raw == code or re.search(pattern,raw,re.I|re.S):return code,message
+        if raw == code or re.search(pattern,raw,re.I|re.S):
+            if model in HAPPYWAN_MODELS:
+                message={
+                    'VIDEO_REFERENCE_DURATION':'参考视频和音频每段须为 2–45 秒，两类素材各自总时长最多 45 秒。',
+                    'VIDEO_REFERENCE_RESOLUTION':'参考图片宽高须为 240–8000 像素，视频宽高须为 240–4096 像素，长边最多为短边的 8 倍。',
+                    'VIDEO_OMNI_FRAME_INVALID':'首帧和尾帧各最多一张，可以单独使用尾帧。请使用自动模式并移除其他参考素材。'
+                }.get(code,message)
+            return code,message
     return 'VIDEO_TASK_FAILED','视频生成未完成，请保留任务编号核对；预留积分按最终任务结果处理。'
 
 
@@ -284,7 +308,7 @@ def video_request(method,path,key,body=None,endpoint=None,query_template=None):
     if not 200 <= response.status_code < 300 or not isinstance(payload,dict) or payload.get('code')!=200:
         rejected=response.status_code in {400,401,402,403,404,422,429} and isinstance(payload,dict) and isinstance(payload.get('error'),dict)
         if method=='GET':raise VideoError('VIDEO_QUERY_UNAVAILABLE','暂未取得最新任务状态，这不表示生成失败，请刷新原任务。',502)
-        code,message=video_failure(payload.get('error') if isinstance(payload,dict) else None)
+        code,message=video_failure(payload.get('error') if isinstance(payload,dict) else None,body.get('model') if isinstance(body,dict) else None)
         raise VideoError(code if rejected else 'VIDEO_SUBMISSION_UNKNOWN',message if rejected else '提交结果待确认，请保留原请求编号，勿重复生成。',502,not rejected)
     return payload
 
@@ -296,7 +320,7 @@ def submit_video(key,body,endpoint=None,query_template=None):
     return task
 
 
-def normalize_video_task(payload,task_id):
+def normalize_video_task(payload,task_id,model=None):
     data=payload.get('data') if isinstance(payload,dict) else None
     if not isinstance(data,dict) or data.get('id')!=task_id:raise VideoError('VIDEO_BAD_RESPONSE','视频任务响应无效，请保留原编号后刷新。',502)
     status=data.get('status','unknown');status=status if status in {'submitted','pending','processing','completed','failed','cancelled','unknown'} else 'unknown'
@@ -319,6 +343,6 @@ def normalize_video_task(payload,task_id):
                 last_frame=last_frame or safe_media_url(value)
         output.append({'url':url,'expires_at':expiry,'last_frame_url':last_frame,
                        **({'download_urls':sources[1:]} if len(sources)>1 else {})})
-    code,message=video_failure(data.get('error')) if status in {'failed','cancelled'} else (None,None)
+    code,message=video_failure(data.get('error'),model) if status in {'failed','cancelled'} else (None,None)
     return {'status':'failed' if status=='cancelled' else status,'progress':progress,'videos':output,
             'error_code':code,'failure_reason':message,'raw_result':result}

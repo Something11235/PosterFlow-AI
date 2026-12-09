@@ -1,6 +1,6 @@
 import { getCanvasAsset } from './creationCanvasProject.js';
 import { MAX_REFERENCE_FILE_BYTES, prepareReferenceImage, referenceImageName, referenceImageType } from './referenceImage.js';
-import { SEEDANCE25_FLASH } from './seedance25.js';
+import { HAPPYWAN } from './happywan.js';
 import { videoFile, videoMediaDuration } from './video.js';
 import { WAN30, WAN_DOCUMENTS } from './wan30.js';
 
@@ -50,7 +50,7 @@ export async function prepareCanvasReference(file, signal) {
   }
   // The reference may feed different nodes. Use the largest supported upload
   // class here; the receiving node validates its model's limits before submit.
-  const model = WAN_DOCUMENTS.includes(ext) ? WAN30 : ['mp3', 'wav'].includes(ext) ? undefined : SEEDANCE25_FLASH;
+  const model = WAN_DOCUMENTS.includes(ext) ? WAN30 : ['mp3', 'wav'].includes(ext) ? undefined : HAPPYWAN;
   const kind = videoFile({ name: filename, size: file.size }, model);
   const info = { assetKind: kind, filename };
   if (kind === 'video' || kind === 'audio') {
