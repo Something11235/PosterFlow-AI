@@ -2033,6 +2033,10 @@ def admin_console():
             snapshot["ppt"] = gateway.admin_ppt_overview(from_date, to_date, search, 100)
         except SupabaseError:
             snapshot["ppt_error"] = "PPT 统计暂时不可用，请重新查询。"
+        try:
+            snapshot["audio"] = gateway.admin_audio_overview(from_date, to_date, search, 100)
+        except SupabaseError:
+            snapshot["audio_error"] = "音频统计暂时不可用，请重新查询。"
         response = jsonify({"success": True, "from": from_date.isoformat(), "to": to_date.isoformat(), **snapshot})
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Authorization, Cookie"
