@@ -94,10 +94,35 @@ function MusicStudy({ id }) {
   );
 }
 
+// Each lane has a different envelope: dialogue pauses, short foley hits, and a sustained bed.
+const audioLanes = [
+  { y: 246, color: "#c5e3dc", levels: [1, 3, 8, 16, 8, 12, 3, 1, 1, 7, 16, 19, 7, 2, 1, 12, 4, 2, 1, 1, 6, 14, 8, 2, 1] },
+  { y: 301, color: "#d6b28b", levels: [1, 1, 13, 4, 2, 1, 1, 1, 1, 16, 6, 2, 1, 1, 1, 1, 21, 7, 3, 1, 1, 10, 3, 1, 1] },
+  { y: 356, color: "#92a7c8", levels: [2, 3, 5, 6, 8, 11, 14, 13, 12, 15, 17, 14, 11, 10, 12, 13, 17, 15, 12, 11, 9, 7, 5, 3, 2] },
+];
+
+function AudioStudy() {
+  return <g>
+    <rect x="112" y="181" width="576" height="229" rx="8" fill="#18242c" stroke="#536369" />
+    {Array.from({length: 49}, (_, i) => <path key={i} d={`M${135+i*11} 193v${i%4 ? 4 : 10}`} stroke="#738687" opacity={i%4 ? ".46" : ".8"} />)}
+    {audioLanes.map(({y, color, levels}) => <g key={y}>
+      <rect x="128" y={y-21} width="544" height="42" rx="3" fill="#101a22" />
+      <circle cx="151" cy={y} r="5" fill={color} />
+      <path d={`M174 ${y}h480`} stroke={color} opacity=".38" />
+      <path stroke={color} strokeWidth="2.1" strokeLinecap="round" d={levels.flatMap((level, i) => Array.from({length: 4}, (_, j) => {
+        const height = level * [0.66, 1, 0.53, 0.85][j];
+        return `M${177+(i*4+j)*4.75} ${y-height}v${2*height}`;
+      })).join(" ")}/>
+    </g>)}
+    <path d="M419 205v181" stroke="#e3e8e4" />
+    <path d="M413 194h12v8l-6 6-6-6Z" fill="#e3e8e4" />
+  </g>;
+}
+
 /** Decorative, locally drawn concept artwork; never represents a generated asset. */
 export default function StudioArt({ kind = "image", className = "" }) {
   const id = `studio-art-${useId().replace(/:/g, "")}`;
-  const Study = { image: ImageStudy, video: VideoStudy, music: MusicStudy }[kind] || ImageStudy;
+  const Study = { image: ImageStudy, video: VideoStudy, music: MusicStudy, audio: AudioStudy }[kind] || ImageStudy;
 
   return (
     <svg className={className} viewBox="0 0 800 600" width="100%" height="100%" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false">

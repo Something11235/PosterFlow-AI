@@ -1,7 +1,7 @@
 import { displayCredits } from "../../lib/credits";
 import React, {useEffect,useLayoutEffect,useRef,useState} from "react";
 import PromptReferences from "../PromptReferences";
-import { Aperture, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, Download, ExternalLink, FileText, Gift, Globe2, Grid2X2, History, House, Image, Layers3, LayoutGrid, LibraryBig, ListChecks, MessagesSquare, Music2, PanelLeftClose, PanelLeftOpen, Presentation, UserRound, Users, Video, Workflow, X } from "lucide-react";
+import { Aperture, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, Download, ExternalLink, FileText, Gift, AudioLines, Globe2, Grid2X2, History, House, Image, Layers3, LayoutGrid, LibraryBig, ListChecks, MessagesSquare, Music2, PanelLeftClose, PanelLeftOpen, Presentation, UserRound, Users, Video, Workflow, X } from "lucide-react";
 import "./studio-mobile-navigation.css";
 
 const NAV = [
@@ -10,6 +10,7 @@ const NAV = [
   { id: "image", label: "图像创作", icon: Image },
   { id: "music", label: "音乐创作", icon: Music2 },
   { id: "video", label: "视频创作", icon: Video },
+  { id: "audio", label: "音频创作", icon: AudioLines },
   { id: "tavern", label: "AI 酒馆", icon: MessagesSquare },
   { id: "ppt", label: "一键 PPT", icon: Presentation },
 ];

@@ -3,7 +3,7 @@ import { needsFrameUpdate } from "../components/creationCanvasLayout.js";
 import { fetchImageBlob, fetchImageDownloadUrl } from "./client.js";
 
 const MIMES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
-export const CANVAS_MEDIA_LABELS = { image: "原图", video: "视频", frame: "尾帧" };
+export const CANVAS_MEDIA_LABELS = { image: "原图", video: "视频", frame: "尾帧", audio: "音频", subtitle: "字幕" };
 
 export function canvasCommunityDraft(node) {
   const run = node?.run;
@@ -21,6 +21,14 @@ function remoteAddress(raw) {
 }
 
 export function canvasNodeDownloads(project, node) {
+  if (node.type === "audio") {
+    if (node.run?.status !== "completed") return [];
+    return (node.run.outputs || []).flatMap((output, index) => {
+      const url = remoteAddress(output.url);
+      if (!["audio", "video", "subtitle"].includes(output.kind) || (!url && !output.assetId)) return [];
+      return [{ ...output, id: node.id + "-output-" + index, index, url, title: node.title + " · " + output.label }];
+    });
+  }
   const isReference = node.type === "reference";
   const kind = isReference ? node.assetKind || "image" : node.type;
   if (!CANVAS_MEDIA_LABELS[kind] || needsFrameUpdate(project, node)) return [];
@@ -51,7 +59,7 @@ export function safeCanvasName(value) {
 export function canvasDownloadName(item, blob) {
   const original = (item.name || "").split(/[\\/]/).pop();
   const extension = original?.match(/\.([a-z0-9]{1,6})$/i)?.[1] ||
-    MIMES[blob?.type?.split(";")[0]] || item.url?.split("?")[0].match(/\.(mp4|mov|webm|png|jpe?g|webp|avif|gif)$/i)?.[1] || (item.kind === "video" ? "mp4" : "png");
+    MIMES[blob?.type?.split(";")[0]] || item.url?.split("?")[0].match(/\.(mp4|mov|webm|png|jpe?g|webp|avif|gif|mp3|wav|ogg|flac|aac|m4a|srt|vtt|ass|lrc)$/i)?.[1] || ({ audio: "mp3", video: "mp4", subtitle: "srt" }[item.kind] || "png");
   return safeCanvasName(original?.replace(/\.[a-z0-9]{1,6}$/i, "") || (item.title + (item.video ? "-尾帧" : ""))) + "." + extension.toLowerCase();
 }
 
@@ -59,8 +67,10 @@ async function readRemote(item) {
   const response = await fetch(item.url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(120000) });
   if (!response.ok) throw new Error("素材链接暂时不可用");
   const blob = await response.blob();
-  const type = item.kind === "video" ? "video/" : "image/";
-  if (!blob.size || (blob.type && !blob.type.startsWith(type) && !blob.type.startsWith("application/octet-stream"))) throw new Error("链接没有返回媒体文件");
+  const type = (blob.type || "").split(";")[0].toLowerCase();
+  const matches = item.kind === "subtitle" ? /^(text\/(plain|vtt|srt|x-ssa|jsonl)|application\/(x-subrip|ttml\+xml|json|jsonl|x-ndjson|jsonlines|x-ass))$/.test(type)
+    : type.startsWith(({ video: "video/", audio: "audio/" })[item.kind] || "image/");
+  if (!blob.size || (type && type !== "application/octet-stream" && !matches)) throw new Error("链接没有返回对应的媒体文件");
   return blob;
 }
 

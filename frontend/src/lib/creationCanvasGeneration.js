@@ -293,7 +293,9 @@ async function videoResult(data, signal) {
   const lastFrameUrl = mediaUrl(media.last_frame_url);
   const [blob, lastFrameBlob] = await Promise.all([cacheMedia(url, 'video', signal), cacheMedia(lastFrameUrl, 'image', signal)]);
   const downloadUrls = (media.download_urls || []).map(mediaUrl).filter(Boolean);
-  return { status: 'completed', message: '视频已生成。', url, lastFrameUrl, blob, lastFrameBlob, ...(downloadUrls.length ? { downloadUrls } : {}) };
+  return { status: 'completed', message: '视频已生成。', url, lastFrameUrl, blob, lastFrameBlob,
+    ...(Number.isSafeInteger(media.duration_ms) && media.duration_ms > 0 && {duration_ms: media.duration_ms}),
+    ...(downloadUrls.length ? { downloadUrls } : {}) };
 }
 
 async function imageResult(data, context, settings) {

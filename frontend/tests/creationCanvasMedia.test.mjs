@@ -19,12 +19,12 @@ function browserMedia(t, duration) {
 
 test('uploaded files retain their kind/name and audio/video use actual measured duration', async t => {
   const urls = browserMedia(t, 4.876);
-  for (const [filename, kind] of [['日落.webp', 'image'], ['镜头.mp4', 'video'], ['配乐.wav', 'audio'], ['剧本.pdf', 'document']]) {
+  for (const [filename, kind] of [['日落.webp', 'image'], ['镜头.mp4', 'video'], ['配乐.wav', 'audio'], ['对白.flac', 'audio'], ['音效.ogg', 'audio'], ['录音.m4a', 'audio'], ['预览.webm', 'video'], ['剧本.pdf', 'document']]) {
     const contents = kind === 'image' ? 'RIFF\0\0\0\0WEBP' : 'synthetic';
     const metadata = await prepareCanvasReference(new File([contents], filename));
     assert.deepEqual(metadata, { assetKind: kind, filename, ...(['audio','video'].includes(kind) ? { duration_ms: 4876 } : {}) });
   }
-  assert.deepEqual(urls.map(([kind]) => kind), ['video', 'audio']);
+  assert.deepEqual(urls.map(([kind]) => kind), ['video', 'audio', 'audio', 'audio', 'audio', 'video']);
   await assert.rejects(prepareCanvasReference(new File(['text'], 'script.html')));
 });
 

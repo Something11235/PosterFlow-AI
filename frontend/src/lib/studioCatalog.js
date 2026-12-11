@@ -2,11 +2,13 @@ import { buildVideoParameters } from "./video.js";
 import { buildMusicParameters, defaultSuno } from "./music.js";
 import { buildAudioOperationParameters, musicOperations } from "./musicReferences.js";
 import { NANO_BANANA_3, imagePricingLabel } from "./provider.js";
+import { AUDIO_MODELS } from "./audioModels.js";
 // Connected models are selectable; remaining entries preserve the integration roadmap.
 export const STUDIO_AREAS = [
   { id: "image", label: "图像创作", short: "图像", en: "IMAGE", description: "把灵感变成可见的画面", status: "已有功能", model: "GPT Image · Nano Banana · Grok", prompt: "一颗悬浮在深蓝色空间中的透明玻璃球，冰蓝色折射，极简产品摄影，柔和侧光。" },
   { id: "music", label: "音乐创作", short: "音乐", en: "MUSIC", description: "为想象写一段专属旋律", status: "创作与试听", model: "suno · flowmusic", prompt: "适合深夜工作时聆听的纯音乐，温暖的电钢琴、轻柔鼓点、模拟合成器，lo-fi 氛围。" },
   { id: "video", label: "视频创作", short: "视频", en: "VIDEO", description: "让文字与素材成为会动的故事", status: "创作与预览", model: "Seedance 2.5", prompt: "" },
+  { id: "audio", label: "音频创作", short: "音频", en: "AUDIO", description: "为画面配声，为对白换一种语言", model: AUDIO_MODELS.filter(model => model.available).map(model => model.name).join(" · ") },
 ];
 
 export const IMAGE_MODELS = [
@@ -48,6 +50,7 @@ export const MODEL_CATALOG = [
   }),
   ...MUSIC_MODELS.map(model => ({ ...model, area: "music" })),
   ...VIDEO_MODELS.map(model => ({ ...model, area: "video", summary: model.summary || "视频模型预览 · 暂未开放生成" })),
+  ...AUDIO_MODELS.map(model => ({ ...model, area: "audio" })),
 ];
 export const textLength = value => Array.from(String(value || "")).length;
 export const defaultMusic = defaultSuno;

@@ -186,7 +186,7 @@ const MODE_META = {
 
 function readStudioArea() {
   const area = new URLSearchParams(window.location.search).get("area");
-  return ["canvas", "ppt", "image", "music", "video", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
+  return ["canvas", "ppt", "image", "music", "video", "audio", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
 }
 
 export default function App() {

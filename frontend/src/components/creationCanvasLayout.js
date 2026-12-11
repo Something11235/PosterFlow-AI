@@ -1,8 +1,11 @@
+import { defaultSeedAudio, SEED_AUDIO_MODEL } from "../lib/seedAudio.js";
+
 export const CANVAS_NODE_TYPES = {
-  reference: { label: "参考图", color: "#73d9b7" },
+  reference: { label: "参考素材", color: "#73d9b7" },
   prompt: { label: "提示词", color: "#c2aaec" },
   image: { label: "生图", color: "#7daaff" },
   video: { label: "视频", color: "#f3b57b" },
+  audio: { label: "音频", color: "#e69ac4" },
   frame: { label: "尾帧", color: "#71ced2" },
 };
 
@@ -20,7 +23,8 @@ export function moveCanvasNode(project, id, dx, dy, viewport) {
 }
 
 export function newCanvasNode(type, x, y, title = CANVAS_NODE_TYPES[type].label) {
-  return { id: crypto.randomUUID(), type, title, x, y, text: "" };
+  return { id: crypto.randomUUID(), type, title, x, y, text: "",
+    ...(type === "audio" && { model: SEED_AUDIO_MODEL, audioValues: defaultSeedAudio() }) };
 }
 
 export function initialCanvasFields(name = "我的分镜项目") {

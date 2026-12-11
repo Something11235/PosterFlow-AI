@@ -119,6 +119,7 @@
 .studio-tone-image { --media-accent: #4f8cff; }
 .studio-tone-video { --media-accent: #cbd5e1; }
 .studio-tone-music { --media-accent: #cbd5e1; }
+.studio-tone-audio { --media-accent: #9cc9ca; }
 .studio-media-card { position: relative; display: flex; flex-direction: column; text-align: left; padding: 0; min-width: 0; overflow: hidden; background: #0f1623; border: 1px solid #243142; border-radius: 9px; cursor: pointer; transition: border-color .2s, transform .2s; }
 .studio-media-card:hover { border-color: var(--media-accent); transform: translateY(-4px); }
 .studio-card-top { display: flex; justify-content: space-between; gap: 8px; padding: 13px 14px; z-index: 1; color: #8796aa; font: 8px Consolas, "Microsoft YaHei UI", monospace; letter-spacing: 1px; }
@@ -435,9 +436,10 @@
   .studio-nav.is-collapsed .studio-account-link { justify-content:center;padding-left:0;padding-right:0; }
 }
 
-/* Four equal home entries: video and tavern share the second row. */
+/* Paired creation cards above the full-width tavern entry. */
 .studio-media-grid.has-tavern { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .studio-media-grid.has-tavern .studio-media-card { grid-column:auto;display:flex;flex-direction:column;min-width:0;min-height:0; }
+.studio-media-grid.has-tavern .studio-tone-tavern { grid-column: 1 / -1; }
 .studio-media-grid.has-tavern .studio-card-art { width:100%;height:clamp(130px,10vw,160px);min-height:0;max-height:none;aspect-ratio:auto;margin-top:0; }
 .studio-media-grid.has-tavern .studio-card-bottom { width:100%;padding:20px 24px;border-top:1px solid #243142;background:#151f2e; }
 .studio-media-grid.has-tavern .studio-card-bottom h2 { font-size:21px; }
@@ -449,4 +451,4 @@
 .studio-tavern-card-portraits img:nth-child(2) { width:112px;height:160px;z-index:1;border-color:#94b8e9; }
 .studio-tavern-card-portraits img:last-child { transform:rotate(9deg) translateY(8px);filter:brightness(.8); }
 @media(max-width:760px) { .studio-media-grid.has-tavern .studio-card-bottom { padding:16px; }.studio-media-grid.has-tavern .studio-card-bottom h2 { font-size:18px; }.studio-tavern-card-portraits { gap:0; }.studio-tavern-card-portraits img { width:68px;height:100px; }.studio-tavern-card-portraits img:nth-child(2) { width:82px;height:125px; } }
-@media(max-width:520px) { .studio-media-grid.has-tavern .studio-card-art { height:130px; }.studio-media-grid.has-tavern .studio-card-bottom { padding:14px 10px; }.studio-media-grid.has-tavern .studio-card-bottom h2 { font-size:15px; }.studio-media-grid.has-tavern .studio-card-bottom p { font-size:11px;min-height:38px; }.studio-tavern-card-portraits img:first-child,.studio-tavern-card-portraits img:last-child { display:none; }.studio-tavern-card-portraits img:nth-child(2) { width:76px;height:107px; }.studio-media-grid.has-tavern .studio-card-top { padding:12px 10px;font-size:8px; }.studio-media-grid.has-tavern .studio-art-caption { font-size:6px; } }
+@media(max-width:520px) { .studio-media-grid.has-tavern .studio-card-art { height:130px; }.studio-media-grid.has-tavern .studio-card-bottom { padding:14px 10px; }.studio-media-grid.has-tavern .studio-card-bottom h2 { font-size:15px; }.studio-media-grid.has-tavern .studio-card-bottom p { font-size:11px;min-height:38px; }.studio-tavern-card-portraits img:nth-child(2) { width:76px;height:107px; }.studio-media-grid.has-tavern .studio-card-top { padding:12px 10px;font-size:8px; }.studio-media-grid.has-tavern .studio-art-caption { font-size:6px; } }

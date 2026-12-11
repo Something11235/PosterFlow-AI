@@ -132,6 +132,7 @@ function projectAssetIds(project) {
     for (const id of [node.assetId, node.run?.assetId, node.run?.lastFrameAssetId]) {
       if (id) ids.add(id);
     }
+    for (const output of node.run?.outputs || []) if (output.assetId) ids.add(output.assetId);
   }
   return ids;
 }
@@ -309,9 +310,22 @@ export function finishCanvasRun(owner, projectId, nodeId, requestId, patch) {
   });
 }
 
+// CDN links may expire. Cache an original only if the same result is still current.
+export function storeCanvasOutput(owner, projectId, nodeId, requestId, index, url, blob) {
+  return access(owner, [PROJECTS, ASSETS], "readwrite", async tx => {
+    const project = assertProject(await request(tx.objectStore(PROJECTS).get(projectKey(owner, projectId))));
+    const run = project.nodes.find(node => node.id === nodeId)?.run;
+    const output = run?.outputs?.[index];
+    if (run?.requestId !== requestId || run.status !== "completed" || !output || output.url !== url || output.assetId || !blob?.size) return project;
+    output.assetId = await storeBlob(tx, owner, projectId, blob);
+    return writeProject(tx, project);
+  });
+}
+
 const allowedInputs = {
   image: ["prompt", "reference", "image", "frame"],
-  video: ["prompt", "reference", "image", "frame", "video"],
+  video: ["prompt", "reference", "image", "frame", "video", "audio"],
+  audio: ["prompt", "reference", "image", "frame", "video", "audio"],
   frame: ["video"],
 };
 
@@ -321,6 +335,7 @@ export function connectCanvasNodes(project, fromId, toId) {
   if (!source || !target) throw new Error("请选择画布上的两个节点。");
   if (fromId === toId) throw new Error("请连接到另一个节点。");
   if (!allowedInputs[target.type]?.includes(source.type)) throw new Error("这两个节点的素材类型不匹配。");
+  if (target.type === "audio" && source.type === "reference" && source.assetKind === "document") throw new Error("音频节点接受图片、视频、音频或提示词。请在翻配参数中指定字幕。");
   if (target.type === "image" && source.type === "reference" && source.assetKind && source.assetKind !== "image") throw new Error("生图节点仅支持图片参考素材。");
   if (project.edges.some(edge => edge.from === fromId && edge.to === toId)) throw new Error("这两个节点已经连接。");
   if (target.type === "frame" && project.edges.some(edge => edge.to === toId)) {

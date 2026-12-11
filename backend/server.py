@@ -3045,6 +3045,12 @@ except ModuleNotFoundError:
 app.register_blueprint(create_music_blueprint(require_authenticated_user, optional_authenticated_user, enforce_rate_limit, ALLOWED_ORIGINS, MusicReferences(_music_sys.modules[__name__])))
 
 try:
+    from backend.seed_audio_routes import create_blueprint as create_seed_audio_blueprint
+except ModuleNotFoundError:
+    from seed_audio_routes import create_blueprint as create_seed_audio_blueprint
+app.register_blueprint(create_seed_audio_blueprint(_music_sys.modules[__name__]))
+
+try:
     from backend.video_routes import create_video_blueprint
     from backend.video_references import VideoReferences
 except ModuleNotFoundError:

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Aperture, ArrowRight, CircleAlert, Film, LoaderCircle, MoreHorizontal, Play,
+import { Aperture, ArrowRight, AudioLines, CircleAlert, Film, LoaderCircle, MoreHorizontal, Play,
   Plus, ScanLine, Sparkles, X } from "lucide-react";
 import useCanvasNodeMedia from "./useCanvasNodeMedia";
+import { canvasAudioModelName, canvasAudioValues } from "../lib/creationCanvasAudio";
 import { CANVAS_NODE_TYPES } from "./creationCanvasLayout";
 import { CANVAS_ICONS } from "./creationCanvasIcons";
 import CanvasNodeParameters from "./CanvasNodeParameters";
@@ -11,7 +12,7 @@ import ReferenceUploadProgress from "./ReferenceUploadProgress";
 
 export default function CreationCanvasCard({
   node, projectId, owner, position, selected, connectSource, list, quote, inputs, outgoing, staleFrame, menuOpen,
-  onSelect, onConnectStart, onConnectEnd, onRun, onCancel, onUpload, onExtract, onNextShot, onText, onAssist, onMenu, onModelChange, onParamChange,
+  onSelect, onConnectStart, onConnectEnd, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMenu, onModelChange, onParamChange,
 }) {
   const Icon = CANVAS_ICONS[node.type];
   const spec = CANVAS_NODE_TYPES[node.type];
@@ -66,6 +67,11 @@ export default function CreationCanvasCard({
         onChange={e => { setDraft(e.target.value); onText(node.id, e.target.value); }} />
       : node.type === "reference" ? <CanvasReferenceContent node={node} media={media} hasMedia={hasMedia} uploader={uploader} working={working}
         onUpload={file => act(() => onUpload(node.id, file))} onExpand={() => setExpanded(true)} onMediaError={() => setBadMedia(media)} />
+      : node.type === "audio" ? <button className="cc-placeholder cc-audio-summary" type="button" onClick={() => onOpenAudio(node.id)}>
+        {isPending ? <LoaderCircle className="cc-spin" size={23}/> : <AudioLines size={26}/>}
+        <strong>{canvasAudioModelName(isPending && node.run.model || canvasAudioValues(node).model)}</strong>
+        <span>{isPending || isFailed ? node.run.message || "任务待确认" : node.run?.outputs?.length ? node.run.outputs.length + " 个结果文件" : "设置配声、翻配或分轨"}</span>
+      </button>
       : quote?.upload ? <div className="cc-upload-progress"><ReferenceUploadProgress progress={quote.upload} /></div>
       : hasMedia && !staleFrame ? displayMedia : <div className={`cc-placeholder cc-placeholder-${node.type}`}>
         {isPending || working ? <LoaderCircle className="cc-spin" size={21} /> : isFailed ? <CircleAlert size={21} /> : node.type === "video" ? <Film size={24} /> : node.type === "frame" ? <ScanLine size={25} /> : <Aperture size={24} />}
@@ -84,7 +90,8 @@ export default function CreationCanvasCard({
     <footer className="cc-node-footer">
       {node.type === "prompt" ? <><button type="button" title="Prompt Engineering Patterns · ZenStory" onClick={() => onAssist(node.id)}><Sparkles size={13}/>AI 助写 <small>Patterns + ZenStory</small></button><span>{draft.length} / 6000</span></>
       : node.type === "reference" ? <><span title={node.filename}>{node.filename || "参考素材"}</span><button onClick={() => uploader.current?.click()}>{hasMedia ? "替换" : "选择"}</button></>
-      : isGeneration ? <><span title={quote?.error || [cost, reservation, quote?.model].filter(Boolean).join(" · ")}>{quote?.error || reservation || cost || (quote?.needsDuration ? "待核对报价" : stateText)}</span>{isPreparing ? <button className="cc-run"
+      : node.type === "audio" ? <><span>{inputs.length} 个连接输入</span><button className="cc-run" onClick={() => onOpenAudio(node.id)}><AudioLines size={13}/>{node.run ? "查看任务" : "打开音频参数"}</button></>
+      : isGeneration ? <>{node.type === "video" && node.run?.status === "completed" && <button type="button" title="连接音频节点为视频配声" onClick={() => onVideoAudio(node)}><AudioLines size={13}/>配声</button>}<span title={quote?.error || [cost, reservation, quote?.model].filter(Boolean).join(" · ")}>{quote?.error || reservation || cost || (quote?.needsDuration ? "待核对报价" : stateText)}</span>{isPreparing ? <button className="cc-run"
         onClick={() => onCancel(node.id,node.run.requestId)}><X size={12}/>取消准备</button> : <button className="cc-run" disabled={working || Boolean(quote?.error && !isPending)}
         onClick={() => act(() => onRun(node.id, node.run?.requestId || null, quote))}>{working ? <LoaderCircle className="cc-spin" size={12}/> : <Play size={11} fill="currentColor" />}{runLabel}</button>}</>
       : <><button className="cc-run" disabled={working} onClick={() => act(() => onExtract(node.id))}>{working ? <LoaderCircle className="cc-spin" size={12}/> : <ScanLine size={12}/>}{hasOutput ? "重新取帧" : "提取尾帧"}</button>

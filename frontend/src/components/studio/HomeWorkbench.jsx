@@ -1,10 +1,11 @@
 import React from "react";
-import { ArrowRight, ArrowUpRight, Clapperboard, Image, Music2, PenLine } from "lucide-react";
+import { AudioLines, ArrowRight, ArrowUpRight, Clapperboard, Image, Music2, PenLine } from "lucide-react";
 import PromptAssistButton from "../PromptAssistButton";
 import { STUDIO_AREAS } from "../../lib/studioCatalog";
 import "./home-workbench.css";
 
 const media = {
+  audio: { icon: AudioLines, placeholder: "写一段台词，或描述你想听到的对白、音效和配乐。" },
   image: { icon: Image, placeholder: "描绘你想看到的画面，例如雨后的街角、橱窗里的暖光和倒映在路面的霓虹。" },
   music: { icon: Music2, placeholder: "描述你想听到的声音，例如慢拍爵士鼓、温暖的电钢琴，适合深夜阅读。" },
   video: { icon: Clapperboard, placeholder: "写下一个镜头，例如从海边车窗缓缓推近，远处灯塔的光扫过薄雾。" },
@@ -16,7 +17,7 @@ export default function HomeWorkbench({ idea, setIdea, ideaArea, setIdeaArea, on
       <section id="home-idea" className="home-composer" aria-labelledby="studio-idea-heading">
         <header className="home-composer-head">
           <h2 id="studio-idea-heading"><PenLine size={22} strokeWidth={1.6} aria-hidden="true" /><label htmlFor="studio-idea-text">从一个想法开始</label></h2>
-          <PromptAssistButton value={idea} onApply={setIdea} purpose={ideaArea} fieldLabel="创作灵感" />
+          <PromptAssistButton value={idea} onApply={setIdea} purpose={ideaArea === "audio" ? "text" : ideaArea} fieldLabel="创作灵感" />
         </header>
         <div role="group" aria-label="创作类型" className="home-composer-modes">
           {STUDIO_AREAS.map(({ id, short }) => {

@@ -130,6 +130,26 @@
 .cc-node-footer span { min-width: 0; gap: 4px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .cc-node-footer button { gap: 4px; padding: 3px; color: #d1e2fa; white-space: nowrap; }
 .cc-node-footer .cc-run { color: var(--cc-node-color); font-weight: 620; }
+.cc-audio-summary { width: 100%; }
+.cc-dialog.cc-audio-dialog { position: fixed; inset: 0; margin: auto; width: min(640px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; color-scheme: dark; }
+.cc-audio-dialog::backdrop { background: #050911c7; }
+.cc-audio-dialog > header { position: sticky; top: -18px; z-index: 2; margin: -18px -18px 0; padding: 12px 18px; background: #151f2d; border-bottom: 1px solid #334456; }
+.cc-audio-dialog h2,.cc-audio-inputs strong,.cc-audio-actions { display: flex; align-items: center; gap: 7px; }
+.cc-audio-dialog > * + * { margin-top: 14px; }
+.cc-audio-dialog fieldset { min-width: 0; }
+.cc-audio-inputs,.cc-audio-receipt,.cc-audio-output { padding: 11px; background: #101925; border: 1px solid #334456; border-radius: 6px; overflow-wrap: anywhere; font-size: 13px; }
+.cc-audio-inputs { margin-bottom: 12px; }
+.cc-audio-inputs div { padding-top: 4px; }
+.cc-audio-inputs small { display: block; max-height: 60px; overflow: auto; white-space: pre-wrap; }
+.cc-audio-outputs { display: grid; gap: 8px; }
+.cc-audio-output audio,.cc-audio-output video { display: block; width: 100%; max-height: 290px; margin: 7px 0; }
+.cc-audio-dialog footer { flex-wrap: wrap; border-top: 1px solid #354457; padding-top: 12px; font-size: 13px; }
+.cc-audio-actions { flex-wrap: wrap; font-size: 12px; }
+.cc-subtitle-preview { margin: 7px 0; color: #d2ddeb; }
+.cc-subtitle-preview summary { cursor: pointer; }
+.cc-subtitle-preview pre { max-height: 180px; margin: 6px 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.cc-track-label { display: block; margin: 7px 9px 0; color: #d0adcb; font-size: 12px; }
+.cc-audio-outputs select { margin-left: 6px; color: #edf3fa; background: #182638; }
 .cc-port { position: absolute; top: 72px; width: 28px; height: 28px; padding: 0; z-index: 2; display: grid; place-items: center; touch-action: none; }
 .cc-port.cc-in { left: -15px; }.cc-port.cc-out { right: -15px; }
 .cc-port i { width: 10px; height: 10px; border: 2px solid var(--cc-node-color); border-radius: 50%; background: #162536; box-shadow: 0 0 0 2px #101824; }

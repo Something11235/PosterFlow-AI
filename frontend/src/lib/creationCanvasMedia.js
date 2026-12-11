@@ -4,12 +4,13 @@ import { NANO_BANANA_3 } from './provider.js';
 import { HAPPYWAN } from './happywan.js';
 import { videoFile, videoMediaDuration } from './video.js';
 import { WAN30, WAN_DOCUMENTS } from './wan30.js';
+import { seedAudioFile } from './seedAudio.js';
 
 const imageTypes = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 const imageExtension = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const extensions = filename => String(filename || '').split('.').at(-1).toLowerCase();
 export const CANVAS_REFERENCE_ACCEPT = [...new Set(['png','jpg','jpeg','webp','bmp','tif','tiff','gif','heic','heif',
-  'mp4','mov','mp3','wav',...WAN_DOCUMENTS])].map(ext => '.' + ext).join(',');
+  'mp4','mov','webm','mp3','wav','m4a','flac','ogg',...WAN_DOCUMENTS])].map(ext => '.' + ext).join(',');
 
 function remoteUrl(value) {
   try {
@@ -25,33 +26,38 @@ function measuredMilliseconds(seconds) {
   return ms;
 }
 
-export async function readCanvasVideoDuration({ blob, url }, signal) {
+export function readCanvasVideoDuration(source, signal) {
+  return readCanvasMediaDuration(source, 'video', signal);
+}
+
+export async function readCanvasMediaDuration({ blob, url }, kind, signal) {
   // A playable CDN can expose metadata even when it disallows cross-origin
   // downloads. Never substitute the requested length for the produced length.
   if (blob?.size) {
-    try { return measuredMilliseconds(await videoMediaDuration(blob, 'video', signal)); }
+    try { return measuredMilliseconds(await videoMediaDuration(blob, kind, signal)); }
     catch (error) { if (signal?.aborted || !remoteUrl(url)) throw error; }
   }
   const source = remoteUrl(url);
-  if (!source) throw new Error('请先取得视频文件或可播放的视频链接。');
-  return measuredMilliseconds(await videoMediaDuration(source, 'video', signal));
+  if (!source) throw new Error('请先取得媒体文件或可播放的素材链接。');
+  return measuredMilliseconds(await videoMediaDuration(source, kind, signal));
 }
 
 export async function prepareCanvasReference(file, signal) {
   if (!(file instanceof Blob) || !file.size || !file.name) throw new Error('请选择有内容的素材文件。');
   const ext = extensions(file.name);
+  const seedAudioMedia = ['webm', 'mp3', 'wav', 'm4a', 'flac', 'ogg'].includes(ext);
   let filename = file.name;
   // Video nodes can use the original HEIC, TIFF, audio, or document. Retain
   // the source file; only correct the metadata of recognized still images.
-  if (![...WAN_DOCUMENTS, 'mp3', 'wav', 'mov', 'mp4'].includes(ext)) {
+  if (!seedAudioMedia && ![...WAN_DOCUMENTS, 'mov', 'mp4'].includes(ext)) {
     const type = await referenceImageType(file);
     if (type) filename = referenceImageName(filename, type);
     else if (['jpg','jpeg','png','webp','gif','heic','heif'].includes(ext)) throw new Error('无法识别参考图内容，请重新选择图片。');
   }
   // The reference may feed different nodes. Use the largest supported upload
   // class here; the receiving node validates its model's limits before submit.
-  const model = WAN_DOCUMENTS.includes(ext) ? WAN30 : ['mp3', 'wav'].includes(ext) ? undefined : HAPPYWAN;
-  const kind = videoFile({ name: filename, size: file.size }, model);
+  const model = WAN_DOCUMENTS.includes(ext) ? WAN30 : HAPPYWAN;
+  const kind = seedAudioMedia ? seedAudioFile(file).kind : videoFile({ name: filename, size: file.size }, model);
   const info = { assetKind: kind, filename };
   if (kind === 'video' || kind === 'audio') {
     info.duration_ms = measuredMilliseconds(await videoMediaDuration(file, kind, signal));
@@ -60,12 +66,28 @@ export async function prepareCanvasReference(file, signal) {
 }
 
 export function canvasInputInfo(input) {
+  if (input.type === 'audio') {
+    const selected = canvasAudioOutput(input);
+    const measured = input.outputDurations?.requestId === input.run?.requestId
+      ? input.outputDurations?.values?.[input.run?.outputs?.indexOf(selected)] : null;
+    const duration = selected?.duration_ms || measured;
+    return { kind: selected?.kind || 'audio', name: selected?.name || 'audio.mp3',
+      ...(Number.isSafeInteger(duration) && duration > 0 && { duration_ms: duration }) };
+  }
   const kind = input.type === 'reference' ? input.assetKind || 'image'
     : input.type === 'video' ? 'video' : input.type === 'prompt' ? 'text' : 'image';
   const defaults = { image: 'reference.png', video: 'video.mp4', audio: 'audio.mp3', document: 'document.pdf', text: '提示词' };
   const name = (input.run ? input.run.filename : input.filename) || defaults[kind];
   const duration = input.run ? input.run.duration_ms : input.duration_ms;
   return { kind, name, ...(['video','audio'].includes(kind) && Number.isSafeInteger(duration) && duration > 0 ? { duration_ms: duration } : {}) };
+}
+
+export function canvasAudioOutput(node) {
+  const outputs = node.run?.status === 'completed' && node.run.outputs;
+  if (!Array.isArray(outputs)) return null;
+  const selected = outputs[node.outputIndex];
+  return selected && ['audio', 'video'].includes(selected.kind) ? selected
+    : outputs.find(item => item.kind === 'audio') || outputs.find(item => item.kind === 'video') || null;
 }
 
 async function fetchRemoteImage(url, maxImageBytes) {
@@ -98,11 +120,12 @@ export async function readCanvasReference(owner, projectId, input, targetKind, m
   if (info.kind === 'text' || targetKind === 'image' && info.kind !== 'image') {
     throw new Error('生图节点只接受图片参考；视频、音频和文档请连接视频节点。');
   }
-  const assetId = input.run ? input.run.assetId : input.assetId;
+  const source = input.type === 'audio' ? canvasAudioOutput(input) : input.run || input;
+  const assetId = source?.assetId;
   let blob = assetId ? await getCanvasAsset(owner, projectId, assetId) : null;
-  const url = remoteUrl(input.run ? input.run.url : input.url);
+  const url = remoteUrl(source?.url);
   if (!blob?.size && !url) throw new Error(`请先为「${input.title}」添加或生成素材。`);
-  const filename = input.run ? input.run.filename : input.filename;
+  const filename = source?.filename || source?.name;
   const urlExt = url && extensions(new URL(url).pathname);
   if (targetKind === 'image') {
     const { maxBytes } = imageReferenceLimits(model);
@@ -115,7 +138,7 @@ export async function readCanvasReference(owner, projectId, input, targetKind, m
     const ext = imageExtension[blob?.type] || (imageTypes[urlExt] && urlExt);
     if (ext) info.name = `reference.${ext}`;
   }
-  if (info.kind === 'video' && !info.duration_ms) info.duration_ms = await readCanvasVideoDuration({ blob, url });
-  if (info.kind === 'audio' && !info.duration_ms) info.duration_ms = measuredMilliseconds(await videoMediaDuration(blob || url, 'audio'));
+  if (targetKind !== 'audio' && info.kind === 'video' && !info.duration_ms) info.duration_ms = await readCanvasVideoDuration({ blob, url });
+  if (targetKind !== 'audio' && info.kind === 'audio' && !info.duration_ms) info.duration_ms = measuredMilliseconds(await videoMediaDuration(blob || url, 'audio'));
   return { ...info, ...(blob ? { blob } : {}), ...(url ? { url } : {}) };
 }

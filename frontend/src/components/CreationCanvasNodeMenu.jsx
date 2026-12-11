@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { Trash2, Unlink, X } from "lucide-react";
 import { canvasCommunityDraft, canvasNodeDownloads } from "../lib/creationCanvasDownloads";
@@ -74,7 +74,9 @@ export default function CreationCanvasNodeMenu({ node, project, downloadScope, a
   return createPortal(<div ref={panel} className="cc-menu cc-node-menu" role="group" aria-label={`${node.title}节点操作`}
     onKeyDown={onKeyDown} onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== anchor) onClose(); }}>
     <div className="cc-menu-heading"><b>{node.title}</b><button aria-label="关闭节点操作" onClick={closeAndReturn}><X size={15}/></button></div>
-    {canvasNodeDownloads(project, node).map(item => <CanvasDownloadAction key={[item.id, item.assetId, item.key, item.url, node.run?.requestId].join("|")} item={item} scope={downloadScope}/>)}
+    {canvasNodeDownloads(project, node).map(item => <Fragment key={[item.id, item.assetId, item.key, item.url, node.run?.requestId].join("|")}>
+      {node.type === "audio" && <span className="cc-track-label">{item.label}</span>}
+      <CanvasDownloadAction item={item} scope={downloadScope}/></Fragment>)}
     {publishDraft && <CommunityPublishButton className="cc-publish" getDraft={() => {
       onClose();
       return publishDraft;
