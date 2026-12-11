@@ -4,6 +4,7 @@ import base64
 from decimal import Decimal, ROUND_CEILING
 import io
 import json
+import logging
 import math
 import re
 
@@ -29,6 +30,7 @@ SPEAKER = re.compile(r"speaker://[\w.\-]{1,160}")
 RATES = {"text": ".15", "reference": ".15", "reference-video": ".90", "dubbing": ".60", "separate": ".05"}
 MAX_FILE = 15 * 1024 * 1024
 SPEECH_REQUIRED = "SEED_AUDIO_SPEECH_REQUIRED"
+logger = logging.getLogger(__name__)
 REASONS = {
     "SEED_AUDIO_PROVIDER_FAILED": "音频服务报告任务失败，未提供可识别的具体原因。",
     "SEED_AUDIO_CONTENT_REJECTED": "服务商未通过本次内容审核，请调整提示词或素材。",
@@ -255,6 +257,29 @@ def price_kind(params):
     return "text"
 
 
+def voice_rejection_details(data):
+    details = error_text(data)
+    codes = re.findall(r'"(?:code|error_code)"\s*:\s*"([A-Za-z][A-Za-z0-9_.-]{1,63})"', details)
+    if isinstance(data, dict):
+        for item in (data, data.get("error"), data.get("data")):
+            if isinstance(item, dict):
+                codes.extend(
+                    str(value) for key in ("code", "error_code", "type") if (value := item.get(key)) is not None
+                    and re.fullmatch(r"(?:[A-Za-z][A-Za-z0-9_.-]{1,63}|[1-9][0-9]{2,8})", str(value))
+                )
+    signals = {
+        "permission": r"permission|authoriz|whitelist|forbidden|权限|未开通|不允许",
+        "sample": r"sample|语料|样本|人声|静音|speech|voice.?clon",
+        "format": r"format|decode|codec|bit.?rate|sample.?rate|格式|解码|采样率",
+        "input": r"missing|required|invalid|file|upload|url|payload|字段|参数|上传|文件",
+        "network": r"network|download|fetch|proxy|connect|channel|下载|拉取|线路|渠道",
+        "limit": r"quota|balance|limit|额度|余额|上限",
+    }
+    return ",".join(dict.fromkeys(codes)) or "-", ",".join(
+        name for name, pattern in signals.items() if re.search(pattern, details, re.I)
+    ) or "-"
+
+
 def request_api(method, path, service, *, payload=None, files=None, params=None):
     service = Connection(service) if isinstance(service, str) else service
     try:
@@ -284,6 +309,9 @@ def request_api(method, path, service, *, payload=None, files=None, params=None)
             else status
         )
         if effective in (400, 401, 402, 403, 404, 409, 422, 429):
+            if method == "POST" and path == "/audios/voices" and service.standard_service:
+                code, signals = voice_rejection_details(data)
+                logger.warning("Seed Audio voice registration rejected: http=%s code=%s signals=%s", effective, code, signals)
             if effective in (400, 422) and path == "/audios/generations" and failure_code(data) == SPEECH_REQUIRED:
                 raise MusicError(SPEECH_REQUIRED, REASONS[SPEECH_REQUIRED], effective)
             message = {
