@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
+import ModelPicker from "./ModelPicker";
 
 function ParamField({ control, value, disabled, onChange }) {
   const { key, label, type, options = [], min, max, step } = control;
@@ -39,12 +40,10 @@ export default function CanvasNodeParameters({ title, quote, disabled, onChange,
     {open && <dialog ref={dialog} className="cc-param-dialog cc-dialog" role="dialog" aria-label={title + "的生成参数"} onClose={() => setOpen(false)}
       onClick={e => { if (e.target === dialog.current) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close(); } }}>
       <header><h2>{title} · 生成参数</h2><button type="button" aria-label="关闭生成参数" onClick={() => dialog.current.close()}><X size={17} /></button></header>
-      {onModelChange ? <label className="cc-sheet-model">生成模型
-        <select value={quote.model || ""} disabled={disabled || !quote.options.length} onChange={event => onModelChange(event.target.value)}>
-          {!quote.options.some(option => option.value === quote.model) && <option value={quote.model || ""}>{quote.model || "请选择模型"}</option>}
-          {quote.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-        </select>
-      </label> : <p>{quote.options.find(option => option.value === quote.model)?.label || quote.model}</p>}
+      {onModelChange ? <div className="cc-sheet-model">生成模型
+        <ModelPicker aria-label="生成模型" value={quote.model || ""} disabled={disabled || !quote.options.length}
+          onChange={onModelChange} options={quote.options}/>
+      </div> : <p>{quote.options.find(option => option.value === quote.model)?.label || quote.model}</p>}
       <div className="cc-param-grid">{controls.map(field)}</div>
       {quote.inputHint && <p className="cc-param-support">{quote.inputHint}</p>}
       {quote.reservedCredits > quote.credits && <p>预计 {quote.credits} 积分，本次预留 {quote.reservedCredits} 积分。</p>}

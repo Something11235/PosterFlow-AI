@@ -22,8 +22,8 @@ test('Nano Banana 3 is offered directly before 2.1 in platform and APIMart menus
     const ids = options.map(item => item.value);
     assert.equal(ids[ids.indexOf(previous) - 1], model);
   }
-  assert.equal(canvasModelOptions('image').find(item => item.value === model).label, 'Nano Banana 3 · 新');
-  assert.equal(canvasModelOptions('image', {modelBadges:{[model]:''}}).find(item => item.value === model).label, 'Nano Banana 3');
+  assert.deepEqual(canvasModelOptions('image').find(item => item.value === model), {value:model,label:'Nano Banana 3',badge:'new'});
+  assert.deepEqual(canvasModelOptions('image', {modelBadges:{[model]:''}}).find(item => item.value === model), {value:model,label:'Nano Banana 3'});
   assert.deepEqual(spec.resolutions, ['1K','2K','4K']);
   assert.equal(spec.maxCount, 4);
   assert.equal(imagePricingLabel(model), imagePricingLabel(previous));

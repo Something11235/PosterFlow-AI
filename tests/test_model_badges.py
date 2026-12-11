@@ -15,7 +15,8 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual({model for model, tag in badges.DEFAULTS.items() if tag == 'hot'},
                          {'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash'})
         self.assertEqual(badges.DEFAULTS['gemini-nano-banana-3'], 'new')
-        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 6)
+        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 7)
+        self.assertEqual(badges.DEFAULTS['seed-audio-1.5'], 'new')
         with patch.object(badges, 'is_supabase_configured', return_value=False), patch.object(badges, 'SupabaseGateway') as gateway:
             response = self.client.get('/api/model-badges')
         self.assertEqual(response.status_code, 200)
@@ -23,8 +24,8 @@ class ModelBadgeTests(unittest.TestCase):
         gateway.assert_not_called()
 
     def test_music_video_and_legacy_image_reads_preserve_existing_tags(self):
-        self.assertEqual(len(badges.MODEL_IDS),25)
-        self.assertEqual(len(set(badges.MODEL_IDS)),25)
+        self.assertEqual(len(badges.MODEL_IDS),26)
+        self.assertEqual(len(set(badges.MODEL_IDS)),26)
         self.gateway.rpc.return_value={'revision':7,'badges':{model:('new' if model=='gpt-image-2.6-flare' else '') for model in badges.IMAGE_MODEL_IDS}}
         with patch.object(badges,'is_supabase_configured',return_value=True),patch.object(badges,'SupabaseGateway',return_value=self.gateway):
             response=self.client.get('/api/model-badges')
@@ -103,7 +104,7 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_flash_admin_save_preserves_current_flash_badge(self):
         current = {**badges.DEFAULTS, badges.SEEDANCE25_FLASH_MODEL: 'new'}
-        edits = {model: tag for model, tag in current.items() if model not in (*badges.HAPPYWAN_MODELS, badges.SEEDANCE25_FLASH_MODEL, badges.NANO_BANANA_3)}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.AUDIO_MODEL_IDS, *badges.HAPPYWAN_MODELS, badges.SEEDANCE25_FLASH_MODEL, badges.NANO_BANANA_3)}
         edits['seedance-2.5'] = 'hot'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
@@ -115,7 +116,7 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_happywan_admin_save_preserves_manually_changed_video_badges(self):
         current = {**badges.DEFAULTS, 'happywan-prime': '', 'happywan': 'hot'}
-        edits = {model: tag for model, tag in current.items() if model not in (*badges.HAPPYWAN_MODELS, badges.NANO_BANANA_3)}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.AUDIO_MODEL_IDS, *badges.HAPPYWAN_MODELS, badges.NANO_BANANA_3)}
         edits['suno'] = 'new'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
@@ -124,8 +125,17 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_nano3_admin_save_preserves_its_current_badge(self):
         current = {**badges.DEFAULTS, badges.NANO_BANANA_3: ''}
-        edits = {model: tag for model, tag in current.items() if model != badges.NANO_BANANA_3}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.AUDIO_MODEL_IDS, badges.NANO_BANANA_3)}
         edits['gemini-nano-banana-2.1'] = 'hot'
+        expected = {**current, **edits}
+        self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
+                                        {'ok': True, 'revision': 9, 'badges': expected}]
+        self.assertEqual(self.post({'revision': 8, 'badges': edits}).json['badges'], expected)
+
+    def test_pre_audio_admin_save_preserves_current_audio_badge(self):
+        current = {**badges.DEFAULTS, 'seed-audio-1.5': 'hot'}
+        edits = {model: tag for model, tag in current.items() if model not in badges.AUDIO_MODEL_IDS}
+        edits['suno'] = 'new'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
                                         {'ok': True, 'revision': 9, 'badges': expected}]

@@ -8,7 +8,7 @@ export default function SeedAudioVoices(props) {
   const scope=JSON.stringify([props.connection.identity,seedAudioConnectionScope(props.connection)]);
   return <VoiceLibrary key={scope} {...props}/>;
 }
-function VoiceLibrary({values,onChange,connection,referenceCount=0,onBusyChange}) {
+function VoiceLibrary({values,onChange,connection,referenceCount=0,hasImage,onBusyChange}) {
   const [open,setOpen]=useState(false),[tab,setTab]=useState('preset'),[preset,setPreset]=useState('');
   const [voices,setVoices]=useState([]),[page,setPage]=useState(1),[more,setMore]=useState(false);
   const [sample,setSample]=useState(null),[sampleUrl,setSampleUrl]=useState(''),[description,setDescription]=useState('');
@@ -30,6 +30,7 @@ function VoiceLibrary({values,onChange,connection,referenceCount=0,onBusyChange}
   },[open,tab,list,canManage]);
   const selected=values.voices||[];
   function addVoice(url,name) {
+    if(hasImage){setNotice('参考图片须单独使用，请先移除参考图片。');return;}
     if(!seedAudioUrl(url,true)||!(/^(speaker:\/\/|file:\/\/voice-)/.test(url))){setNotice('请输入有效的预置音色 ID。');return;}
     if(selected.some(x=>x.url===url)){setNotice('此音色已加入。');return;}
     if(referenceCount+selected.length>=6){setNotice('音色和参考音频合计最多 6 项。');return;}

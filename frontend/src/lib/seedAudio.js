@@ -233,9 +233,33 @@ export async function uploadSeedAudioReference(file,options={}) {
   const local=url.origin===globalThis.location?.origin && url.pathname.startsWith('/api/seed-audio/references/local/');
   if (url.username||url.password||(!local && (url.protocol!=='https:' || !url.pathname.startsWith('/storage/v1/object/upload/sign/')))) throw new Error('素材上传地址无效。');
   const timeout=AbortSignal.timeout(240000);
-  const res=await fetch(url.href,{method:'PUT',headers:{'Content-Type':ticket.content_type || body.content_type,'x-upsert':'false'},
-    body:file,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:options.signal?AbortSignal.any([options.signal,timeout]):timeout});
-  if (!res.ok) throw new Error('素材上传未完成，请重新添加。');
+  const type=ticket.content_type || body.content_type;
+  const headers={'x-upsert':'false'};
+  let upload=file;
+  if (local) headers['Content-Type']=type;
+  else {
+    upload=new FormData();
+    upload.append('cacheControl','3600');
+    upload.append('',file.type===type?file:file.slice(0,file.size,type),body.filename);
+  }
+  let res;
+  try {
+    res=await fetch(url.href,{method:'PUT',headers,body:upload,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+      signal:options.signal?AbortSignal.any([options.signal,timeout]):timeout});
+  } catch(error) {
+    if(options.signal?.aborted)throw error;
+    throw new Error(timeout.aborted?'上传超时，请重试或使用公网素材链接。':'无法连接素材存储，请重试或使用公网素材链接。');
+  }
+  if (!res.ok) {
+    let response={};
+    try {response=await res.json();} catch {/* The storage gateway can return HTML. */}
+    const code=Number(response.statusCode || res.status);
+    const reason=String(response.code || response.error || '');
+    if (code===413 || /EntityTooLarge|PayloadTooLarge|SizeLimit/i.test(reason)) throw new Error('文件超过存储上传上限。请压缩、裁剪，或使用可播放的公网链接。');
+    if (code===415 || /InvalidMimeType/i.test(reason)) throw new Error('存储不接受此文件格式。请转换为素材入口标注的格式后重试。');
+    if ([401,403].includes(code) || /InvalidJWT|SignatureExpired/i.test(reason)) throw new Error('上传凭证无效或已过期，请重新选择文件。');
+    throw new Error('素材上传失败（HTTP '+res.status+'）。请重新选择文件，或使用公网素材链接。');
+  }
   const data=await seedAudioApi('/references/complete',{...options,body:{upload_ticket:ticket.upload_ticket}});
   if (data.reference?.kind!==body.kind || !seedAudioUrl(data.reference?.url)) throw new Error('素材回执无效，请重新添加。');
   const reference={...data.reference,name:file.name};

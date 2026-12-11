@@ -66,7 +66,7 @@ export default function CreationCanvasAudio({ project, node, scope, user, authHe
   const quote = pricing.quote;
   const outputs = canvasNodeDownloads(project, node);
   const reusable = outputs.filter(item => ["audio", "video"].includes(item.kind));
-  const mediaKinds = values.mode === "reference" ? ["video", "audio", "image"] : [values.mode === "dubbing" ? "video" : "audio"];
+  const mediaKinds = values.mode === "reference" ? ["audio", "image", "video"] : [values.mode === "dubbing" ? "video" : "audio"];
   const service = { ...connection, ...access, authHeaders, config, identity: scope.owner };
   const uploadChanged = busy => setUploads(count => Math.max(0, count + (busy ? 1 : -1)));
   let validation = "";
@@ -145,7 +145,8 @@ export default function CreationCanvasAudio({ project, node, scope, user, authHe
           return source && <div key={edge.id}>{source.title}{source.type === "prompt" && source.text && <small>{source.text}</small>}</div>;
         })}</div>}
       <SeedAudioForm key={connectionScope} values={values} onChange={changeValues} references={inputs.references} onReferencesChange={changeReferences}
-        mediaSlot={<SeedAudioMedia key={values.mode} kinds={mediaKinds} references={direct} onChange={changeReferences} connection={service} onBusyChange={uploadChanged}/>}
+        mediaSlot={<SeedAudioMedia key={values.mode} kinds={mediaKinds} references={direct} onChange={changeReferences}
+          connection={service} onBusyChange={uploadChanged} connected={inputs.connected} voiceCount={values.voices?.length || 0}/>}
         connection={service} onBusyChange={uploadChanged} disabled={pending || working} showPrompt/>
     </fieldset>
     {configError && <p role="alert">{configError} <button onClick={() => setRetry(n => n + 1)}>重读配置</button></p>}

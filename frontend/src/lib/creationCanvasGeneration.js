@@ -36,7 +36,7 @@ function imageEndpoint(headers) {
 export function canvasModelOptions(kind, context = {}) {
   const option = (value, name) => {
     const badge = (context.modelBadges ?? DEFAULT_MODEL_BADGES)[value];
-    return { value, label: badge && Object.hasOwn(BADGE_LABELS,badge) ? name + ' · ' + BADGE_LABELS[badge] : name };
+    return { value, label: name, ...(badge && Object.hasOwn(BADGE_LABELS,badge) && { badge }) };
   };
   if (kind === 'video') {
     const connection = context.videoConnection || {};

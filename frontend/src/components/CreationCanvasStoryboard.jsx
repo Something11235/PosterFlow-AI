@@ -7,6 +7,7 @@ import {
   setShotModel, setShotParam, setShotPrompt, setShotReference, setStoryboardScript, storyboardPlan, updateStoryboardShot,
 } from "../lib/creationCanvasStoryboard";
 import CanvasNodeParameters from "./CanvasNodeParameters";
+import ModelPicker from "./ModelPicker";
 import PromptAssistButton from "./PromptAssistButton";
 import useCanvasNodeMedia from "./useCanvasNodeMedia";
 import "./creationCanvasStoryboard.css";
@@ -164,10 +165,10 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
             disabled={pending || aiBusy || (action !== "draft" && !promptNode.text?.trim())}
             onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">Prompt Patterns + ZenStory</span> · 按 Token 计费</small></div>
         </div>
-        <div className="cs-setup"><label className="cs-field"><span>{modes[kind]}模型</span><select value={quote.model || ""} disabled={pending || !quote.options?.length}
-          onChange={event => { const model = event.target.value; onEdit(current => setShotModel(current, shot.id, kind, model, context)); }}>
-          {!quote.options?.some(option => option.value === quote.model) && <option value={quote.model || ""}>{quote.model || "选择模型"}</option>}
-          {quote.options?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
+        <div className="cs-setup"><div className="cs-field"><span>{modes[kind]}模型</span>
+          <ModelPicker aria-label={modes[kind] + "模型"} value={quote.model || ""} options={quote.options || []}
+            disabled={pending || !quote.options?.length}
+            onChange={model => onEdit(current => setShotModel(current, shot.id, kind, model, context))}/></div>
         <CanvasNodeParameters title={(shot.title || "当前镜头") + " · " + modes[kind]} quote={quote} disabled={pending}
           onChange={(key,value) => onEdit(current => setShotParam(current, shot.id, kind, key, value, context))}/>
         </div>

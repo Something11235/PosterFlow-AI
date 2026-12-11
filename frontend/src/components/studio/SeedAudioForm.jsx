@@ -4,6 +4,7 @@ import { defaultSeedAudio, SEED_AUDIO_FORMATS, SEED_AUDIO_INCLUDES, SEED_AUDIO_L
 import { AUDIO_MODELS, DEFAULT_AUDIO_MODEL, getAudioModel } from '../../lib/audioModels.js';
 import SeedAudioMedia from './SeedAudioMedia.jsx';
 import SeedAudioVoices from './SeedAudioVoices.jsx';
+import ModelPicker from '../ModelPicker.jsx';
 import './seed-audio.css';
 
 const modes=[['reference','视频配声',Video],['text','文字配音',Mic2],['dubbing','视频翻配',Clapperboard],['separate','音轨分离',Split]];
@@ -46,18 +47,22 @@ export default function SeedAudioForm({values,onChange,references=[],onReference
   const include=v.include || [];
   const hasVideo=references.some(ref=>ref.kind==='video')||v.mode==='dubbing';
   const audioCount=references.filter(ref=>ref.kind==='audio').length;
+  const hasImage=references.some(ref=>ref.kind==='image');
   const subtitle=v.custom_subtitle?[{kind:'subtitle',url:v.custom_subtitle,name:'译文字幕'}]:[];
   const inputMode=v.custom_subtitle?'subtitle':v.glossaries?.length?'glossary':translationInput;
-  const localKinds=v.mode==='reference'?['video','audio','image']:v.mode==='dubbing'?['video']:['audio'];
+  const localKinds=v.mode==='reference'?['audio','image','video']:v.mode==='dubbing'?['video']:['audio'];
   function changeTranslation(kind) {setTranslationInput(kind);update({custom_subtitle:'',glossaries:kind==='glossary'?[{source:'',target:''}]:[]});}
   return <fieldset className="seed-form" disabled={disabled}><legend className="sr-only">音频设置</legend>
-    <label>音频模型<select value={modelId} onChange={e=>changeModel(e.target.value)}>
-      {!model?.available && <option value={modelId} disabled>原模型暂不可用</option>}
-      {AUDIO_MODELS.filter(item=>item.available).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-    </select></label>
+    <div className="seed-fields"><label htmlFor={id+'model'}>音频模型</label>
+      <ModelPicker id={id+'model'} aria-label="音频模型" value={modelId} disabled={disabled} onChange={changeModel}
+        options={[
+          ...(!model?.available ? [{value:modelId,label:'原模型暂不可用',disabled:true}] : []),
+          ...AUDIO_MODELS.filter(item=>item.available).map(item=>({value:item.id,label:item.name,description:item.summary})),
+        ]}/></div>
     <div className="seed-modes" role="group" aria-label="音频创作模式">{modes.filter(([id])=>model?.modes.includes(id)).map(([mode,name,Icon])=><button key={mode} type="button" aria-pressed={v.mode===mode} onClick={()=>changeMode(mode)}><Icon size={18}/>{name}</button>)}</div>
-    {v.mode!=='text'&&(mediaSlot??<SeedAudioMedia key={v.mode} kinds={localKinds} references={references} onChange={onReferencesChange} connection={connection} onBusyChange={onBusyChange} preferredKind={v.reference_kind} onKindChange={kind=>update({reference_kind:kind})}/>)}
-    {v.mode==='reference'&&<SeedAudioVoices values={v} onChange={onChange} connection={connection} referenceCount={audioCount} onBusyChange={onBusyChange}/>}
+    {v.mode!=='text'&&(mediaSlot??<SeedAudioMedia key={v.mode} kinds={localKinds} references={references} onChange={onReferencesChange}
+      connection={connection} onBusyChange={onBusyChange} voiceCount={v.voices?.length||0}/>)}
+    {v.mode==='reference'&&<SeedAudioVoices values={v} onChange={onChange} connection={connection} referenceCount={audioCount} hasImage={hasImage} onBusyChange={onBusyChange}/>}
     {showPrompt && v.mode!=='dubbing'&&<label className="seed-script" htmlFor={id+'script'}><span>{labels[v.mode]}<small>{Array.from(v.prompt||'').length} / 10000</small></span>
       <textarea id={id+'script'} aria-describedby={scriptHints[v.mode] ? id+'script-hint' : undefined}
         rows={5} maxLength={20000} value={v.prompt||''} onChange={e=>update({prompt:e.target.value})} placeholder={scripts[v.mode]}/>

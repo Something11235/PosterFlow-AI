@@ -12,15 +12,18 @@ except ModuleNotFoundError:
 IMAGE_MODEL_IDS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", *(model for model in MODELS if not model.startswith("gpt-image-2.6-")))
 MUSIC_MODEL_IDS = ("suno", "flowmusic")
 VIDEO_MODEL_IDS = (*HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
-MODEL_IDS = (*IMAGE_MODEL_IDS, *MUSIC_MODEL_IDS, *VIDEO_MODEL_IDS)
+AUDIO_MODEL_IDS = ("seed-audio-1.5",)
+MODEL_IDS = (*IMAGE_MODEL_IDS, *MUSIC_MODEL_IDS, *VIDEO_MODEL_IDS, *AUDIO_MODEL_IDS)
 DEFAULTS = {model: "hot" if model.startswith("gpt-image-2.6-") else "new" if model.startswith("seedream-") else "" for model in MODEL_IDS}
 DEFAULTS[SEEDANCE25_FLASH_MODEL] = "hot"
 DEFAULTS.update(dict.fromkeys(HAPPYWAN_MODELS, "new"))
 NANO_BANANA_3 = "gemini-nano-banana-3"
 DEFAULTS[NANO_BANANA_3] = "new"
-PRE_NANO_3_IDS = set(MODEL_IDS) - {NANO_BANANA_3}
+DEFAULTS[AUDIO_MODEL_IDS[0]] = "new"
+PRE_AUDIO_IDS = set(MODEL_IDS) - set(AUDIO_MODEL_IDS)
+PRE_NANO_3_IDS = PRE_AUDIO_IDS - {NANO_BANANA_3}
 PRE_HAPPYWAN_IDS = PRE_NANO_3_IDS - set(HAPPYWAN_MODELS)
-SUPPORTED_KEY_SETS = (set(MODEL_IDS), PRE_NANO_3_IDS, PRE_HAPPYWAN_IDS, PRE_HAPPYWAN_IDS - {SEEDANCE25_FLASH_MODEL},
+SUPPORTED_KEY_SETS = (set(MODEL_IDS), PRE_AUDIO_IDS, PRE_NANO_3_IDS, PRE_HAPPYWAN_IDS, PRE_HAPPYWAN_IDS - {SEEDANCE25_FLASH_MODEL},
                       set(IMAGE_MODEL_IDS), set(IMAGE_MODEL_IDS) - {NANO_BANANA_3})
 
 
@@ -81,7 +84,7 @@ def create_model_badge_blueprint(server):
         try:
             badges = validate_badges(data)
         except ValueError:
-            return jsonify(success=False, error="请为每款模型选择无、新或热，并重新加载有效版本后保存。", code="MODEL_BADGES_INVALID"), 400
+            return jsonify(success=False, error="请为每款模型选择无、NEW 或 HOT，并重新加载有效版本后保存。", code="MODEL_BADGES_INVALID"), 400
         if set(badges) != set(MODEL_IDS):
             # Preserve badges that an older open admin page could not edit.
             current = read(gateway)

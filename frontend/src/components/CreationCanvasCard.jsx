@@ -9,6 +9,7 @@ import { CANVAS_ICONS } from "./creationCanvasIcons";
 import CanvasNodeParameters from "./CanvasNodeParameters";
 import CanvasReferenceContent from "./CanvasReferenceContent";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
+import ModelPicker from "./ModelPicker";
 
 export default function CreationCanvasCard({
   node, projectId, owner, position, selected, connectSource, list, quote, inputs, outgoing, staleFrame, menuOpen,
@@ -79,11 +80,8 @@ export default function CreationCanvasCard({
       </div>}
     </div>
     {isGeneration && quote && <div className="cc-node-model">
-      <select aria-label={`${node.title}的模型`} title={quote.model} value={quote.model || ""} disabled={isPending || working || !quote.options.length}
-        onChange={event => onModelChange(node.id, event.target.value)}>
-        {!quote.options.some(option => option.value === quote.model) && <option value={quote.model || ""}>{quote.model || "请选择模型"}</option>}
-        {quote.options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-      </select>
+      <ModelPicker aria-label={`${node.title}的模型`} value={quote.model || ""} disabled={isPending || working || !quote.options.length}
+        onChange={model => onModelChange(node.id, model)} options={quote.options} className="cc-model-picker"/>
     </div>}
     {isGeneration && quote && <CanvasNodeParameters title={node.title} quote={quote} disabled={isPending || working}
       onModelChange={model => onModelChange(node.id, model)} onChange={(key, value) => onParamChange(node.id, quote.model, key, value)} />}

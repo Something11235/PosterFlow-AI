@@ -103,10 +103,9 @@
 .cc-node-contents video { background: #080d14; object-fit: contain; }
 .cc-upload-progress { height: 100%; overflow: auto; padding: 0 6px 4px; }
 .cc-node-model { flex: none; display:flex; align-items:center; gap:5px; justify-content:space-between; overflow:hidden; padding:2px 9px; border-top:1px solid #293647; font-size:10px; color:#b3c2d4; line-height:1.5; white-space:nowrap; }
-.cc-node-model span { flex:none; color:#bcccde; }
-.cc-node-model select { flex: 1; min-width: 0; min-height: 26px; padding: 2px 0; font: inherit; font-size: 11px; color: #dee9fa; background: #141f2e; border: 0; border-radius: 3px; cursor: pointer; text-overflow: ellipsis; }
-.cc-node-model select:focus-visible { outline: 2px solid var(--cc-node-color); outline-offset: -2px; }
-.cc-node-model select:disabled { color: #a9b6c6; cursor: default; }
+.cc-node-model .cc-model-picker { min-height: 26px; padding: 2px 0; font-size: 11px; background: transparent; border: 0; border-radius: 3px; }
+.cc-node-model .cc-model-picker:focus-visible { outline: 2px solid var(--cc-node-color); outline-offset: -2px; }
+.cc-node-model .cc-model-picker > span { display: flex; align-items: center; flex-wrap: wrap; }
 .cc-node:is(.cc-kind-image,.cc-kind-video) { height: 218px; }
 .cc-param-strip { display: flex; align-items: center; gap: 6px; padding: 3px 7px; border-top: 1px solid #293647; }
 .cc-param-strip .cc-param-field { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; font-size: 10px; color: #aabbd0; white-space: nowrap; }

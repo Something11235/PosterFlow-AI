@@ -17,7 +17,7 @@ const idList = options => options.map(({ value }) => value);
 
 test('HappyWan models lead the list and canvas settings follow frame and reference task constraints', () => {
   assert.deepEqual(canvasModelOptions('video').slice(0,2), [
-    {value:'happywan-prime',label:'HappyWan Prime · 新'}, {value:'happywan',label:'HappyWan Standard · 新'},
+    {value:'happywan-prime',label:'HappyWan Prime',badge:'new'}, {value:'happywan',label:'HappyWan Standard',badge:'new'},
   ]);
   for (const model of ['happywan-prime','happywan']) {
     const settings = params => canvasGenerationSettings({kind:'video',model,params});

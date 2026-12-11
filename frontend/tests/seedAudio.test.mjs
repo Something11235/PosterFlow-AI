@@ -145,3 +145,27 @@ test('signed uploads of local files use the site for signing and completion, and
   assert.equal(JSON.parse(calls[2][1].body).upload_ticket,'fixture');
   assert.throws(()=>seedAudioFile(new File(['x'],'untrusted.exe'),'video'),/格式/);
 });
+
+test('cloud uploads send signed multipart bytes and surface the storage size limit',async t=>{
+  const file=new File(['sample'],'reference.mp4',{type:'application/octet-stream'});
+  const signed='https://storage.example.com/storage/v1/object/upload/sign/references/sample?token=fixture';
+  let reject=false, complete=0;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    if(url.endsWith('/uploads'))return Response.json({signed_url:signed,upload_ticket:'fixture',content_type:'video/mp4'});
+    if(url===signed){
+      assert.equal(options.method,'PUT');
+      assert.equal(options.credentials,'omit');
+      assert.equal(new Headers(options.headers).has('Content-Type'),false);
+      assert.equal(options.body.get('cacheControl'),'3600');
+      assert.equal(options.body.get('').type,'video/mp4');
+      assert.equal(await options.body.get('').text(),'sample');
+      return reject?Response.json({error:'EntityTooLarge',statusCode:'413'},{status:400}):new Response('');
+    }
+    complete++;
+    return Response.json({reference:{kind:'video',url:'https://storage.example.com/finished.mp4'}});
+  });
+  assert.equal((await uploadSeedAudioReference(file,{...customService,kind:'video'})).name,file.name);
+  reject=true;
+  await assert.rejects(uploadSeedAudioReference(file,{...customService,kind:'video'}),/存储上传上限/);
+  assert.equal(complete,1);
+});

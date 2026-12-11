@@ -57,6 +57,23 @@ def output():
 
 
 class ContractTests(unittest.TestCase):
+    def test_voice_sample_rejection_gets_a_specific_public_message(self):
+        service = Mock(standard_service=True)
+        upstream = {
+            "error": {
+                "type": "invalid_request_error",
+                "message": "The voice sample was rejected. Use a wav or mp3 file with clear speech. private-marker",
+            }
+        }
+        service.send.return_value = (400, {}, json.dumps(upstream))
+        with self.assertLogs(api.logger, "WARNING") as warnings, self.assertRaises(api.MusicError) as failure:
+            api.request_api("POST", "/audios/voices", service, payload={"url": INPUT})
+        self.assertEqual(failure.exception.code, api.VOICE_SAMPLE_REJECTED)
+        self.assertEqual(failure.exception.status, 400)
+        self.assertIn("2–30 秒", str(failure.exception))
+        self.assertNotIn("private-marker", str(failure.exception))
+        self.assertNotIn("private-marker", " ".join(warnings.output))
+
     def test_custom_service_paths_and_default_identity(self):
         default = connections.Connection.personal("fixture", connections.GENERATION + "/", connections.QUERY)
         self.assertEqual(default.scope_digest(), hashlib.sha256(b"fixture").hexdigest())
