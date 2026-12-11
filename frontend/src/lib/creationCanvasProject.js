@@ -134,6 +134,13 @@ function projectAssetIds(project) {
     }
     for (const output of node.run?.outputs || []) if (output.assetId) ids.add(output.assetId);
   }
+  for (const entry of project.projectLibrary || []) {
+    for (const version of entry.versions) if (version.assetId) ids.add(version.assetId);
+  }
+  const film = project.film;
+  for (const item of [...(film?.clips || []), film?.voice, film?.music, film?.captions]) {
+    if (item?.source?.assetId) ids.add(item.source.assetId);
+  }
   return ids;
 }
 
@@ -144,12 +151,17 @@ async function releaseRemovedAssets(tx, owner, before, saved) {
   }
 }
 
-export function updateCanvasProject(owner, id, change) {
+export function updateCanvasProject(owner, id, change, blobs = []) {
   return access(owner, [PROJECTS, ASSETS], "readwrite", async tx => {
     const current = assertProject(await request(tx.objectStore(PROJECTS).get(projectKey(owner, id))));
     const before = projectAssetIds(current);
     const runs = new Map(current.nodes.filter(node => node.run).map(node => [node.id, node.run]));
-    const next = change(current) ?? current;
+    const added = [];
+    for (const blob of blobs) {
+      if (!(blob instanceof Blob) || !blob.size) throw new Error("素材内容为空，请重新选择。");
+      added.push(await storeBlob(tx, owner, id, blob));
+    }
+    const next = change(current, added) ?? current;
     if (typeof next.then === "function") throw new Error("项目修改应在本地事务内同步完成。");
     const kept = new Set(next.nodes.map(n => n.id));
     for (const [nodeId, run] of runs) {
@@ -171,7 +183,7 @@ export function updateCanvasProject(owner, id, change) {
       return { ...node, run: retainedRun, ...(run.assetId ? { assetId: run.assetId } : {}) };
     });
     const saved = await writeProject(tx, current, { ...next, nodes });
-    await releaseRemovedAssets(tx, owner, before, saved);
+    await releaseRemovedAssets(tx, owner, [...before, ...added], saved);
     return saved;
   });
 }

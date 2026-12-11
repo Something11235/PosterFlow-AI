@@ -190,7 +190,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
 }
 
 export default function CreationCanvasStoryboard({
-  project, owner, generationContext, textConfigured, onEdit, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack,
+  project, owner, generationContext, textConfigured, onEdit, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack, onAddToFilm, onShowLibrary,
 }) {
   const { script, shots } = getStoryboard(project);
   const [activeId, setActiveId] = useState(null);
@@ -205,6 +205,7 @@ export default function CreationCanvasStoryboard({
   const gate = useRef(false);
   const active = (activeId === "last" ? shots.at(-1) : shots.find(shot => shot.id === activeId)) || shots[0];
   const selectedIds = shots.filter(shot => chosen.includes(shot.id)).map(shot => shot.id);
+  const finishedIds = shots.filter(shot=>chosen.includes(shot.id)&&getShotNodes(project,shot).video?.run?.status==="completed").map(shot=>shot.id);
   const plan = storyboardPlan(project, selectedIds, kind, generationContext);
   const problem = plan.items.some(item => item.error);
   const proposal = project.textProposal;
@@ -292,6 +293,7 @@ export default function CreationCanvasStoryboard({
             <ShotEditor key={active.id} project={project} owner={owner} context={generationContext} shot={active}
               index={shots.indexOf(active)} kind={kind} setKind={setKind} onEdit={onEdit} onAssist={requestText} aiBusy={aiBusy}/>
             <div className="cs-shot-actions">
+              {onShowLibrary && <button type="button" onClick={onShowLibrary}>打开项目素材库</button>}
               <button type="button" disabled={active === shots[0]} onClick={() => { setActiveId(active.id); onEdit(current => moveStoryboardShot(current, active.id, -1)); }}><ArrowUp size={14}/>上移</button>
               <button type="button" disabled={active === shots.at(-1)} onClick={() => { setActiveId(active.id); onEdit(current => moveStoryboardShot(current, active.id, 1)); }}><ArrowDown size={14}/>下移</button>
               {removeId !== active.id ? <button type="button" className="cs-remove" onClick={() => setRemoveId(active.id)}><Trash2 size={14}/>移出分镜表</button>
@@ -306,8 +308,11 @@ export default function CreationCanvasStoryboard({
     </div>
     <footer className="cs-generate-bar">
       <div><ListChecks size={17}/><strong>已选 {selectedIds.length} 镜</strong>{selectedIds.length > 0 && <span>{modes[kind]} · {summary}</span>}</div>
+      <div className="cs-finish-actions">{onAddToFilm && <button type="button" disabled={!finishedIds.length||Boolean(working)}
+        onClick={()=>void perform("film",()=>onAddToFilm(finishedIds))}>{working==="film"?"正在准备…":`加入成片${finishedIds.length?"（"+finishedIds.length+" 镜）":""}`}</button>}
       <button type="button" className="cs-accent" disabled={!selectedIds.length || Boolean(working)} onClick={() => setReview({kind,shotIds:selectedIds,plan})}>
         {working === "generate" ? "正在提交…" : "查看生成清单"}</button>
+      </div>
     </footer>
     {review && <GenerateReview snapshot={review} latest={plan} working={working === "generate"} onClose={() => setReview(null)} onConfirm={confirmGeneration}/>}
   </section>;

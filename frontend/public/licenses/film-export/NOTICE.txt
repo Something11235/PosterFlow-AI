@@ -1,0 +1,11 @@
+PosterFlow film export uses Mediabunny 1.66.7 and @mediabunny/aac-encoder 1.66.7.
+Both packages are distributed under the Mozilla Public License 2.0. See mediabunny-MPL-2.0.txt.
+
+Unmodified package source and release
+https://github.com/Vanilagy/mediabunny/tree/58f25e184a75d9a83406c5d2e5c20d385aee325f
+https://www.npmjs.com/package/mediabunny/v/1.66.7
+https://www.npmjs.com/package/@mediabunny/aac-encoder/v/1.66.7
+
+The AAC extension includes the LGPL build of FFmpeg. See ffmpeg-LGPL-2.1.txt and ffmpeg-license.md.
+The upstream AAC package documents the corresponding source and how to rebuild or replace its FFmpeg WebAssembly module.
+https://github.com/Vanilagy/mediabunny/tree/58f25e184a75d9a83406c5d2e5c20d385aee325f/packages/aac-encoder

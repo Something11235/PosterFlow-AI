@@ -96,6 +96,7 @@
 .cs-generate-bar { justify-content: space-between; gap: 12px; padding: 12px clamp(14px,2.3vw,34px); background: #182434; border-top: 1px solid #35485e; }
 .cs-generate-bar>div { flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--cs-blue); }
 .cs-generate-bar span { color: var(--cs-muted); font-variant-numeric: tabular-nums; }
+.cs-generate-bar .cs-finish-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cs-generate-bar>button { flex: none; }
 .cs-proposal { margin-top: 12px; border-color: #365575; padding: 12px 15px; background: #142235; }
 .cs-proposal header,.cs-proposal footer { gap: 8px; flex-wrap: wrap; }

@@ -13,6 +13,7 @@
     "preview:studio": "node ../scripts/preview-studio.mjs"
   },
   "dependencies": {
+    "@mediabunny/aac-encoder": "1.66.7",
     "@supabase/supabase-js": "^2.116.0",
     "@tailwindcss/vite": "^4.3.3",
     "@vercel/analytics": "^2.0.1",
@@ -23,6 +24,7 @@
     "jszip": "3.10.2",
     "libheif-js": "1.23.5",
     "lucide-react": "^1.29.0",
+    "mediabunny": "1.66.7",
     "pdfjs-dist": "6.5.438",
     "pptxgenjs": "4.0.1",
     "qrcode.react": "^4.2.0",

@@ -218,7 +218,7 @@
  .cc-heading h1 { font-size: 17px; }.cc-project-actions { gap: 4px; }
  .cc-saved { font-size: 10px; gap: 1px; }.cc-tool-button { min-width: 39px; min-height: 42px; justify-content: center; padding: 4px; background: transparent; border: none; }.cc-tool-button span { display: none; }
  .cc-tour-trigger { gap: 4px; }.cc-tour-trigger span { display: inline; }
- .cc-workspace-modes { width: 100%; }.cc-workspace-modes button { flex: 1; min-height: 40px; }
+ .cc-workspace-modes { width: 100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }.cc-workspace-modes button { min-height: 40px; padding-inline:8px; }
  .cc-toolbar { padding: 6px 10px; }.cc-toolbar-set { gap: 6px; }.cc-count { font-size: 10px; }.cc-view-buttons button { padding: 8px 7px; }
  .cc-heading button { min-height: 26px; }.cc-add { min-height: 40px; }.cc-card-list { grid-template-columns: 1fr; }
  .cc-card-list .cc-node { height: 235px; }.cc-card-list .cc-node-contents textarea { font-size: 16px; }

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Folder, FolderOpen, LoaderCircle, Plus, Save, Workflow, X } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Film, Folder, FolderOpen, Layers, LoaderCircle, Plus, Save, Workflow, X } from "lucide-react";
 import {
   cancelPreparingCanvasRun, claimCanvasRun, connectCanvasNodes, createCanvasProject, extractCanvasTailFrame, finishCanvasRun,
   getCanvasAsset, listCanvasProjects, loadCanvasProject, openOrCreateCanvasProject, putCanvasAsset,
@@ -26,7 +26,12 @@ import CanvasPromptWriter from "./CanvasPromptWriter";
 import useCanvasTextAssistant from "./useCanvasTextAssistant";
 import { canvasNodePrompt, storyboardItemSignature, storyboardPlan } from "../lib/creationCanvasStoryboard";
 import { incomingNodes, initialCanvasFields, moveCanvasNode, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
+import { appendFilmSources, getCanvasFilm, storyboardFilmSources } from "../lib/canvasFilm";
+import { prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia";
 import "./creationCanvas.css";
+
+const CreationCanvasFilm=lazy(()=>import("./CreationCanvasFilm"));
+const CreationCanvasProjectLibrary=lazy(()=>import("./CreationCanvasProjectLibrary"));
 
 function replaceNode(project, id, patch) {
   return { ...project, nodes: project.nodes.map(node => node.id === id ? { ...node, ...patch } : node) };
@@ -128,14 +133,16 @@ export default function CreationCanvasWorkspace({
     if (alive.current) setNotice(error?.message || String(error || "操作失败"));
   }, []);
 
-  const edit = useCallback((mutate) => {
+  const edit = useCallback((mutate, blobs = [], expectedId = "") => {
     const id = projectRef.current?.id;
+    if (expectedId && id !== expectedId) return Promise.reject(new Error("已切换项目，请回到原项目后重试。"));
     if (!id) return Promise.resolve();
     setSaving(current => current + 1);
-    const work = queuedWrites.current.then(() => updateCanvasProject(owner, id, mutate));
+    const work = queuedWrites.current.then(() => updateCanvasProject(owner, id, mutate, blobs));
     queuedWrites.current = work.catch(() => {});
-    return work.then(next => { receive(next); if (alive.current) setSaveFailed(false); }).catch(error => {
+    return work.then(next => { receive(next); if (alive.current) setSaveFailed(false); return next; }).catch(error => {
       if (alive.current && /空间|存储|保存|database|quota/i.test(error.message)) setSaveFailed(true);
+      if (expectedId) throw error;
       report(error);
     }).finally(() => { if (alive.current) setSaving(count => Math.max(0, count - 1)); });
   }, [owner, receive, report]);
@@ -528,10 +535,26 @@ export default function CreationCanvasWorkspace({
   if (!project) return <section className="cc-loading" aria-live="polite"><Workflow size={22} />{loadError || "正在打开创作画布…"}{loadError && <button onClick={() => { setLoadError(""); setRetry(n => n + 1); }}>重新打开</button>}</section>;
 
   const downloadScope = { owner, projectId: project.id, imageOptions: { authenticated: generationContext.authenticated, headers: generationContext.authHeaders } };
-  const boardOpen = project.canvasView === "storyboard";
+  const view = project.canvasView || "graph";
+  const boardOpen = view === "storyboard";
   const switchView = view => {
-    if ((view === "storyboard") !== boardOpen) return edit(p => ({ ...p, canvasView: view }));
+    if (view !== project.canvasView) return edit(p => ({ ...p, canvasView: view }));
   };
+  const editProjectMedia = (change,blobs) => edit(change,blobs,project.id);
+  async function addStoryboardToFilm(ids) {
+    const inUse = new Set(getCanvasFilm(project).clips.map(clip=>clip.source.shotId));
+    const sources = storyboardFilmSources(project,ids).filter(source=>!inUse.has(source.shotId));
+    if (!sources.length) {
+      await editProjectMedia(p=>({...p,canvasView:"film"}));
+      return;
+    }
+    const prepared=[];
+    for (const source of sources) {
+      try {prepared.push(await prepareFilmSource(source,downloadScope));}
+      catch (error) {throw new Error("「"+source.title+"」"+error.message);}
+    }
+    await savePreparedFilmMedia(editProjectMedia,prepared,(p,media)=>({...appendFilmSources(p,media),canvasView:"film"}));
+  }
   const writingNode = writer?.projectId === project.id ? writer.id : null;
   const audioNode = audioEditor?.projectId === project.id && project.nodes.find(node => node.id === audioEditor.id && node.type === "audio");
   const aiNode = project.textProposal?.input.nodeId;
@@ -542,8 +565,10 @@ export default function CreationCanvasWorkspace({
         <div className="cc-heading"><h1>AI 创作画布</h1><button onClick={showProjects} title={project.name}><Folder size={13} /><span>{project.name}</span><ChevronDown size={13} /></button></div>
       </div>
       <div className="cc-workspace-modes" role="group" aria-label="工作区视图">
-        <button type="button" data-canvas-guide="graph" aria-pressed={!boardOpen} onClick={() => switchView("graph")}><Workflow size={18}/><span>节点画布</span></button>
+        <button type="button" data-canvas-guide="graph" aria-pressed={view==="graph"} onClick={() => switchView("graph")}><Workflow size={18}/><span>节点画布</span></button>
         <button type="button" data-canvas-guide="storyboard" aria-pressed={boardOpen} onClick={() => switchView("storyboard")}><Clapperboard size={18}/><span>分镜工作台</span></button>
+        <button type="button" aria-pressed={view==="film"} onClick={() => switchView("film")}><Film size={18}/><span>成片工作台</span></button>
+        <button type="button" aria-pressed={view==="library"} onClick={() => switchView("library")}><Layers size={18}/><span>项目素材库</span></button>
       </div>
       <div className="cc-project-actions"><span className="cc-saved" role="status">{saving ? <LoaderCircle size={14} /> : saveFailed ? <X size={14}/> : <Check size={14} />}{saving ? "保存中" : saveFailed ? "保存失败" : "已存本机"}</span>
         <button className="cc-tool-button" data-canvas-guide="export" aria-label="批量导出" title="批量导出" onClick={() => setExportOpen(true)}><Archive size={16} /><span>批量导出</span></button>
@@ -569,7 +594,13 @@ export default function CreationCanvasWorkspace({
       })} onRun={displayed => runAudio(audioNode.id, audioNode.run?.requestId || null, displayed)}/>}
     {tourOpen && <CreationCanvasTour steps={boardOpen ? storyboardGuide : graphGuide} onDismiss={closeTour} />}
     {boardOpen ? <CreationCanvasStoryboard key={project.id} project={project} owner={owner} generationContext={generationContext} textConfigured={textAI.configured} onEdit={edit} onBack={() => switchView("graph")}
+      onAddToFilm={addStoryboardToFilm} onShowLibrary={()=>switchView("library")}
       onGenerate={generateShots} onTextAction={textAI.start} onApplyProposal={textAI.apply} onDismissProposal={() => textAI.apply()}/> :
+    (view==="film"||view==="library") ? <Suspense fallback={<div className="cc-loading" role="status">正在打开工作台…</div>}>
+      {view==="film" ? <CreationCanvasFilm key={project.id} project={project} scope={downloadScope} onEdit={editProjectMedia}
+        onStoryboard={()=>switchView("storyboard")}/> :
+        <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}/>}
+    </Suspense> :
     <CreationCanvasGraph key={project.id} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
       onOpenAudio={id => setAudioEditor({ projectId: project.id, id })} onVideoAudio={openVideoAudio}
       onExtract={extractFrame} onNextShot={addNextShot} onError={report} onEdit={edit} onModelChange={changeNodeModel} onParamChange={changeNodeParam}
