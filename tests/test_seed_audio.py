@@ -811,7 +811,8 @@ class RouteTests(unittest.TestCase):
                 "/api/seed-audio/voices", json={"file": good, "description": "样本"}, headers=KEY
             )
             self.assertEqual(created.status_code, 201, created.json)
-            self.assertEqual(upstream.call_args.kwargs["payload"]["file"], good)
+            self.assertEqual(upstream.call_args.kwargs["files"]["file"], ("voice.wav", wav(), "audio/wav"))
+            self.assertEqual(upstream.call_args.kwargs["files"]["description"], (None, "样本"))
             self.assertEqual(
                 self.client.get("/api/seed-audio/voices/voice-fixture", headers=KEY).json["voice"][
                     "reference"

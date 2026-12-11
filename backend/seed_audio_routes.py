@@ -404,19 +404,23 @@ def create_blueprint(server):
             raw = payload()
         if set(raw) - {"file", "url", "description"} or ("file" in raw) == ("url" in raw):
             api.invalid("请提供一个音色样本文件或链接。")
-        params = {}
-        if "file" in raw:
-            content, _ = api.decode_audio(raw["file"], api.MAX_FILE, voice=True)
-            params["file"] = base64.b64encode(content).decode()
-        else:
-            params["url"] = api.media(raw["url"], "voice")
         desc = raw.get("description", "")
         if not isinstance(desc, str):
             api.invalid("音色说明须为文字。")
-        if desc:
-            params["description"] = desc
         server.enforce_rate_limit("seed-audio-register", owner, 20, 60)
-        v = voice_info(api.request_api("POST", "/audios/voices", service, payload=params))
+        if "file" in raw:
+            content, _ = api.decode_audio(raw["file"], api.MAX_FILE, voice=True)
+            extension, mime = ("wav", "audio/wav") if content.startswith(b"RIFF") else ("mp3", "audio/mpeg")
+            files = {"file": (f"voice.{extension}", content, mime)}
+            if desc:
+                files["description"] = (None, desc)
+            upstream = api.request_api("POST", "/audios/voices", service, files=files)
+        else:
+            params = {"url": api.media(raw["url"], "voice")}
+            if desc:
+                params["description"] = desc
+            upstream = api.request_api("POST", "/audios/voices", service, payload=params)
+        v = voice_info(upstream)
         if mode == "platform":
             Store().voice(owner, v["id"])
         return jsonify(success=True, voice=v), 201
