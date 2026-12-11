@@ -32,10 +32,11 @@ export function initialCanvasFields(name = "我的分镜项目") {
   const prompt = newCanvasNode("prompt", 0, 214);
   const image = newCanvasNode("image", 298, 107, "生成分镜图");
   const video = newCanvasNode("video", 596, 107, "生成视频镜头");
-  const frame = newCanvasNode("frame", 894, 107, "提取尾帧");
-  const edges = [[reference, image], [prompt, image], [image, video], [video, frame]]
+  const frame = newCanvasNode("frame", 894, 0, "提取尾帧");
+  const audio = newCanvasNode("audio", 894, 214);
+  const edges = [[reference, image], [prompt, image], [image, video], [video, frame], [video, audio]]
     .map(([from, to]) => ({ id: crypto.randomUUID(), from: from.id, to: to.id }));
-  return { name, nodes: [reference, prompt, image, video, frame], edges };
+  return { name, nodes: [reference, prompt, image, video, frame, audio], edges };
 }
 
 export function incomingNodes(project, nodeId) {

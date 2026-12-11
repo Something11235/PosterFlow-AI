@@ -280,6 +280,25 @@ def voice_rejection_details(data):
     ) or "-"
 
 
+def voice_validation_reason(data):
+    error = data.get("error") if isinstance(data, dict) else None
+    message = error.get("message") if isinstance(error, dict) else None
+    if not isinstance(message, str) or len(message) > 400:
+        return "-"
+    clauses = re.split(r"[.;。；\r\n]", message)
+    validation_words = re.compile(
+        r"^(?:[A-Za-z0-9_ '\",():\-]+|[\u3400-\u9fffA-Za-z0-9_ ，、‘’“”'\",():：\-]+)$"
+    )
+    allowed = []
+    for clause in clauses:
+        item = clause.strip()
+        if not item or not validation_words.fullmatch(item) or re.search(r"[A-Za-z0-9_-]{18,}", item):
+            continue
+        if re.search(r"sample|audio|voice|file|input|upload|样本|音频|文件", item,re.I):
+            allowed.append(item[:160])
+    return " | ".join(allowed[:2]) or "-"
+
+
 def request_api(method, path, service, *, payload=None, files=None, params=None):
     service = Connection(service) if isinstance(service, str) else service
     try:
@@ -312,6 +331,8 @@ def request_api(method, path, service, *, payload=None, files=None, params=None)
             if method == "POST" and path == "/audios/voices" and service.standard_service:
                 code, signals = voice_rejection_details(data)
                 logger.warning("Seed Audio voice registration rejected: http=%s code=%s signals=%s", effective, code, signals)
+                if effective == 400 and code == "invalid_request_error":
+                    logger.warning("Seed Audio voice validation: %s", voice_validation_reason(data))
             if effective in (400, 422) and path == "/audios/generations" and failure_code(data) == SPEECH_REQUIRED:
                 raise MusicError(SPEECH_REQUIRED, REASONS[SPEECH_REQUIRED], effective)
             message = {

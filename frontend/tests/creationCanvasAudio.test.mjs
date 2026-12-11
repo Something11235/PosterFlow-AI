@@ -5,12 +5,27 @@ import { canvasBatchDownloads, canvasDownloadName, canvasNodeDownloads, readCanv
 import { canvasInputInfo, readCanvasReference } from "../src/lib/creationCanvasMedia.js";
 import { connectCanvasNodes } from "../src/lib/creationCanvasProject.js";
 import { buildSeedAudioRequest, defaultSeedAudio, seedAudioConnectionScope } from "../src/lib/seedAudio.js";
+import { incomingNodes, initialCanvasFields } from "../src/components/creationCanvasLayout.js";
 
 const audio = { id: "sound", title: "声音", type: "audio", audioValues: { ...defaultSeedAudio(), prompt: "脚步声" } };
 const video = { id: "clip", title: "镜头", type: "video", run: { status: "completed", requestId: "v1", duration: 20, duration_ms: 12875, url: "https://cdn.example/a.mp4" } };
 const prompt = { id: "words", title: "台词", type: "prompt", text: "街角" };
 const base = { id: "project", nodes: [video, audio, prompt], edges: [] };
 const withClip = connectCanvasNodes(connectCanvasNodes(base, "clip", "sound"), "words", "sound");
+
+test("the initial canvas gives video separate tail-frame and audio branches", () => {
+  const project = initialCanvasFields("测试项目");
+  assert.equal(project.nodes.length, 6);
+  assert.equal(project.edges.length, 5);
+  const frameNode = project.nodes.find(node => node.type === "frame");
+  const audioNode = project.nodes.find(node => node.type === "audio");
+  const videoNode = project.nodes.find(node => node.type === "video");
+  assert.deepEqual(incomingNodes(project, frameNode.id), [videoNode]);
+  assert.deepEqual(incomingNodes(project, audioNode.id), [videoNode]);
+  assert.equal(audioNode.x, frameNode.x);
+  assert.ok(audioNode.y > frameNode.y);
+  assert.equal(audioNode.audioValues.mode, "reference");
+});
 const receipt = { job: {status: "completed"}, result: {
   audios: [{ url: "https://cdn.example/output/1", type: "speaker" }, { url: "https://cdn.example/output/2", type: "sfx" }],
   video_url: "https://cdn.example/remux.mp4", output_format: "ogg_opus", duration_ms: 4000,
