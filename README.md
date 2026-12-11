@@ -112,7 +112,7 @@ Seed Audio 1.5 可以根据文字生成对白、音效和配乐，参考视频�
 
 平台积分在提交时按当前任务的预计用量预留。视频配声和翻配按所选视频时长估算，文字配音按文稿、时间标记和语速估算，音轨分离按源音频时长和预计轨数估算。素材或文稿尚未就绪时，页面会提示需要补充的内容。完成后按供应商实际美元费用 × 7 ÷ 0.38 × 1.2 结算，向上取到 0.5 积分，差额多退少补。分轨按输出轨道的计费时长合计。选择「自定义服务」可填写个人 API Key 和兼容 Seed Audio 1.5 的 HTTPS 生成接口。任务查询地址可留空自动推导，也可自填同域名的地址模板。费用由所选服务结算，网站积分消耗为零。
 
-自托管时，在服务端设置 `APIMART_AUDIO_API_KEY`，并为该 Key 开通 `seed-audio-1.5`。应用仓库中的音频任务和临时素材清理迁移后即可使用平台积分模式。后台对账入口为 `POST /api/seed-audio/reconcile`，调度端以 `SEED_AUDIO_RECONCILE_SECRET` 作 Bearer 凭证。
+平台音频默认使用服务端的 `APIMART_MUSIC_API_KEY`。需要单独配置时，可设置 `APIMART_AUDIO_API_KEY` 覆盖。所用 Key 须开通 `seed-audio-1.5`。应用仓库中的音频任务和临时素材清理迁移后即可使用平台积分模式。后台对账入口为 `POST /api/seed-audio/reconcile`，调度端以 `SEED_AUDIO_RECONCILE_SECRET` 作 Bearer 凭证。
 
 ### 创作素材：常用角色与画风，下次直接用
 

@@ -81,6 +81,10 @@ def voice_info(data):
     }
 
 
+def platform_audio_key():
+    return os.getenv("APIMART_AUDIO_API_KEY", "").strip() or os.getenv("APIMART_MUSIC_API_KEY", "").strip()
+
+
 def create_blueprint(server):
     bp = Blueprint("seed_audio", __name__, url_prefix="/api/seed-audio")
     refs = References(server)
@@ -140,7 +144,7 @@ def create_blueprint(server):
             ):
                 api.invalid("平台模式不接受自定义服务凭据。")
             user = server.require_authenticated_user()
-            key = os.getenv("APIMART_AUDIO_API_KEY", "").strip()
+            key = platform_audio_key()
             if not key or local_db():
                 raise api.MusicError("SEED_AUDIO_NOT_CONFIGURED", "平台音频服务或积分账本尚未配置。", 503)
             account = server.SupabaseGateway().rpc("get_account_snapshot", {"p_user_id": user.id})
@@ -193,7 +197,7 @@ def create_blueprint(server):
         return jsonify(
             success=True,
             model=api.MODEL,
-            platform_configured=bool(os.getenv("APIMART_AUDIO_API_KEY", "").strip())
+            platform_configured=bool(platform_audio_key())
             and not local_db()
             and is_supabase_configured(),
             references_configured=refs.available,
@@ -328,7 +332,7 @@ def create_blueprint(server):
         ):
             raise api.MusicError("AUTH_REQUIRED", "需要对账凭证。", 401)
         store = Store()
-        service = api.Connection(os.getenv("APIMART_AUDIO_API_KEY", "").strip())
+        service = api.Connection(platform_audio_key())
         if not service.key or store.path:
             raise api.MusicError("SEED_AUDIO_NOT_CONFIGURED", "平台对账服务尚未配置。", 503)
         rows = (

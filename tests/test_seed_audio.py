@@ -346,6 +346,19 @@ class RouteTests(unittest.TestCase):
         with patch.dict("os.environ", {"VERCEL": "1"}):
             self.assertIsNone(seed_audio_store.local_db())
 
+    def test_platform_audio_uses_music_key_when_dedicated_key_is_blank(self):
+        from backend.seed_audio_routes import platform_audio_key
+
+        with patch.dict("os.environ", {"APIMART_AUDIO_API_KEY": " ", "APIMART_MUSIC_API_KEY": " music-fixture "}):
+            self.assertEqual(platform_audio_key(), "music-fixture")
+            with (
+                patch.dict("os.environ", {"SEED_AUDIO_LOCAL_DB": ""}),
+                patch("backend.seed_audio_routes.is_supabase_configured", return_value=True),
+            ):
+                self.assertTrue(self.client.get("/api/seed-audio/config").json["platform_configured"])
+        with patch.dict("os.environ", {"APIMART_AUDIO_API_KEY": "audio-fixture", "APIMART_MUSIC_API_KEY": "music-fixture"}):
+            self.assertEqual(platform_audio_key(), "audio-fixture")
+
     def test_durable_submission_replay_and_independent_key_scope(self):
         with patch.object(
             api, "request_api", return_value=[{"status": "submitted", "task_id": TASK}]
