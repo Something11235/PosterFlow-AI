@@ -26,7 +26,8 @@ except ModuleNotFoundError:
     from seed_audio_store import local_db
     from video_references import mp4_metadata
 
-LIMITS = {"audio": 50 << 20, "video": 200 << 20, "image": 20 << 20, "subtitle": 1 << 20}
+# Keep direct uploads within the project's 50 MiB Storage ceiling.
+LIMITS = {"audio": 50 << 20, "video": 50 << 20, "image": 20 << 20, "subtitle": 1 << 20}
 TYPES = {
     "audio": {
         "mp3": "audio/mpeg",
@@ -191,7 +192,7 @@ class References:
         size = raw.get("size")
         cap = LIMITS[kind] if self.storage else LOCAL_LIMITS[kind]
         if type(size) is not int or not 0 < size <= cap:
-            api.invalid(f"此类上传文件最多 {cap // (1 << 20)} MB。")
+            api.invalid(f"此类上传文件最多 {cap // (1 << 20)} MB。较大的素材可使用可播放的公网链接。")
         if (
             not self.storage
             and local_db()

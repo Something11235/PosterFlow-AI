@@ -944,3 +944,10 @@ class RouteTests(unittest.TestCase):
             response = self.client.post("/api/seed-audio/references/uploads", json=fields, headers=KEY)
             self.assertEqual(response.status_code, 200, response.json)
             self.assertEqual(response.json["signed_url"], INPUT)
+            cap = self.client.get("/api/seed-audio/config").json["upload_limits"]["video"]
+            self.assertEqual(cap, 50 << 20)
+            oversized = {"kind": "video", "filename": "clip.mp4", "size": cap + 1}
+            response = self.client.post("/api/seed-audio/references/uploads", json=oversized, headers=KEY)
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.json["code"], "SEED_AUDIO_INVALID")
+            self.assertIn("50 MB", response.json["error"])

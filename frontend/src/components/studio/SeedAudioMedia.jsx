@@ -96,6 +96,7 @@ function MediaEditor({kinds,references,onChange,connection,onBusyChange,disabled
       <button className="studio-secondary" type="button" disabled={!hasRoom||!url.trim()||Boolean(uploading)} onClick={addUrl}>添加</button></div>}
     {connection.needsLogin&&<p className="seed-note">登录后可上传文件。使用公网 HTTPS 素材链接即可提前查看预估积分。</p>}
     {configure&&<p className="seed-note">应用音频服务配置后即可上传文件。</p>}
+    {mixed&&connection.config?.upload_limits?.video&&<p className="seed-note">视频单份最多上传 {connection.config.upload_limits.video/1024/1024} MB。较大的素材可使用公网链接。</p>}
     {!mixed&&connection.config?.upload_limits?.[kinds[0]]&&<p className="seed-note">{SEED_AUDIO_FILES[kinds[0]].toUpperCase()} · 单份最多 {connection.config.upload_limits[kinds[0]]/1024/1024} MB</p>}
     {uploading&&<p role="status" className="seed-note">正在上传 {uploading}…</p>}{message&&<p role="alert" className="seed-error">{message}</p>}</section>;
 }

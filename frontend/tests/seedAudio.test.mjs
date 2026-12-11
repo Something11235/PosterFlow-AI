@@ -169,3 +169,9 @@ test('cloud uploads send signed multipart bytes and surface the storage size lim
   await assert.rejects(uploadSeedAudioReference(file,{...customService,kind:'video'}),/存储上传上限/);
   assert.equal(complete,1);
 });
+
+test('video upload stops at the storage limit before requesting a signed URL',()=>{
+  const video={name:'reference.mp4',size:50*1024*1024};
+  assert.equal(seedAudioFile(video,'video').size,video.size);
+  assert.throws(()=>seedAudioFile({...video,size:video.size+1},'video'),/50 MB.*公网链接/);
+});

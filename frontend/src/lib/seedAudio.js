@@ -8,7 +8,7 @@ export const SEED_AUDIO_LANGUAGES = {zh:'中文', en:'英语', ja:'日语', ko:'
 export const SEED_AUDIO_INCLUDES = {video_url:'配声成片','subtitles.srt':'目标字幕 SRT','subtitles.jsonl':'目标字幕 JSONL','subtitles_source.srt':'原语言字幕 SRT','subtitles_source.jsonl':'原语言字幕 JSONL'};
 export const SEED_AUDIO_FILES = {audio:'.wav,.mp3,.m4a,.ogg,.flac',image:'.jpg,.jpeg,.png,.webp,.gif',video:'.mp4,.mov,.webm',subtitle:'.srt'};
 const mib = 1024 * 1024;
-const fileLimits = {audio:50*mib,image:20*mib,video:200*mib,subtitle:mib};
+const fileLimits = {audio:50*mib,image:20*mib,video:50*mib,subtitle:mib};
 const connectionEvent = 'posterflow:seed-audio-connection';
 const previousEndpoint='https://api.apimart.ai/v1/audios/generations';
 const standardQuery=endpoint=>(endpoint.endsWith('/audios/generations')
@@ -222,7 +222,8 @@ export function seedAudioFile(file,kind,limits=fileLimits) {
   kind ||= Object.keys(SEED_AUDIO_FILES).find(type=>SEED_AUDIO_FILES[type].split(',').includes(ext));
   if (!Object.hasOwn(SEED_AUDIO_FILES,kind) || !SEED_AUDIO_FILES[kind].split(',').includes(ext)) throw new Error('此文件格式不适用于所选素材类型。');
   const maxBytes=limits?.[kind]??fileLimits[kind];
-  if (!file.size || file.size>maxBytes) throw new Error('文件为空或超过 '+maxBytes/mib+' MB。');
+  if (!file.size) throw new Error('文件为空，请选择有效素材。');
+  if (file.size>maxBytes) throw new Error('文件超过 '+maxBytes/mib+' MB。请压缩素材或使用公网链接。');
   const types={'.wav':'audio/wav','.mp3':'audio/mpeg','.m4a':'audio/mp4','.ogg':'audio/ogg','.flac':'audio/flac','.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.gif':'image/gif','.webp':'image/webp','.mp4':'video/mp4','.mov':'video/quicktime','.webm':'video/webm','.srt':'application/x-subrip'};
   return {filename:file.name,kind,size:file.size,content_type:types[ext]};
 }
