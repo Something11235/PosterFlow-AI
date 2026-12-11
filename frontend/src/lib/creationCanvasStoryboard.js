@@ -50,10 +50,8 @@ function insertShotNodes(project, shot, row = {}, context = {}) {
       if (options.length) {
         const settings = canvasGenerationSettings({ kind, context });
         node.model = settings.model;
-        if (kind === "video" && Number.isInteger(row.duration) && row.duration > 0) {
-          const duration = canvasEffectiveControls(settings).find(control => control.key === "duration");
-          if (duration?.options?.some(option => option.value === row.duration)) node.params = { duration: row.duration };
-        }
+        const params = storyboardDefaults(settings, row);
+        if (Object.keys(params).length) node.params = params;
       }
       next.nodes.push(node);
     }
@@ -61,6 +59,17 @@ function insertShotNodes(project, shot, row = {}, context = {}) {
     column += 1;
   }
   return next;
+}
+
+function storyboardDefaults(settings, { duration, ratio }) {
+  const params = {};
+  for (const control of canvasEffectiveControls(settings)) {
+    const value = control.key === "duration" ? duration : control.label === "画幅" ? ratio : undefined;
+    if (value == null) continue;
+    const match = control.options?.find(option => option.value === value || option.label === value);
+    if (match) params[control.key] = match.value;
+  }
+  return params;
 }
 
 export function addStoryboardShots(project, rows = [{}], context = {}, importId) {
@@ -85,7 +94,7 @@ export function addStoryboardShots(project, rows = [{}], context = {}, importId)
 
 export function repairStoryboardShot(project, shotId, context = {}) {
   const shot = findShot(project, shotId);
-  return insertShotNodes(project, shot, { duration: shot.suggestedDuration }, context);
+  return insertShotNodes(project, shot, { duration: shot.suggestedDuration, ratio: project.workflowTemplate?.ratio }, context);
 }
 
 export function updateStoryboardShot(project, shotId, fields) {
@@ -142,8 +151,10 @@ export function setShotModel(project, shotId, kind, model, context = {}) {
   const target = shotTarget(project, shotId, kind);
   const settings = canvasGenerationSettings({ kind, context, model });
   const refs = incomingNodes(project, target.id).filter(n => n.type !== "prompt").map(canvasInputInfo);
-  validateCanvasInputs(settings, refs, { partial: true });
-  return patchNode(project, target.id, { model, params: {} });
+  const ratio = project.workflowTemplate?.ratio;
+  const params = ratio ? storyboardDefaults(settings, { ratio, duration: findShot(project, shotId).suggestedDuration }) : {};
+  validateCanvasInputs({ ...settings, params: { ...settings.params, ...params } }, refs, { partial: true });
+  return patchNode(project, target.id, { model, params });
 }
 
 export function setShotParam(project, shotId, kind, key, value, context = {}) {

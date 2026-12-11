@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Film, Folder, FolderOpen, Layers, LoaderCircle, Plus, Save, Workflow, X } from "lucide-react";
+import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Film, Folder, FolderOpen, Layers, LoaderCircle, PanelsTopLeft, Plus, Save, Workflow, X } from "lucide-react";
 import {
   cancelPreparingCanvasRun, claimCanvasRun, connectCanvasNodes, createCanvasProject, extractCanvasTailFrame, finishCanvasRun,
   getCanvasAsset, listCanvasProjects, loadCanvasProject, openOrCreateCanvasProject, putCanvasAsset,
@@ -25,6 +25,7 @@ import CreationCanvasStoryboard from "./CreationCanvasStoryboard";
 import CanvasPromptWriter from "./CanvasPromptWriter";
 import useCanvasTextAssistant from "./useCanvasTextAssistant";
 import { canvasNodePrompt, storyboardItemSignature, storyboardPlan } from "../lib/creationCanvasStoryboard";
+import { SHORT_FILM, shortFilmProject } from "../lib/canvasShortFilm.js";
 import { incomingNodes, initialCanvasFields, moveCanvasNode, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
 import { appendFilmSources, getCanvasFilm, storyboardFilmSources } from "../lib/canvasFilm";
 import { prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia";
@@ -32,6 +33,7 @@ import "./creationCanvas.css";
 
 const CreationCanvasFilm=lazy(()=>import("./CreationCanvasFilm"));
 const CreationCanvasProjectLibrary=lazy(()=>import("./CreationCanvasProjectLibrary"));
+const CreationCanvasTemplates = lazy(() => import("./CreationCanvasTemplates"));
 
 function replaceNode(project, id, patch) {
   return { ...project, nodes: project.nodes.map(node => node.id === id ? { ...node, ...patch } : node) };
@@ -68,6 +70,7 @@ export default function CreationCanvasWorkspace({
   const [saveFailed, setSaveFailed] = useState(false);
   const [uploads, setUploads] = useState({});
   const [picker, setPicker] = useState(null);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [writer, setWriter] = useState(null);
   const [audioEditor, setAudioEditor] = useState(null);
@@ -365,21 +368,28 @@ export default function CreationCanvasWorkspace({
     }
   }
 
-  async function generateShots({ kind, shotIds, plan }) {
+  async function generateShots({ kind, shotIds, plan, purpose }) {
     if (batchRunning.current) return;
     const projectId = projectRef.current.id;
     batchRunning.current = true;
     try {
       await queuedWrites.current;
       const latest = await loadCanvasProject(owner, projectId);
+      const template = latest.workflowTemplate?.id === SHORT_FILM.id;
       const checked = storyboardPlan(latest, shotIds, kind, contextRef.current);
       if (!checked.items.length || checked.signature !== plan.signature || checked.items.some(item => item.error)) {
         receive(latest); throw new Error("所选镜头或报价已变化，请重新确认。");
       }
+      if (purpose && (!template || checked.items.some(item => {
+        const status = latest.nodes.find(node => node.id === item.nodeId)?.run?.status;
+        return purpose === "retry" ? status !== "failed" : status === "completed";
+      }))) {
+        receive(latest); throw new Error("镜头状态已更新，请重新核对生成清单。");
+      }
       for (const item of checked.items) {
         if (!alive.current || projectRef.current?.id !== projectId) break;
         const state = await runNode(item.nodeId, item.requestId, item.quote);
-        if (!state || state === "failed") break;
+        if (!state || (state === "failed" && purpose !== "stage")) break;
       }
     } catch (error) { report(error); }
     finally { batchRunning.current = false; }
@@ -532,6 +542,15 @@ export default function CreationCanvasWorkspace({
     } catch (error) { report(error); }
   }
 
+  async function createTemplate(input) {
+    await queuedWrites.current;
+    const next = await createCanvasProject(owner, shortFilmProject(input));
+    select(next);
+    setTemplatesOpen(false);
+    setPicker(null);
+    setNotice("");
+  }
+
   if (!project) return <section className="cc-loading" aria-live="polite"><Workflow size={22} />{loadError || "正在打开创作画布…"}{loadError && <button onClick={() => { setLoadError(""); setRetry(n => n + 1); }}>重新打开</button>}</section>;
 
   const downloadScope = { owner, projectId: project.id, imageOptions: { authenticated: generationContext.authenticated, headers: generationContext.authHeaders } };
@@ -571,6 +590,7 @@ export default function CreationCanvasWorkspace({
         <button type="button" aria-pressed={view==="library"} onClick={() => switchView("library")}><Layers size={18}/><span>项目素材库</span></button>
       </div>
       <div className="cc-project-actions"><span className="cc-saved" role="status">{saving ? <LoaderCircle size={14} /> : saveFailed ? <X size={14}/> : <Check size={14} />}{saving ? "保存中" : saveFailed ? "保存失败" : "已存本机"}</span>
+        <button type="button" className="cc-tool-button cc-templates-trigger" aria-label="创作流程模板" title="创作流程模板" onClick={() => setTemplatesOpen(true)}><PanelsTopLeft size={16}/><span>流程模板</span></button>
         <button className="cc-tool-button" data-canvas-guide="export" aria-label="批量导出" title="批量导出" onClick={() => setExportOpen(true)}><Archive size={16} /><span>批量导出</span></button>
         <button className="cc-tool-button" data-canvas-guide="projects" aria-label="我的项目" title="我的项目" onClick={showProjects}><FolderOpen size={16} /><span>我的项目</span></button>
         <button className="cc-tool-button cc-tour-trigger" data-canvas-guide="help" aria-label="新手指引" title="新手指引" onClick={openTour}><BookOpen size={16}/><span>新手指引</span></button>
@@ -584,6 +604,9 @@ export default function CreationCanvasWorkspace({
     {writingNode && <CanvasPromptWriter key={project.id + writingNode} project={project} nodeId={writingNode} quote={nodeQuote} configured={textAI.configured} onClose={() => setWriter(null)}
       onStart={textAI.start} onDismiss={() => textAI.apply()} onApply={textAI.apply}/>}
     {exportOpen && <CreationCanvasExport key={`export-${project.id}`} project={project} scope={downloadScope} onClose={() => setExportOpen(false)} />}
+    {templatesOpen && <Suspense fallback={<div className="cc-notice" role="status">正在打开创作流程模板…</div>}>
+      <CreationCanvasTemplates onClose={() => setTemplatesOpen(false)} onCreate={createTemplate}/>
+    </Suspense>}
     {audioNode && <CreationCanvasAudio key={audioNode.id} project={project} node={audioNode} scope={downloadScope} user={user} authHeaders={generationContext.authHeaders}
       onClose={() => setAudioEditor(null)} onLogin={audioLogin}
       onCancel={() => cancelPreparingCanvasRun(owner, project.id, audioNode.id, audioNode.run.requestId).then(receive).catch(report)}
@@ -599,7 +622,8 @@ export default function CreationCanvasWorkspace({
     (view==="film"||view==="library") ? <Suspense fallback={<div className="cc-loading" role="status">正在打开工作台…</div>}>
       {view==="film" ? <CreationCanvasFilm key={project.id} project={project} scope={downloadScope} onEdit={editProjectMedia}
         onStoryboard={()=>switchView("storyboard")}/> :
-        <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}/>}
+        <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}
+          onStoryboard={() => switchView("storyboard")}/>}
     </Suspense> :
     <CreationCanvasGraph key={project.id} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
       onOpenAudio={id => setAudioEditor({ projectId: project.id, id })} onVideoAudio={openVideoAudio}
@@ -617,7 +641,9 @@ export default function CreationCanvasWorkspace({
           <p>项目和素材保存在此浏览器。</p>
           <div className="cc-project-list">{recent.map(p => <button key={p.id} onClick={() => switchProject(p.id)}><FolderOpen size={17} /><span>{p.name}</span>{p.id === project.id && <Check size={16} />}</button>)}</div>
           <footer><button onClick={() => { setEntryName(project.name); setPicker("rename"); }}>重命名当前项目</button><button className="cc-primary" onClick={() => { setEntryName(""); setPicker("new"); }}><Plus size={15} />新建项目</button></footer>
-        </> : <form onSubmit={saveName}><label>项目名称<input autoFocus required maxLength={64} value={entryName} onChange={e => setEntryName(e.target.value)} placeholder="输入项目名称" /></label><button className="cc-primary" type="submit"><Save size={15} />保存</button></form>}
+        </> : <form onSubmit={saveName}><label>项目名称<input autoFocus required maxLength={64} value={entryName} onChange={e => setEntryName(e.target.value)} placeholder="输入项目名称" /></label>
+          {picker === "new" && <button type="button" onClick={() => { setPicker(null); setTemplatesOpen(true); }}><PanelsTopLeft size={15}/>使用创作流程模板</button>}
+          <button className="cc-primary" type="submit"><Save size={15} />保存</button></form>}
       </section>
     </div>}
   </section>;

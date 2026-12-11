@@ -1,6 +1,7 @@
 .studio-workspace[data-studio-area="canvas"] { flex: 1; min-height: 0; }
 .studio-workspace[data-studio-area="canvas"] > .studio-scroll { display: flex; flex-direction: column; }
 .cc-workspace {
+  container: canvas-workspace / inline-size;
   --cc-panel: #101823;
   --cc-line: #2d3a4b;
   --cc-muted: #adbacb;
@@ -44,6 +45,7 @@
 .cc-tool-button { gap: 7px; background: #202d3f; border: 1px solid #3a4b60; border-radius: 7px; padding: 7px 11px; font-size: 13px; }
 .cc-tool-button:hover { background: #29394e; }
 .cc-tour-trigger { color: #b5d0ff; border-color: transparent; background: transparent; }
+.cc-templates-trigger { color: #d5e6ff; border-color: #4e6b93; background: #203652; white-space: nowrap; }
 .cc-notice button.cc-text-action { width: auto; padding-inline: 9px; }
 .cc-prompt-writer { margin: auto; max-height: min(85dvh, 720px); overflow: auto; }
 .cc-prompt-writer::backdrop { background: #050910b8; }
@@ -53,7 +55,7 @@
 .cc-prompt-writer textarea { resize: vertical; }
 .cc-writer-options { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cc-prompt-writer small { color: #a6b7cd; }
-@media (max-width: 1100px) {
+@container canvas-workspace (max-width: 1290px) {
   .cc-project-bar { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 12px; padding-block: 10px; }
   .cc-workspace-modes { grid-column: 1/-1; grid-row: 2; justify-self: start; }
   .cc-project-actions { grid-column: 2; grid-row: 1; }

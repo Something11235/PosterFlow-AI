@@ -12,7 +12,7 @@
   font-size:14px;
   min-width:0;
 }
-.cf-workbench :is(button,select,input:not([type=checkbox]):not([type=range]):not([type=file])),.cf-upload {
+.cf-workbench :where(button,select,input:not([type=checkbox]):not([type=range]):not([type=file])),.cf-upload {
   min-height:38px;
   min-width:0;
   padding:6px 10px;
@@ -107,6 +107,6 @@
   .cf-stage,.cl-grid,.cf-tracks { grid-template-columns:minmax(0,1fr); }
   .cf-top>div { flex-wrap:wrap; }
   .cf-viewer { aspect-ratio:5/3; min-height:160px; }
-  .cf-workbench :is(button,select,input:not([type=file]):not([type=checkbox]):not([type=range])),.cf-upload { min-height:42px; }
+  .cf-workbench :where(button,select,input:not([type=file]):not([type=checkbox]):not([type=range])),.cf-upload { min-height:42px; }
   .cf-timeline li>div button { min-height:36px; min-width:36px; }
 }

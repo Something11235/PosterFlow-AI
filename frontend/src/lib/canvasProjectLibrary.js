@@ -1,6 +1,6 @@
 import { getStoryboard, setShotReference } from "./creationCanvasStoryboard.js";
 
-export const PROJECT_ASSET_TYPES = {character:"角色", scene:"场景", prop:"道具"};
+export const PROJECT_ASSET_TYPES = {character:"角色", scene:"场景", prop:"道具", reference:"参考素材"};
 
 export function getProjectLibrary(project) {
   return project?.projectLibrary || [];

@@ -117,6 +117,30 @@
 .cs-total span { color: var(--cs-muted); font-size: 13px; }
 .cs-total strong { font-size: 19px; }
 .cs-review footer { justify-content: flex-end; }
+.cs-template-flow { background: #172434; border: 1px solid #344961; border-radius: 9px; margin-bottom: 12px; }
+.cs-template-heading { display: flex; align-items: center; gap: 10px; padding: 11px 13px; }
+.cs-template-heading > div { flex: 1; min-width: 0; }
+.cs-template-heading h3,.cs-template-heading p { margin: 0; }
+.cs-template-heading p { font-size: 12px; margin-top: 1px; color: var(--cs-muted); }
+.cs-template-heading button,.cs-template-start button:not(.cs-accent),.cs-stages button {
+  background: #1d2e42; color: #d9e7fa; border: 1px solid #405973; border-radius: 5px; padding: 5px 10px; white-space: nowrap;
+}
+.cs-template-start { padding: 12px 13px; border-top: 1px solid #344961; display: grid; gap: 8px; }
+.cs-template-start > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.cs-template-start > small { color: var(--cs-muted); }
+.cs-stages { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); border-top: 1px solid #344961; }
+.cs-stages > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 12px; }
+.cs-stages > div + div { border-inline-start: 1px solid #344961; }
+.cs-stages > div > div { display: grid; }
+.cs-stages small { color: var(--cs-muted); font-size: 12px; }
+.cs-shot-list .cs-retry-shot { flex: none; color: #ffce9e; background: #443023; border: 1px solid #77553b; min-height: 33px; font-size: 12px; padding: 4px 6px; }
+.cs-reviewed-prompt { margin-block: 2px; color: #adc6e9; }
+.cs-reviewed-prompt p { white-space: pre-wrap; color: var(--cs-ink); margin: 4px 0 1px; }
+@media(max-width: 660px) {
+  .cs-stages { grid-template-columns: minmax(0,1fr); }
+  .cs-stages > div + div { border-inline-start: 0; border-top: 1px solid #344961; }
+  .cs-stages button,.cs-template-start button,.cs-template-heading button,.cs-shot-list .cs-retry-shot { min-height: 40px; }
+}
 @media(max-width:850px) {
   .cs-layout { grid-template-columns: minmax(0,1fr); }
   .cs-shot-list { max-height: 230px; }

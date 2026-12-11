@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronDown, Clapperboard, FileText, Film, Image as ImageIcon, ListChecks, Plus, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Clapperboard, FileText, Film, Image as ImageIcon, ListChecks, Plus, RotateCcw, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
 import { displayCredits } from "../lib/credits";
 import { canvasTextReceipt } from "../lib/creationCanvasText";
 import {
-  addStoryboardShots, getShotNodes, getShotQuote, getStoryboard, moveStoryboardShot, removeStoryboardShot, repairStoryboardShot,
+  addStoryboardShots, canvasNodePrompt, getShotNodes, getShotQuote, getStoryboard, moveStoryboardShot, removeStoryboardShot, repairStoryboardShot,
   setShotModel, setShotParam, setShotPrompt, setShotReference, setStoryboardScript, storyboardPlan, updateStoryboardShot,
 } from "../lib/creationCanvasStoryboard";
+import { SHORT_FILM, applyShortFilmShots, shortFilmStage, shortFilmTextInput } from "../lib/canvasShortFilm.js";
 import CanvasNodeParameters from "./CanvasNodeParameters";
 import ModelPicker from "./ModelPicker";
 import PromptAssistButton from "./PromptAssistButton";
@@ -67,6 +68,7 @@ function PromptProposal({ proposal, project, context, onApply, onDismiss, busy }
   const changed = targetPrompt && (targetPrompt.text || "") !== (input.text || "");
   function apply() {
     onApply(current => {
+      if (input.workflowTemplate === SHORT_FILM.id) return applyShortFilmShots(current, context, proposal);
       if (split) return addStoryboardShots(current, proposal.shots, context, proposal.id);
       const currentShot = getStoryboard(current).shots.find(shot => shot.id === input.shotId);
       const currentPrompt = currentShot && getShotNodes(current, currentShot)[input.kind + "Prompt"];
@@ -81,7 +83,7 @@ function PromptProposal({ proposal, project, context, onApply, onDismiss, busy }
     </header>
     {receipt && <small>{receipt}</small>}
     {split ? <ol>{proposal.shots?.map((shot, index) => <li key={index}>
-      <div><strong>{shot.title}</strong>{shot.duration > 0 && <small>{shot.duration} 秒</small>}</div>
+      <div><strong>{shot.title}</strong>{shot.duration > 0 && <small>{input.workflowTemplate === SHORT_FILM.id ? SHORT_FILM.seconds : shot.duration} 秒</small>}</div>
       <p>{shot.description}</p>
       {(shot.camera || shot.imagePrompt || shot.videoPrompt) && <details><summary>查看镜头设计</summary>
         {shot.camera && <p>运镜 · {shot.camera}</p>}{shot.imagePrompt && <p>分镜图 · {shot.imagePrompt}</p>}{shot.videoPrompt && <p>视频 · {shot.videoPrompt}</p>}
@@ -95,14 +97,14 @@ function PromptProposal({ proposal, project, context, onApply, onDismiss, busy }
   </section>;
 }
 
-function GenerateReview({ snapshot, latest, working, onConfirm, onClose }) {
+function GenerateReview({ project, snapshot, latest, working, onConfirm, onClose }) {
   const dialog = useRef(null);
   useEffect(() => {
     const previous = document.activeElement;
     if (!dialog.current.open) dialog.current.showModal();
     return () => previous?.focus?.({preventScroll:true});
   }, []);
-  const { plan, kind } = snapshot;
+  const { plan, kind, purpose } = snapshot;
   const changed = latest.signature !== plan.signature;
   const label = modes[kind];
   const blocked = plan.items.some(item => item.error);
@@ -110,9 +112,10 @@ function GenerateReview({ snapshot, latest, working, onConfirm, onClose }) {
   return <dialog ref={dialog} className="cc-dialog cs-review" aria-label="确认生成清单"
     onCancel={event => { event.preventDefault(); if (!working) onClose(); }}>
     <header><h2>确认生成清单</h2><button type="button" onClick={onClose} disabled={working} aria-label="关闭生成清单"><X size={18}/></button></header>
-    <p>本次将为 {plan.items.length} 个镜头生成{label}。</p>
+    <p>{purpose === "retry" ? `本次只重试「${plan.items[0].title}」的${label}。` : `本次将为 ${plan.items.length} 个镜头生成${label}。`}</p>
     <ul>{plan.items.map(item => <li key={item.shotId}><div><strong>{item.title || "未命名镜头"}</strong>
       <small>{quoteDescription(item.quote, kind)}</small>
+      {purpose && item.nodeId && <details className="cs-reviewed-prompt"><summary>查看本镜内容</summary><p>{canvasNodePrompt(project, item.nodeId)}</p></details>}
       {item.error && <span className="cs-error">{item.error}</span>}</div><b>{item.error ? "待处理" : price(item.quote)}</b></li>)}</ul>
     <div className="cs-total"><span>预计合计</span><strong>{blocked ? "待核价" : ownKey ? "自带 Key" : displayCredits(plan.credits) + " 积分"}</strong>
       {!blocked && !ownKey && plan.reservedCredits > plan.credits && <small>需预留 {displayCredits(plan.reservedCredits)} 积分</small>}
@@ -122,6 +125,34 @@ function GenerateReview({ snapshot, latest, working, onConfirm, onClose }) {
       <button type="button" className="cs-accent" disabled={blocked || changed || working} onClick={onConfirm}>{working ? "正在提交…" : "确认生成" + label}</button>
     </footer>
   </dialog>;
+}
+
+function ShortFilmFlow({ project, shots, busy, aiBusy, hasProposal, onAI, onDraft, onStage, onFilm, onLibrary }) {
+  const film = shortFilmStage(project, "video");
+  const image = shortFilmStage(project, "image");
+  const ratio = project.workflowTemplate.ratio;
+  const configuredDurations = shots.map(shot => getShotNodes(project, shot).video?.params?.duration);
+  const duration = configuredDurations.length && configuredDurations.every(value => value > 0)
+    ? configuredDurations.reduce((total, value) => total + value, 0) + " 秒" : "目标 30 秒";
+  const approved = shots.filter(shot => getShotNodes(project, shot).video?.run?.status === "completed").map(shot => shot.id);
+  return <section className="cs-template-flow" aria-label="短片制作流程">
+    <div className="cs-template-heading"><span className="cs-symbol"><Film size={19}/></span>
+      <div><h3>{SHORT_FILM.label}</h3><p>{ratio} · {shots.length || SHORT_FILM.count} 镜 · {duration}</p></div>
+      {onLibrary && <button type="button" onClick={onLibrary}>项目素材库<ArrowRight size={14}/></button>}</div>
+    {!shots.length ? <div className="cs-template-start">
+      <p>先把故事拆成六镜。草案可以逐镜编辑，确认生成清单后才提交图片或视频任务。</p>
+      <div><button type="button" disabled={busy || hasProposal || !getStoryboard(project).script.trim()} onClick={onDraft}>使用六镜结构草稿</button>
+        <button type="button" className="cs-accent" disabled={aiBusy || !getStoryboard(project).script.trim()} onClick={onAI}><Sparkles size={15}/>AI 拆成六镜</button></div>
+      <small>AI 拆镜按文本用量计费。六镜结构草稿可直接编辑。</small>
+    </div> : <div className="cs-stages">
+      {[["image", image, "分镜图"], ["video", film, "视频镜头"]].map(([kind, stage, title]) => <div key={kind}>
+        <div><strong>{title}</strong><small>{stage.completed}/{shots.length} 已完成{stage.pending ? ` · ${stage.pending} 处理中` : ""}{stage.failed ? ` · ${stage.failed} 失败` : ""}</small></div>
+        <button type="button" disabled={busy || !stage.remaining.length} onClick={() => onStage(kind, stage.remaining)}>核对{kind === "image" ? "分镜图" : "视频"}清单<ArrowRight size={14}/></button>
+      </div>)}
+      <div><div><strong>成片</strong><small>{approved.length} 镜可加入</small></div>
+        <button type="button" disabled={busy || !approved.length} onClick={() => onFilm(approved)}>加入已完成镜头<ArrowRight size={14}/></button></div>
+    </div>}
+  </section>;
 }
 
 function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdit, onAssist, aiBusy }) {
@@ -193,9 +224,10 @@ export default function CreationCanvasStoryboard({
   project, owner, generationContext, textConfigured, onEdit, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack, onAddToFilm, onShowLibrary,
 }) {
   const { script, shots } = getStoryboard(project);
+  const shortFilm = project.workflowTemplate?.id === SHORT_FILM.id;
   const [activeId, setActiveId] = useState(null);
   const [chosen, setChosen] = useState([]);
-  const [kind, setKind] = useState("image");
+  const [kind, setKind] = useState(shortFilm ? "video" : "image");
   const [shotCount, setShotCount] = useState("");
   const [review, setReview] = useState(null);
   const [working, setWorking] = useState("");
@@ -207,6 +239,7 @@ export default function CreationCanvasStoryboard({
   const selectedIds = shots.filter(shot => chosen.includes(shot.id)).map(shot => shot.id);
   const finishedIds = shots.filter(shot=>chosen.includes(shot.id)&&getShotNodes(project,shot).video?.run?.status==="completed").map(shot=>shot.id);
   const plan = storyboardPlan(project, selectedIds, kind, generationContext);
+  const reviewLatest = review && storyboardPlan(project, review.shotIds, review.kind, generationContext);
   const problem = plan.items.some(item => item.error);
   const proposal = project.textProposal;
   const boardProposal = proposal && !proposal.input?.nodeId;
@@ -236,11 +269,16 @@ export default function CreationCanvasStoryboard({
     setChosen(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id]);
   }
   function confirmGeneration() {
-    if (!review || review.plan.signature !== plan.signature) return;
+    if (!review || review.plan.signature !== reviewLatest.signature) return;
     void perform("generate", async () => {
       setReview(null);
       await onGenerate(review);
     });
+  }
+
+  function openReview(kind, shotIds, purpose) {
+    if (gate.current || !shotIds.length) return;
+    setReview({ kind, shotIds, purpose, plan: storyboardPlan(project, shotIds, kind, generationContext) });
   }
 
   return <section className="cs-workbench" aria-label="分镜工作台">
@@ -249,17 +287,26 @@ export default function CreationCanvasStoryboard({
       {onBack && <button className="cs-back" type="button" onClick={onBack}><ArrowLeft size={15}/>返回节点画布</button>}
     </header>
     <div className="cs-body">
+      {shortFilm && <ShortFilmFlow project={project} shots={shots} busy={Boolean(working || project.textRequest)}
+        aiBusy={aiBusy} hasProposal={Boolean(proposal)} onLibrary={onShowLibrary}
+        onAI={() => requestText(shortFilmTextInput(project))}
+        onDraft={() => void perform("draft", async () => {
+          await onEdit(current => applyShortFilmShots(current, generationContext));
+          setScriptOpen(false);
+        })}
+        onStage={(kind, ids) => openReview(kind, ids, "stage")}
+        onFilm={ids => void perform("film", () => onAddToFilm(ids))}/>}
       <section className="cs-script">
         <button type="button" className="cs-script-toggle" aria-expanded={scriptOpen} onClick={() => setScriptOpen(open => !open)}>
           <FileText size={17}/><strong>创作剧本</strong>{!scriptOpen && script && <span>{script}</span>}<ChevronDown size={16}/></button>
         {scriptOpen && <div className="cs-script-body">
           <DraftField purpose="text" multiline label="剧本内容" maxLength={16000} value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
             rows={3} placeholder="粘贴一段剧本或故事梗概，AI 可以把它拆成逐镜可编辑的草案。"/>
-          <div className="cs-script-foot"><small><span title="short-drama-storyboard">技能 · ZenStory</span> · 按 Token 计费</small>
+          {(!shortFilm || shots.length > 0) && <div className="cs-script-foot"><small><span title="short-drama-storyboard">技能 · ZenStory</span> · 按 Token 计费</small>
             <div className="cs-split-settings"><label>镜头数<select aria-label="拆分镜头数" value={shotCount} onChange={event => setShotCount(event.target.value)}>
               <option value="">自动</option>{Array.from({length:16},(_,i) => <option key={i+1} value={i+1}>{i+1} 镜</option>)}
             </select></label><button type="button" className="cs-accent" disabled={aiBusy || !script.trim()}
-              onClick={() => requestText({action:"split",script,...(shotCount && {shot_count:Number(shotCount)})})}><Sparkles size={15}/>AI 拆镜</button></div></div>
+              onClick={() => requestText({action:"split",script,...(shotCount && {shot_count:Number(shotCount)})})}><Sparkles size={15}/>AI 拆镜</button></div></div>}
         </div>}
       </section>
       {boardProposal && <PromptProposal proposal={proposal} project={project} context={generationContext}
@@ -268,7 +315,8 @@ export default function CreationCanvasStoryboard({
       {error && <p className="cs-error" role="alert">{error}</p>}
       <div className="cs-layout">
         <section className="cs-list-panel" aria-label="镜头列表">
-          <header><div><h3>镜头列表</h3><span>{shots.length} 镜</span></div><button type="button" onClick={add} disabled={Boolean(working)}><Plus size={15}/>添加镜头</button></header>
+          <header><div><h3>镜头列表</h3><span>{shots.length} 镜</span></div><button type="button" onClick={add}
+            disabled={Boolean(working || (shortFilm && !shots.length))}><Plus size={15}/>添加镜头</button></header>
           {shots.length ? <>
             <label className="cs-select-all"><input type="checkbox" checked={selectedIds.length === shots.length}
               ref={el => { if (el) el.indeterminate = Boolean(selectedIds.length && selectedIds.length < shots.length); }}
@@ -284,6 +332,9 @@ export default function CreationCanvasStoryboard({
                   <span className="cs-shot-name"><strong>{shot.title || "未命名镜头"}</strong>
                     <small>{shot.suggestedDuration > 0 && shot.suggestedDuration + " 秒 · "}图{runLabel(shotNodes.image)} · 视频{runLabel(shotNodes.video)}</small></span>
                 </button>
+                {shortFilm && Object.keys(modes).map(type => shotNodes[type]?.run?.status === "failed" && <button key={type}
+                  type="button" className="cs-retry-shot" disabled={Boolean(working)} aria-label={`重试镜头 ${i + 1} ${modes[type]}`}
+                  onClick={() => openReview(type, [shot.id], "retry")}><RotateCcw size={14}/>{`重试${modes[type]}`}</button>)}
               </li>;
             })}</ol>
           </> : <p className="cs-list-empty">拆解剧本后，镜头会按故事顺序显示在这里。也可以手动添加第一镜。</p>}
@@ -302,7 +353,7 @@ export default function CreationCanvasStoryboard({
                   <button type="button" onClick={() => perform("remove", async () => { await onEdit(current => removeStoryboardShot(current, active.id)); setRemoveId(null); })}>确认移出</button>
                 </div>}
             </div>
-          </> : <div className="cs-empty-edit"><Clapperboard size={32}/><h3>还没有分镜</h3><button type="button" onClick={add} disabled={Boolean(working)}><Plus size={15}/>手动添加镜头</button></div>}
+          </> : <div className="cs-empty-edit"><Clapperboard size={32}/><h3>还没有分镜</h3>{!shortFilm && <button type="button" onClick={add} disabled={Boolean(working)}><Plus size={15}/>手动添加镜头</button>}</div>}
         </div>
       </div>
     </div>
@@ -310,10 +361,10 @@ export default function CreationCanvasStoryboard({
       <div><ListChecks size={17}/><strong>已选 {selectedIds.length} 镜</strong>{selectedIds.length > 0 && <span>{modes[kind]} · {summary}</span>}</div>
       <div className="cs-finish-actions">{onAddToFilm && <button type="button" disabled={!finishedIds.length||Boolean(working)}
         onClick={()=>void perform("film",()=>onAddToFilm(finishedIds))}>{working==="film"?"正在准备…":`加入成片${finishedIds.length?"（"+finishedIds.length+" 镜）":""}`}</button>}
-      <button type="button" className="cs-accent" disabled={!selectedIds.length || Boolean(working)} onClick={() => setReview({kind,shotIds:selectedIds,plan})}>
+      <button type="button" className="cs-accent" disabled={!selectedIds.length || Boolean(working)} onClick={() => openReview(kind, selectedIds)}>
         {working === "generate" ? "正在提交…" : "查看生成清单"}</button>
       </div>
     </footer>
-    {review && <GenerateReview snapshot={review} latest={plan} working={working === "generate"} onClose={() => setReview(null)} onConfirm={confirmGeneration}/>}
+    {review && <GenerateReview project={project} snapshot={review} latest={reviewLatest} working={working === "generate"} onClose={() => setReview(null)} onConfirm={confirmGeneration}/>}
   </section>;
 }
