@@ -73,7 +73,7 @@ export function canvasAudioResult(data) {
   const job = data?.job || {};
   const billing = { ...(job.billing_status && { billingStatus: job.billing_status }),
     ...(job.charged_credits != null && Number.isFinite(Number(job.charged_credits)) && { chargedCredits: Number(job.charged_credits) }) };
-  if (job.status === "failed") return { status: "failed", message: job.error_message || job.message || "音频任务未完成。" };
+  if (job.status === "failed") return { ...billing, status: "failed", message: job.failure_reason || job.error_message || job.message || "音频任务未完成。" };
   if (job.status === "completed") {
     const result = data.result || job.result || {};
     const outputs = seedAudioOutputs(result).flatMap((item, index) => {

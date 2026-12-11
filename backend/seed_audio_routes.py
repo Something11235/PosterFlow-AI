@@ -305,7 +305,7 @@ def create_blueprint(server):
             else:
                 info["warning"] = "任务已生成，正在等待最终计费信息。"
         elif status in ("failed", "cancelled", "canceled"):
-            saved = store.apply(owner, rid, "failed", error=api.failure_code(row.get("error")))
+            saved = store.apply(owner, rid, "failed", error=api.failure_code(row))
         else:
             saved = store.apply(owner, rid, "processing")
         return {**saved, **info}

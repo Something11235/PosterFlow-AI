@@ -60,6 +60,12 @@ test("querying the original submission never generates a second task and honors 
   assert.equal(failed.message, "余额不足");
 });
 
+test("failed audio nodes show the public reason and preserve the refund status", () => {
+  const error = "请在说明中写出要朗读的完整台词。";
+  assert.deepEqual(canvasAudioResult({job:{status:"failed", billing_status:"refunded", charged_credits:0, failure_reason:error}}),
+    {status:"failed", message:error, billingStatus:"refunded", chargedCredits:0});
+});
+
 test("canvas refuses every mismatched credential or route locally and resumes the original task when its connection returns", async t => {
   const original={mode:"own_key",key:"key-of-first-service",endpoint:"https://first.example/v1/audios/generations",
     queryTemplate:"https://first.example/v1/tasks/{task_id}",authType:"bearer"};

@@ -388,6 +388,30 @@ class RouteTests(unittest.TestCase):
         self.assertNotIn(INPUT.encode(), raw)
         self.assertNotIn("试音".encode(), raw)
 
+    def test_missing_speech_error_is_public_for_both_rejection_and_failed_task(self):
+        code = "SpeechContentNotSpecifiedByPrompt"
+        raw_error = {"code": code, "message": "Unpublished provider request metadata"}
+        expected = api.REASONS[api.SPEECH_REQUIRED]
+        with patch.object(
+            connections.Connection, "send", return_value=(400, {}, json.dumps({"error": raw_error}).encode())
+        ):
+            reply = self.send()
+        self.assertEqual(reply.status_code, 400)
+        self.assertEqual(reply.json["code"], api.SPEECH_REQUIRED)
+        self.assertEqual(reply.json["error"], expected)
+        self.assertFalse(reply.json["submission_unknown"])
+
+        self.rid = str(uuid4())
+        with patch.object(api, "request_api", return_value=[{"status": "submitted", "task_id": TASK}]):
+            self.assertEqual(self.send().status_code, 202)
+        wrapped = "all channels failed. Last error: HTTP 400: " + json.dumps({"error": raw_error})
+        with patch.object(api, "request_api", return_value={"status": "failed", "error": {"message": wrapped}}):
+            reply = self.client.get("/api/seed-audio/tasks/" + self.rid, headers=KEY)
+        self.assertEqual(reply.status_code, 200)
+        self.assertEqual(reply.json["job"]["status"], "failed")
+        self.assertEqual(reply.json["job"]["error_code"], api.SPEECH_REQUIRED)
+        self.assertEqual(reply.json["job"]["failure_reason"], expected)
+
     def test_custom_routes_use_one_service_for_jobs_external_voices_and_upload(self):
         calls = []
 

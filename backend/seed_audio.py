@@ -28,16 +28,20 @@ TASK = re.compile(r"[A-Za-z0-9_-]{8,160}")
 SPEAKER = re.compile(r"speaker://[\w.\-]{1,160}")
 RATES = {"text": ".15", "reference": ".15", "reference-video": ".90", "dubbing": ".60", "separate": ".05"}
 MAX_FILE = 15 * 1024 * 1024
+SPEECH_REQUIRED = "SEED_AUDIO_SPEECH_REQUIRED"
 REASONS = {
     "SEED_AUDIO_PROVIDER_FAILED": "音频服务报告任务失败，未提供可识别的具体原因。",
     "SEED_AUDIO_CONTENT_REJECTED": "服务商未通过本次内容审核，请调整提示词或素材。",
     "SEED_AUDIO_INPUT_REJECTED": "服务商未能处理输入素材或参数，请核对格式、时长和音色状态。",
     "SEED_AUDIO_PROVIDER_TIMEOUT": "服务商未在任务期限内完成音频处理。",
+    SPEECH_REQUIRED: "请在说明中写出要朗读的完整台词。如果只需要音效或配乐，请写明「不要对白」，并描述想要的声音。",
 }
 
 
 def failure_code(error):
     text = error_text(error)
+    if "speechcontentnotspecifiedbyprompt" in text.lower():
+        return SPEECH_REQUIRED
     if is_timeout(error):
         return "SEED_AUDIO_PROVIDER_TIMEOUT"
     if re.search(r"moderat|content.?polic|content.?safety|审核|违规", text, re.I):
@@ -280,6 +284,8 @@ def request_api(method, path, service, *, payload=None, files=None, params=None)
             else status
         )
         if effective in (400, 401, 402, 403, 404, 409, 422, 429):
+            if effective in (400, 422) and path == "/audios/generations" and failure_code(data) == SPEECH_REQUIRED:
+                raise MusicError(SPEECH_REQUIRED, REASONS[SPEECH_REQUIRED], effective)
             message = {
                 401: "API Key 无效。",
                 402: "服务商余额不足。",

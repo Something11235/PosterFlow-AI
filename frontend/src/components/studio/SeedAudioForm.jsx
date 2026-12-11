@@ -7,7 +7,11 @@ import SeedAudioVoices from './SeedAudioVoices.jsx';
 import './seed-audio.css';
 
 const modes=[['reference','视频配声',Video],['text','文字配音',Mic2],['dubbing','视频翻配',Clapperboard],['separate','音轨分离',Split]];
-const scripts={reference:'描述镜头中的动作、对白和环境声，例如：[0s:3s] 海浪由远及近，脚步踏上木栈道。',text:'写下对白、旁白与音效。可以用 [0s:3s] 指定时间段。',separate:'例如：提取说话人的对白，将背景音乐与环境音效分别输出。'};
+const scripts={reference:'例如：只添加海浪和脚步声，不要对白。',text:'例如：[0s:3s] 用平静的语气说：“欢迎来到海边。”',separate:'例如：提取说话人的对白，将背景音乐与环境音效分别输出。'};
+const scriptHints={
+  reference:'需要对白或旁白时，请写出完整台词。只做音效或配乐时，可写明「不要对白」。',
+  text:'请写出要朗读的完整台词，可用时间标记指定朗读时段。',
+};
 const labels={reference:'配声说明',text:'声音脚本',separate:'分轨说明'};
 const controls=[['speech_rate','语速',-50,100],['loudness_rate','音量',-50,100],['pitch_rate','音调',-12,12]];
 
@@ -55,7 +59,9 @@ export default function SeedAudioForm({values,onChange,references=[],onReference
     {v.mode!=='text'&&(mediaSlot??<SeedAudioMedia key={v.mode} kinds={localKinds} references={references} onChange={onReferencesChange} connection={connection} onBusyChange={onBusyChange} preferredKind={v.reference_kind} onKindChange={kind=>update({reference_kind:kind})}/>)}
     {v.mode==='reference'&&<SeedAudioVoices values={v} onChange={onChange} connection={connection} referenceCount={audioCount} onBusyChange={onBusyChange}/>}
     {showPrompt && v.mode!=='dubbing'&&<label className="seed-script" htmlFor={id+'script'}><span>{labels[v.mode]}<small>{Array.from(v.prompt||'').length} / 10000</small></span>
-      <textarea id={id+'script'} rows={5} maxLength={20000} value={v.prompt||''} onChange={e=>update({prompt:e.target.value})} placeholder={scripts[v.mode]}/></label>}
+      <textarea id={id+'script'} aria-describedby={scriptHints[v.mode] ? id+'script-hint' : undefined}
+        rows={5} maxLength={20000} value={v.prompt||''} onChange={e=>update({prompt:e.target.value})} placeholder={scripts[v.mode]}/>
+      {scriptHints[v.mode] && <small id={id+'script-hint'} className="seed-note">{scriptHints[v.mode]}</small>}</label>}
     {v.mode==='dubbing'&&<div className="seed-fields"><div className="seed-grid"><label>翻配目标语言<select value={v.target_language} onChange={e=>update({target_language:e.target.value})}>{Object.entries(SEED_AUDIO_LANGUAGES).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select></label>
       <label>对白增强<select value={v.dialogue_enhancement} onChange={e=>update({dialogue_enhancement:e.target.value})}>{[['off','关闭'],['low','低'],['medium','中'],['high','高']].map(([s,label])=><option key={s} value={s}>{label}</option>)}</select></label></div>
       <label>译文来源<select value={inputMode} onChange={e=>changeTranslation(e.target.value)}><option value="">自动翻译</option><option value="glossary">使用术语表</option><option value="subtitle">使用已有 SRT 译文</option></select></label>
