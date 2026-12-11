@@ -18,6 +18,7 @@ import { creditText } from '../../lib/credits';
 import { remapVideoMentions,videoMentionError,videoMentions } from '../../lib/videoMentions';
 import VideoPromptEditor from './VideoPromptEditor';
 import VideoGenerationControls from './VideoGenerationControls';
+import {startVisibleTaskPolling} from '../../lib/taskPolling.js';
 import { OMNI_FLASH, defaultOmniFlash } from '../../lib/omniFlash';
 import OmniFlashControls, { OmniTaskControls } from './OmniFlashControls';
 import './video.css';
@@ -70,7 +71,7 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
   const drafts=jobs.filter(j=>seedance25DraftAvailable(j));
   const current=jobs.find(j=>j.request_id===selected),result=results[selected];
   const canPublishResult = current?.billing_mode === 'platform' && current.status === 'completed' && current.billing_status === 'settled' && current.operation === 'generate';
-  const hasJobs=jobs.length>0;
+  const hasPending=jobs.some(videoShouldPoll);
   const activeCount=jobs.filter(j=>j.operation==='generate' && !['completed','failed','not_submitted'].includes(j.status)).length;
   const uploading=items.some(i=>i.state==='uploading');
   const canUse=Boolean(session && account?.email_verified && account.profile?.status==='active');
@@ -131,18 +132,15 @@ export default function VideoWorkspace({active,identity,authHeaders,session,acco
     finally{if(queryRef.current===c){queryRef.current=null;setQuerying(false);}}
   },[identity,connection,onAccountRefresh]);
   useEffect(()=>{
-    if(!hasJobs)return;
-    let stopped=false,timer;
-    const tick=async()=>{
-      if(stopped)return;
-      if(document.visibilityState==='visible'){
-        const target=jobsRef.current.filter(job=>videoShouldPoll(job) && (!isHappyWan(job.model) || Date.now()-(lastQueried.current.get(job.request_id)||0)>=15000)).sort((a,b)=>(lastQueried.current.get(a.request_id)||0)-(lastQueried.current.get(b.request_id)||0))[0];
-        if(target)await refresh(target.request_id);
-      }
-      if(!stopped)timer=setTimeout(tick,5000);
-    };timer=setTimeout(tick,1500);
-    return()=>{stopped=true;clearTimeout(timer);queryRef.current?.abort();};
-  },[hasJobs,refresh]);
+    if(!hasPending)return;
+    return startVisibleTaskPolling(async()=>{
+      if(queryRef.current)return false;
+      const target=jobsRef.current.filter(job=>videoShouldPoll(job) && (!isHappyWan(job.model) || Date.now()-(lastQueried.current.get(job.request_id)||0)>=15000)).sort((a,b)=>(lastQueried.current.get(a.request_id)||0)-(lastQueried.current.get(b.request_id)||0))[0];
+      if(!target)return false;
+      await refresh(target.request_id);
+      return true;
+    });
+  },[hasPending,refresh]);
   useEffect(()=>{if(active && current?.provider_task_id && !results[selected])refresh(selected);},[active,current?.provider_task_id,selected,results,refresh]);
 
   function readyToAdd(){

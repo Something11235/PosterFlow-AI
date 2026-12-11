@@ -1,18 +1,41 @@
 const cachePrefix = "posterflow-offline-library-";
 const cacheName = cachePrefix + "development";
 const assets = /* build assets */[];
-self.addEventListener("install", event => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(cacheName);
-    await cache.addAll(assets.map(path => new Request(path, { cache: "reload", credentials: "omit" })));
-    await self.skipWaiting();
-  })());
-});
-self.addEventListener("activate", event => {
-  event.waitUntil((async () => {
-    for (const name of await caches.keys()) if (name.startsWith(cachePrefix) && name !== cacheName) await caches.delete(name);
-    await self.clients.claim();
-  })());
+const libraryPath = "/local-works.html";
+const libraryEntry = /* build entry */"";
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
+self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+
+let preparation;
+async function previousCaches() {
+  return (await caches.keys()).filter(name => name.startsWith(cachePrefix) && name !== cacheName).reverse();
+}
+async function cachedAsset(path, cacheNames) {
+  for (const name of cacheNames) {
+    const response = await caches.match(path, {cacheName: name});
+    if (response) return response;
+  }
+}
+async function saveLibrary() {
+  const current = await caches.open(cacheName);
+  if (await current.match(libraryPath)) return;
+  const previous = await previousCaches();
+  const html = await fetch(libraryPath, { cache: "reload", credentials: "omit" });
+  if (!html.ok || !libraryEntry || !(await html.clone().text()).includes(libraryEntry)) return;
+  await Promise.all(assets.filter(path => path !== libraryPath).map(async path => {
+    if (await current.match(path)) return;
+    const response = await cachedAsset(path, previous) || await fetch(path, { credentials: "omit" });
+    if (!response.ok) throw new Error("Offline asset unavailable");
+    await current.put(path, response);
+  }));
+  // Expose the new shell only after all of its assets are available offline.
+  await current.put(libraryPath, html);
+  await Promise.all(previous.slice(1).map(name => caches.delete(name)));
+}
+self.addEventListener("message", event => {
+  if (event.data !== "prepare-offline-library") return;
+  preparation ||= saveLibrary().catch(() => {}).finally(() => { preparation = null; });
+  event.waitUntil(preparation);
 });
 
 self.addEventListener("fetch", event => {
@@ -20,8 +43,12 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (assets.includes(url.pathname)) {
-    event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(url.pathname)) || fetch(request)));
+  if (url.pathname === libraryPath || url.pathname.startsWith("/assets/") && !url.search) {
+    event.respondWith((async () => {
+      const online = await fetch(request).catch(() => null);
+      if (online?.ok || online?.status === 304) return online;
+      return await cachedAsset(url.pathname, [cacheName, ...await previousCaches()]) || online || Response.error();
+    })());
     return;
   }
   if (request.mode !== "navigate" || url.pathname !== "/") return;

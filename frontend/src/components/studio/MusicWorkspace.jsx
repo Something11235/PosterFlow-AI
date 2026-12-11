@@ -13,6 +13,7 @@ import FlowAudioComposer from "./FlowAudioComposer";
 import MusicInspiration from "./MusicInspiration";
 import ModelPicker from "../ModelPicker";
 import { rememberGuestPrompt } from "../../lib/promptHistory";
+import { startVisibleTaskPolling } from "../../lib/taskPolling.js";
 import "./music.css";
 
 const STATUS = { submitting: "正在提交", submitted: "已受理", pending: "等待生成", processing: "生成中", completed: "生成完成", failed: "生成失败", unknown: "状态待确认", submission_unknown: "提交结果待确认" };
@@ -62,7 +63,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   const submissionDetails = useRef(new Map());
   const scope = `${identity}:${mode}:${key}:${endpoint}:${queryTemplate}:${authType}`;
   const activeCount = jobs.filter(job => job.status === "submitting" || musicShouldPoll(job)).length;
-  const hasJobs = jobs.length > 0;
+  const hasPending = jobs.some(musicShouldPoll);
   const queryingRef = useRef(null);
   const forms = useRef({ suno: defaultSuno(), flowmusic: defaultFlow(), custom: { ...defaultSuno(), ...defaultFlow(), model: "custom", custom_model: "", custom_version: "", parameter_format: "suno" } });
   const prompts = useRef({ inspiration: "", custom: "" });
@@ -138,20 +139,16 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   }, [identity, options, onAccountRefresh]);
 
   useEffect(() => {
-    if (!hasJobs) return;
-    let stopped = false, timer;
-    const tick = async () => {
-      if (stopped) return;
-      if (document.visibilityState === "visible") {
-        const waiting = jobsRef.current.filter(job => musicShouldPoll(job));
-        const target = waiting.sort((a,b) => (lastQueried.current.get(a.request_id) || 0) - (lastQueried.current.get(b.request_id) || 0))[0];
-        if (target) await refresh(target.request_id);
-      }
-      if (!stopped) timer = setTimeout(tick, 5000);
-    };
-    timer = setTimeout(tick, 1500);
-    return () => { stopped = true; clearTimeout(timer); queryingRef.current?.abort(); };
-  }, [hasJobs, refresh]);
+    if (!hasPending) return;
+    return startVisibleTaskPolling(async () => {
+      if (queryingRef.current) return false;
+      const waiting = jobsRef.current.filter(musicShouldPoll);
+      const target = waiting.sort((a,b) => (lastQueried.current.get(a.request_id) || 0) - (lastQueried.current.get(b.request_id) || 0))[0];
+      if (!target) return false;
+      await refresh(target.request_id);
+      return true;
+    });
+  }, [hasPending, refresh]);
 
   useEffect(() => {
     if (active && current?.provider_task_id && !results[selected]) refresh(selected);

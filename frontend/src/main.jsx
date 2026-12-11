@@ -4,13 +4,10 @@ import { Analytics } from "@vercel/analytics/react";
 import App from "./App";
 import PwaInstallDialog from "./components/PwaInstallDialog";
 import UsageNoticeGate from "./components/UsageNoticeGate";
+import { registerOfflineLibrary } from "./lib/offlineLibrary.js";
 import "./index.css";
 
-if (import.meta.env.PROD && window.isSecureContext && "serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {
-    // Installation is optional; the online workspace can still open normally.
-  });
-}
+void registerOfflineLibrary();
 
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>

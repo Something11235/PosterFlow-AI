@@ -2116,7 +2116,9 @@ def public_announcements():
             return jsonify({"success": True, "announcements": []})
         limit = min(max(int(request.args.get("limit", 5)), 1), 20)
         announcements = SupabaseGateway().public_announcements(limit)
-        return jsonify(success=True, announcements=[announcement_images.with_image_url(a) for a in announcements])
+        response = jsonify(success=True, announcements=[announcement_images.with_image_url(a) for a in announcements])
+        response.headers["Cache-Control"] = "public, max-age=120"
+        return response
     except (ValueError, SupabaseError) as error:
         # Announcements should never block the image workspace if the optional
         # table has not been migrated yet or the account service is unavailable.

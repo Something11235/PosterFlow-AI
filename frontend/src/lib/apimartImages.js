@@ -1,6 +1,7 @@
 import { apimartImageModel, IMAGE_TIER_MODELS, isRetiredImageModel } from "./provider.js";
 import { imageRefundError } from './imageRefund.js';
 import { imageTransportDiagnostic } from './imageGenerationError.js';
+import { taskPollDelay, waitForTaskPoll } from './taskPolling.js';
 
 export const APIMART_IMAGES_BASE = "/api/apimart-images";
 export const BUYTOKEN_IMAGES_BASE = "/api/buytoken-images";
@@ -14,7 +15,6 @@ export function requestImageModel(body, headers) {
   const values = new Headers(headers);
   return values.get("X-Billing-Mode") === "platform" ? body.platform_model : values.get("X-Provider-Model");
 }
-const sleep = delay => new Promise(resolve => setTimeout(resolve, delay));
 const responseJson = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 async function boundedFetch(url, init, milliseconds) {
@@ -150,10 +150,12 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
       let response = await boundedFetch(`${APIMART_IMAGES_BASE}/segments`, init, 90000);
       if (!response.ok) return response;
       let segment = await response.json();
-      const start = Date.now();
+      const segmentDeadline = Date.now() + Math.min(maxWait, 60000);
+      let segmentPolls = 0;
       while (segment.status !== "completed") {
-        if (!segment.receipt || Date.now() - start > Math.min(maxWait, 60000)) throw new Error("原图准备尚未完成，尚未提交收费编辑，请稍后再试。");
-        await sleep(pollInterval);
+        if (!segment.receipt || !await waitForTaskPoll(taskPollDelay(segmentPolls++, pollInterval), segmentDeadline, init.signal)) {
+          throw new Error("原图准备尚未完成，尚未提交收费编辑，请稍后再试。");
+        }
         response = await boundedFetch(`${APIMART_IMAGES_BASE}/segments/status`, { ...init, body: JSON.stringify({receipt:segment.receipt, platform_model:body.platform_model}) }, 30000);
         if (!response.ok) return response;
         segment = await response.json();
@@ -205,10 +207,10 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
   if (submissionUncertain && (!recoverUnknown || init.signal?.aborted)) return waiting();
   const deadline = Date.now() + maxWait;
   let queryFailures = 0;
+  let queryCount = 0;
   while (pendingState()) {
     if (pendingState().submission_unknown && !recoverUnknown || init.signal?.aborted || Date.now() >= deadline) return waiting();
-    await sleep(Math.min(pollInterval, deadline - Date.now()));
-    if (init.signal?.aborted || Date.now() >= deadline) return waiting();
+    if (!await waitForTaskPoll(taskPollDelay(queryCount++, pollInterval), deadline, init.signal)) return waiting();
     try {
       data = await readImageTask(body.request_id, init.headers, init.signal, model, route, {timeoutMs:Math.min(230000, deadline-Date.now()),allowLegacyFallback:false});
       if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};

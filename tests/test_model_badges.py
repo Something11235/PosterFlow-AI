@@ -38,7 +38,7 @@ class ModelBadgeTests(unittest.TestCase):
         with patch.object(badges, 'is_supabase_configured', return_value=True), patch.object(badges, 'SupabaseGateway', return_value=self.gateway):
             response = self.client.get('/api/model-badges')
         self.assertEqual(set(response.json), {'success', 'revision', 'badges'})
-        self.assertEqual(response.headers['Cache-Control'], 'public, max-age=30')
+        self.assertEqual(response.headers['Cache-Control'], 'public, max-age=300')
         self.assertEqual(self.client.post('/api/model-badges', json={}).status_code, 405)
 
     def test_admin_authentication_is_required_for_read_and_write(self):

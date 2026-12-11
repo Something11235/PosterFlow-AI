@@ -342,6 +342,9 @@ export default function App() {
   const [imageTasksWarning, setImageTasksWarning] = useState('');
   const imageQueries = useRef(new Set());
   const imageTaskSync = useRef(null);
+  const imageTaskSyncAt = useRef(null);
+  const imageTasksVisible = useRef(false);
+  imageTasksVisible.current = imageTasksOpen;
   const imageRecoveryAuthBlocked = useRef(false);
   const [imageRecoveryPaused,setImageRecoveryPaused] = useState(false);
   const closeImageTasks = useCallback(()=>setImageTasksOpen(false),[]);
@@ -398,9 +401,10 @@ export default function App() {
     };
   }, []);
 
+  const accessToken = session?.access_token;
   const authHeaders = useMemo(
-    () => ({ ...CLIENT_HEADERS, ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}) }),
-    [session],
+    () => ({ ...CLIENT_HEADERS, ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }),
+    [accessToken],
   );
 
   useEffect(() => { clearImageUrlCache(); }, [session?.user?.id]);
@@ -454,29 +458,29 @@ export default function App() {
 
   useEffect(() => {
     if (!supabaseConfigured || !supabase) return undefined;
-    let alive = true;
-    supabase.auth.getSession().then(({ data }) => {
+    let alive = true, observedAuthEvent = false;
+    function applySession(event, nextSession) {
       if (!alive) return;
-      sessionRef.current = data.session;
-      setSession(data.session);
-      setAuthReady(true);
-      if (data.session) {
-        syncBackendSession(data.session);
-        refreshAccount(data.session);
-      }
-    }).catch(() => { if (alive) setAuthReady(true); });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      const previous = sessionRef.current;
       sessionRef.current = nextSession;
       setSession(nextSession);
+      setAuthReady(true);
       if (nextSession) {
-        syncBackendSession(nextSession);
-        refreshAccount(nextSession);
+        if (previous?.access_token !== nextSession.access_token) syncBackendSession(nextSession);
+        if (previous?.user?.id !== nextSession.user.id || event === "USER_UPDATED") refreshAccount(nextSession);
       } else {
         accountRequestRef.current += 1;
         setAccount(null);
         setAccountLoading(false);
       }
+    }
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      observedAuthEvent = true;
+      applySession(event, nextSession);
     });
+    supabase.auth.getSession().then(({ data }) => {
+      if (!observedAuthEvent) applySession("INITIAL_SESSION", data.session);
+    }).catch(() => { if (alive) setAuthReady(true); });
     return () => {
       alive = false;
       listener.subscription.unsubscribe();
@@ -618,9 +622,11 @@ export default function App() {
   }, [setStudioArea]);
 
   const captureCompletedImage = useCallback((task, historical = false) => {
-    if ((sessionRef.current?.user?.id || "guest") !== imageTaskStore.identity || imageTaskStoreRef.current !== imageTaskStore) return;
-    captureImageTask(imageTaskStore.identity, task, { authenticated: imageTaskStore.identity !== "guest", headers: authHeaders }, historical);
-  }, [authHeaders, imageTaskStore]);
+    const current = sessionRef.current;
+    if ((current?.user?.id || "guest") !== imageTaskStore.identity || imageTaskStoreRef.current !== imageTaskStore) return;
+    const headers = { ...CLIENT_HEADERS, ...(current?.access_token && { Authorization:`Bearer ${current.access_token}` }) };
+    captureImageTask(imageTaskStore.identity, task, { authenticated: imageTaskStore.identity !== "guest", headers }, historical);
+  }, [imageTaskStore]);
 
   const handleCanvasGenerated = useCallback(({ image, prompt: generatedPrompt, requestId, model, billingMode: resultBillingMode, parameters, createdAt }) => {
     if (imageTaskStoreRef.current !== imageTaskStore) return;
@@ -887,8 +893,8 @@ export default function App() {
     const store=imageTaskStore;
     if(!session?.user?.id){setImageTasksWarning('登录后可同步本人平台任务；当前仅显示本机记录。');return;}
     const running = imageTaskSync.current;
-    if (running?.store === store && running.headers === authHeaders && !running.signal?.aborted) return running.promise;
-    const request = {store, signal, headers:authHeaders};
+    if (running?.store === store && !running.signal?.aborted) return running.promise;
+    const request = {store, signal};
     imageTaskSync.current=request;
     const live=()=>imageTaskSync.current===request && !signal?.aborted && imageTaskStoreRef.current===store && (sessionRef.current?.user?.id||'guest')===store.identity;
     request.promise = (async () => {
@@ -904,6 +910,7 @@ export default function App() {
         const headers = {...CLIENT_HEADERS, Authorization:`Bearer ${data.session.access_token}`, 'X-Billing-Mode':'platform'};
         const result = await listImageTasks(headers, signal);
         if (!live()) return;
+        if (!result.unavailable) imageTaskSyncAt.current = { store, time: Date.now() };
         const waitingIds = store.getSnapshot().filter(task => task.status === "pending").map(task => task.id);
         const selected = syncImageTaskSelection(store, result.jobs, {
           currentStore: imageTaskStoreRef.current,
@@ -925,19 +932,24 @@ export default function App() {
       }
     })();
     return request.promise;
-  },[imageTaskStore,session?.user?.id,authHeaders,refreshAccount,captureCompletedImage]);
+  },[imageTaskStore,session?.user?.id,refreshAccount,captureCompletedImage]);
 
   useEffect(()=>{
     const controller=new AbortController();
-    let timer=null, lastSync=Date.now();
+    let timer=null, lastAttempt=Date.now();
     setImageTasksLoading(false);setImageTasksWarning('');
     void syncImageTasks(controller.signal);
+    const needsSync = () => imageTasksVisible.current ||
+      imageTaskStore.getSnapshot().some(task => task.status === "pending" && !task.active);
     const scheduleSync=()=>{
-      if(document.visibilityState!=='visible' || timer!==null)return;
+      if(document.visibilityState!=='visible' || timer!==null || !needsSync())return;
       timer=setTimeout(()=>{
-        timer=null;lastSync=Date.now();
-        if(!controller.signal.aborted && document.visibilityState==='visible')void syncImageTasks(controller.signal);
-      },Math.max(200,5000-(Date.now()-lastSync)));
+        timer=null;
+        if(!controller.signal.aborted && document.visibilityState==='visible' && needsSync()) {
+          lastAttempt=Date.now();
+          void syncImageTasks(controller.signal);
+        }
+      },Math.max(200,15000-(Date.now()-lastAttempt)));
     };
     window.addEventListener('posterflow:image-tasks',scheduleSync);
     window.addEventListener('online',scheduleSync);
@@ -948,7 +960,12 @@ export default function App() {
       window.removeEventListener('online',scheduleSync);
       document.removeEventListener('visibilitychange',scheduleSync);
     };
-  },[syncImageTasks]);
+  },[imageTaskStore,syncImageTasks]);
+  useEffect(() => {
+    if (!imageTasksOpen) return;
+    const last = imageTaskSyncAt.current;
+    if (last?.store !== imageTaskStore || Date.now() - last.time >= 15000) void syncImageTasks();
+  }, [imageTasksOpen, imageTaskStore, syncImageTasks]);
 
   useEffect(()=>{imageRecoveryAuthBlocked.current=false;setImageRecoveryPaused(false);},[authHeaders,imageTaskStore]);
 

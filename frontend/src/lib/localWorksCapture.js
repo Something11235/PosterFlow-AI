@@ -1,4 +1,5 @@
 import { getAutoSaveSince, hasCapturedLocalWork, putCapturedWork } from "./localWorksStore.js";
+import { prepareOfflineLibrary } from "./offlineLibrary.js";
 
 const listeners = new Map();
 const jobs = new Map();
@@ -96,7 +97,10 @@ async function capture(job) {
     if (!ownerIsCurrent(job)) return;
     const { id, kind, title, prompt, model, parameters, createdAt, filename } = work;
     const metadata = { id, kind, title, prompt, model, parameters, createdAt, filename, type: blob.type, size: blob.size };
-    if (await putCapturedWork(owner, metadata, blob)) notifyLocalWorks(owner);
+    if (await putCapturedWork(owner, metadata, blob)) {
+      notifyLocalWorks(owner);
+      void prepareOfflineLibrary();
+    }
   } catch (error) {
     if (ownerIsCurrent(job)) {
       let message = enabled ? "原文件读取或保存失败。请检查网络、链接有效期和设备空间后重试。" : "浏览器未能读取本机存储设置，请检查存储权限后重试。";

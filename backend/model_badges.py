@@ -52,7 +52,7 @@ def create_model_badge_blueprint(server):
     @bp.after_request
     def headers(response):
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "public, max-age=30" if request.path == "/api/model-badges" and response.status_code == 200 else "private, no-store"
+        response.headers["Cache-Control"] = "public, max-age=300" if request.path == "/api/model-badges" and response.status_code == 200 else "private, no-store"
         return response
 
     def read(gateway):

@@ -4,6 +4,7 @@ import { saveBrowserFile } from '../../lib/browserSave.js';
 import { DEFAULT_AUDIO_MODEL,getAudioModel } from '../../lib/audioModels.js';
 import { buildSeedAudioRequest, defaultSeedAudio, loadSeedAudioConnection, seedAudioAccess, seedAudioApi, seedAudioConnectionScope, seedAudioOutputs, seedAudioPendingIds } from '../../lib/seedAudio.js';
 import { useSeedAudioQuote } from '../../lib/useSeedAudioQuote.js';
+import { startVisibleTaskPolling } from '../../lib/taskPolling.js';
 import SeedAudioConnection from './SeedAudioConnection.jsx';
 import SeedAudioForm from './SeedAudioForm.jsx';
 
@@ -115,19 +116,29 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
     }catch(err){if(alive.current&&!controller.signal.aborted&&manual)setNotice(err.message);}
     finally{requests.current.delete(id);if(manual&&alive.current)setRefreshing(false);}
   },[]);
+  const hasPending=seedAudioPendingIds(jobs).length>0;
   useEffect(()=>{
-    if(!canRead||!active)return;
-    const seen=new Set();
+    if(!canRead||!active||!hasPending)return;
     let cursor=0;
-    const poll=()=>{
-      const {selected:id,jobs:list,results:media}=current.current;
-      const job=list.find(item=>item.request_id===id);
-      if(job?.status==='completed'&&!media[id]&&!seen.has(id)){seen.add(id);void query(id);}
-      const pending=seedAudioPendingIds(list);
-      if(pending.length)void query(pending[cursor++%pending.length]);
+    return startVisibleTaskPolling(async()=>{
+      const pending=seedAudioPendingIds(current.current.jobs).filter(id=>!requests.current.has(id));
+      if(!pending.length)return false;
+      await query(pending[cursor++%pending.length]);
+      return true;
+    });
+  },[canRead,active,hasPending,query]);
+  const selectedCompleted=jobs.some(job=>job.request_id===selected&&job.status==='completed');
+  useEffect(()=>{
+    if(!canRead||!active||!selectedCompleted)return;
+    let attempted=false;
+    const load=()=>{
+      if(attempted||document.visibilityState!=='visible'||current.current.results[selected]||requests.current.has(selected))return;
+      attempted=true;void query(selected);
     };
-    poll();const timer=setInterval(poll,5500);return ()=>clearInterval(timer);
-  },[canRead,active,query,selected]);
+    load();
+    document.addEventListener('visibilitychange',load);
+    return ()=>document.removeEventListener('visibilitychange',load);
+  },[canRead,active,query,selected,selectedCompleted]);
   const activeJobs=jobs.filter(job=>!terminal(job)).length;
   useEffect(()=>{onTaskActivity?.(activeJobs);},[activeJobs,onTaskActivity]);
   const platform=options.mode==='platform';

@@ -1,4 +1,4 @@
-import {useEffect, useSyncExternalStore} from 'react';
+import {useSyncExternalStore} from 'react';
 import {MODEL_BADGE_OPTIONS} from './modelBadgeCatalog.js';
 import {isHappyWan} from './happywan.js';
 
@@ -10,7 +10,8 @@ function defaultBadge(id) {
 }
 export const DEFAULT_MODEL_BADGES = Object.fromEntries(MODEL_BADGE_OPTIONS.map(({ value }) => [value, defaultBadge(value)]));
 let snapshot = {revision: 0, badges: DEFAULT_MODEL_BADGES};
-let pending = null, timer = null, lastRead = 0;
+let pending = null, lastRead = -Infinity;
+const refreshInterval = 5 * 60 * 1000;
 const listeners = new Set();
 
 export function parseModelBadges(data) {
@@ -35,7 +36,7 @@ export function publishModelBadges(data) {
 export async function refreshModelBadges() {
   if (pending) return pending;
   pending = (async () => {
-    const response = await fetch('/api/model-badges', {credentials: 'omit', cache: 'no-store'});
+    const response = await fetch('/api/model-badges', {credentials: 'omit'});
     if (!response.ok) throw new Error('模型角标暂时无法读取。');
     publishModelBadges(await response.json());
     lastRead = Date.now();
@@ -44,23 +45,26 @@ export async function refreshModelBadges() {
 }
 
 function check() {
-  if (Date.now() - lastRead > 30000 && document.visibilityState !== 'hidden') void refreshModelBadges().catch(() => {});
+  if (document.visibilityState !== 'visible' || pending || Date.now() - lastRead < refreshInterval) return;
+  lastRead = Date.now();
+  void refreshModelBadges().catch(() => {});
 }
 function subscribe(listener) {
   listeners.add(listener);
   if (listeners.size === 1) {
     check();
-    timer = setInterval(check, 30000);
     window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
   }
   return () => {
     listeners.delete(listener);
-    if (!listeners.size) { clearInterval(timer); timer = null; window.removeEventListener('focus', check); }
+    if (!listeners.size) {
+      window.removeEventListener('focus', check);
+      document.removeEventListener('visibilitychange', check);
+    }
   };
 }
 const getSnapshot = () => snapshot;
 export function useModelBadges() {
-  const value = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  useEffect(check, []);
-  return value;
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

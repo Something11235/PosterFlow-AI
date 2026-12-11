@@ -25,10 +25,10 @@ export default function AnnouncementBanner() {
     let alive = true;
     let active = null, lastRead = 0;
     const load = async () => {
-      if (document.visibilityState === "hidden" || active || Date.now() - lastRead < 30000) return;
+      if (document.visibilityState === "hidden" || active || Date.now() - lastRead < 120000) return;
       const controller = new AbortController(); active = controller; lastRead = Date.now();
       try {
-        const response = await fetch("/api/announcements?limit=20", { signal: controller.signal });
+        const response = await fetch("/api/announcements?limit=20", { credentials: "omit", signal: controller.signal });
         const data = await response.json();
         if (alive && response.ok && Array.isArray(data.announcements)) setAnnouncements(data.announcements);
       } catch { /* An optional notice must never block the workspace. */ }

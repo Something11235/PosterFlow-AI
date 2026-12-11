@@ -24,7 +24,10 @@ function offlineLibrary() {
       const template = await readFile(new URL("./public/sw.js", import.meta.url), "utf8");
       const assets = JSON.stringify([...paths].sort());
       const hash = createHash("sha256").update(assets + template).digest("hex").slice(0, 16);
-      await writeFile(resolve(output.dir, "sw.js"), template.replace('"development"', JSON.stringify(hash)).replace("/* build assets */[]", assets));
+      await writeFile(resolve(output.dir, "sw.js"), template
+        .replace('"development"', JSON.stringify(hash))
+        .replace("/* build assets */[]", assets)
+        .replace('/* build entry */""', JSON.stringify("/" + entry.fileName)));
     },
   };
 }

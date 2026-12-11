@@ -3,6 +3,7 @@ import { Archive, ChevronDown, Download, FileAudio, FileImage, FileVideo, Folder
 import { saveBrowserFile } from "../lib/browserSave";
 import { canChooseLocalWorksDirectory, chooseLocalWorksDirectory, deleteLocalWork, getAutoSave, getLocalWorkBlob, getLocalWorksLocation, listLocalWorks, reconnectLocalWorksDirectory, setAutoSave, useBrowserLocalWorks } from "../lib/localWorksStore";
 import { getCaptureStatus, isInstalledApp, notifyLocalWorks, retryLocalWork, subscribeLocalWorks } from "../lib/localWorksCapture";
+import { prepareOfflineLibrary } from "../lib/offlineLibrary";
 import "./local-works.css";
 
 const kinds = { image: ["图片", FileImage], audio: ["音乐", FileAudio], video: ["视频", FileVideo] };
@@ -131,6 +132,7 @@ function OwnerWorksPanel({ owner }) {
   const installed = isInstalledApp();
   useEffect(() => {
     active.current = true;
+    void prepareOfflineLibrary();
     return () => { active.current = false; };
   }, []);
   useEffect(() => subscribeLocalWorks(owner, () => {
