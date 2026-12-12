@@ -16,7 +16,7 @@ import usePptGeneration from "./usePptGeneration";
 import { endPausedGeneration, finishPptStep, isPptStep, pptStepPageIndex, resumePptGeneration, startPptGeneration, startPptMotion, startPptRegeneration } from "../../lib/pptGeneration";
 import "./ppt.css";
 
-const high = "gpt-6.2-astra";
+const high = "gpt-6.3-astra";
 const middle = "gpt-6.2-sol";
 const economy = "deepseek-v4.1-flash";
 
@@ -479,7 +479,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
         <fieldset className="ppt-models" disabled={locked}><legend>生成模型</legend><div className="ppt-segments">
           <button aria-pressed={project.model !== economy} onClick={() => update({ model: high })}>高级模型</button>
           <button aria-pressed={project.model === economy} onClick={() => update({ model: economy })}>性价比模型</button>
-        </div>{project.model === economy ? <p>{PPT_MODEL_NAMES[economy]}</p> : <select aria-label="高级模型" value={project.model} onChange={event => update({ model: event.target.value })}><option value={high}>GPT 6.2 Astra · 高级</option><option value={middle}>GPT 6.2 Sol · 均衡</option></select>}
+        </div>{project.model === economy ? <p>{PPT_MODEL_NAMES[economy]}</p> : <select aria-label="高级模型" value={project.model} onChange={event => update({ model: event.target.value })}><option value={high}>GPT 6.3 Astra · 高级</option><option value={middle}>GPT 6.2 Sol · 均衡</option></select>}
         </fieldset>
         <fieldset className="ppt-attachments" disabled={locked}><legend>{original ? "补充资料" : "模板与参考资料"}</legend>
           <label className="ppt-upload"><FileUp size={16}/>{project.template ? "更换 PPT 模板" : "添加 PPT 模板"}<input type="file" accept=".pptx" aria-label="上传 PPT 模板" onChange={event => { const files = [...event.target.files]; event.target.value = ""; importFiles(files, "template"); }}/><small>.pptx</small></label>

@@ -232,6 +232,7 @@ class CanvasTextTests(unittest.TestCase):
             self.reply(),
         ]
         config = self.client.get("/api/canvas-ai/config").json
+        self.assertEqual(config["model"], "gpt-6.3-astra")
         self.assertEqual([m["id"] for m in config["models"]], list(ai.MODEL_ORDER))
         self.assertEqual(config["fallback_models"], list(ai.MODEL_ORDER[1:]))
         response = self.post("storyboard", script="打开门。", shot_count=1)

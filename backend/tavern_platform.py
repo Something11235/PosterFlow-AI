@@ -15,12 +15,12 @@ try:
     from backend.credits import credit_amount
     from backend.supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
     from backend.tavern_stream import run_without_deltas
-    from backend.tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, reserve_tavern_credits
+    from backend.tavern_pricing import ASTRA, PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, reserve_tavern_credits
 except ModuleNotFoundError:
     from credits import credit_amount
     from supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
     from tavern_stream import run_without_deltas
-    from tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, reserve_tavern_credits
+    from tavern_pricing import ASTRA, PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, reserve_tavern_credits
 
 
 DEFAULT_ENDPOINT = "https://api.buytoken.work/v1/chat/completions"
@@ -72,7 +72,8 @@ def clean_usage(value):
         return None
     result = {"status": status}
     bad = False
-    for field in USAGE_FIELDS:
+    fields = USAGE_FIELDS + (("cache_write_tokens",) if value.get("cache_write_tokens") is not None else ())
+    for field in fields:
         count = value.get(field)
         valid = type(count) is int and 0 <= count <= 2 ** 53 - 1
         result[field] = count if valid else None
@@ -218,20 +219,27 @@ def _unknown(request_id, reserved=None, status="awaiting_review"):
     return {"request_id": request_id, "status": status, "reserved_credits": reserved, "charged_credits": None}
 
 
-def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint, *, stream_submit=None):
+def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint, *, stream_submit=None, astra_submit=None):
     settings = platform_settings(validate_endpoint)
     if not settings:
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话服务尚未启用，请使用自带 API Key 模式。", 503)
     if request.headers.get("X-Tavern-Api-Key") or request.headers.get("X-Tavern-Endpoint"):
         raise TavernPlatformError("TAVERN_PLATFORM_OVERRIDE", "平台模式不能覆盖服务 Key 或接口。", 400)
-    if data.get("model", settings["model"]) != settings["model"]:
+    chat = data.get("kind", "chat") == "chat"
+    model = data.get("model", ASTRA if chat else PRICING_MODEL)
+    if model != PRICING_MODEL and not (chat and model == ASTRA):
         raise TavernPlatformError("TAVERN_INVALID_MODEL", "平台模式只支持当前已定价的模型。", 400)
     request_id = normalize_request_id(data.get("request_id"))
     kind = data.get("kind", "chat")
     if not isinstance(kind, str) or kind not in {"chat", "summary", "assist"}:
         raise TavernPlatformError("TAVERN_INVALID_INPUT", "对话请求类型无效。", 400)
     body = build_chat_request({key: value for key, value in data.items() if key not in {"request_id", "kind"}})
-    body["model"] = settings["model"]
+    body["model"] = model
+    if model == ASTRA:
+        key = os.getenv("PLATFORM_PPT_API_KEY", "").strip() or os.getenv("PLATFORM_PPT_GPT_API_KEY", "").strip()
+        # Pair each credential with its own endpoint, including on self-hosted installations.
+        endpoint = (os.getenv("PLATFORM_PPT_API_ENDPOINT", "").strip() or DEFAULT_ENDPOINT) if key else settings["endpoint"]
+        settings = {**settings, "astra_endpoint": endpoint, "astra_key": key or settings["key"]}
     user = _authenticated(server)
     _rate(server, "tavern-platform-ip", request.remote_addr or "unknown", 20)
     _rate(server, "tavern-platform-user", user.id)
@@ -245,7 +253,7 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     if not store.ready():
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话账务服务尚未就绪。", 503)
     try:
-        begun = store.begin(user.id, request_id, kind, body, settings["endpoint"], reserved)
+        begun = store.begin(user.id, request_id, kind, body, settings.get("astra_endpoint", settings["endpoint"]), reserved)
     except TavernPlatformError as error:
         if error.status < 500:
             raise
@@ -261,7 +269,7 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     if begun.get("leader") is not True:
         saved = public_request(record)
         if saved["content"] is not None and saved["request_status"] == "completed":
-            return {"success": True, "content": saved["content"], "usage": saved["usage"], "billing": saved["billing"],
+            return {"success": True, "model": saved["model"], "content": saved["content"], "usage": saved["usage"], "billing": saved["billing"],
                     "request_id": request_id, "billing_mode": "platform", "streaming": False,
                     "charged_credits": saved["charged_credits"], "credit_balance": begun.get("balance"), "idempotent": True}
         uncertain = saved["status"] in {"held", "awaiting_review"}
@@ -269,16 +277,44 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
                                   "该请求已存在，请查询账单；原请求不会再次提交模型。", 409, uncertain, saved["billing"], usage=saved["usage"])
     if record.get("billing_status") != "held" or record.get("status") != "reserved":
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务状态无效，请保留请求编号查询。", 503, True, billing_fields(record))
-    work = _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit)
+    work = _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit, astra_submit)
     return work if stream_submit else run_without_deltas(work)
 
 
-def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit):
+def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit, astra_submit):
+    model = body["model"]
+    switched_model = False
     try:
-        if stream_submit:
-            result = yield from stream_submit(settings["endpoint"], settings["key"], body)
-        else:
-            result = submit_chat(settings["endpoint"], settings["key"], body)
+        if model == ASTRA:
+            try:
+                result = yield from astra_submit(settings["astra_endpoint"], settings["astra_key"], body, bool(stream_submit))
+            except Exception as error:
+                if getattr(error, "code", None) not in {
+                    "TAVERN_MODEL_UNAVAILABLE", "TAVERN_MODEL_TIMEOUT", "TAVERN_CONNECTION_FAILED",
+                    "TAVERN_DNS_UNAVAILABLE", "TAVERN_RESPONSE_INVALID", "TAVERN_RESULT_UNKNOWN",
+                }:
+                    raise
+                # Switch the existing hold before submitting another provider call. A lost
+                # ledger response must never start a second attempt with ambiguous pricing.
+                try:
+                    switched = store.apply(user.id, request_id, "fallback")
+                    if switched.get("switched") is not True:
+                        raise ValueError()
+                except Exception:
+                    raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "模型切换未确认，请查询原请求。", 503, True,
+                                              _unknown(request_id, reserved)) from None
+                switched_model = True
+                model = PRICING_MODEL
+                body = {**body, "model": model}
+                if stream_submit:
+                    yield {"type": "fallback", "model": model}
+        if model == PRICING_MODEL:
+            if stream_submit:
+                result = yield from stream_submit(settings["endpoint"], settings["key"], body)
+            else:
+                result = submit_chat(settings["endpoint"], settings["key"], body)
+    except TavernPlatformError:
+        raise
     except Exception as error:
         # Only the provider's explicit not-submitted/rejected errors may refund.
         explicit = hasattr(error, "uncertain") and hasattr(error, "code")
@@ -288,9 +324,12 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
         # A missing reply is not missing accounting evidence. The same existing
         # SQL quote/hold checks decide whether actual counts can settle; no
         # guessed tokens, extra debit, model retry or invented reply is allowed.
-        has_actual_usage = quote_tavern_credits(settings["model"], usage) is not None
+        has_actual_usage = not switched_model and quote_tavern_credits(model, usage) is not None
         rejected = code in {"TAVERN_REQUEST_REJECTED", "TAVERN_MODEL_CONTEXT_EXCEEDED", "TAVERN_PROVIDER_REQUEST_TOO_LARGE"}
         event = "completed" if has_actual_usage else "unknown" if uncertain else "rejected" if rejected else "not_submitted"
+        if switched_model:
+            # No usable answer from either provider. Release the one original hold.
+            event, uncertain, usage = "rejected", False, None
         try:
             applied = store.apply(user.id, request_id, event, **({"usage": usage, "content": None} if has_actual_usage else {}), error_code=code)
             billing = billing_fields(applied["request"])
@@ -298,6 +337,8 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
             raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "请求或退款结果暂未确认，请保留请求编号查询，不要重复发送。", 503, True,
                                       _unknown(request_id, reserved), usage=usage) from None
         message = getattr(error, "message", "对话结果暂未确认，请查询请求记录。")
+        if switched_model and billing["status"] == "refunded":
+            message = "两个模型均未能回复，本轮预留积分已退回。"
         if has_actual_usage:
             uncertain = billing["status"] not in {"settled", "refunded"}
             message = ("对话服务未返回有效文字，已按实际 Token 用量自动结算，无需手动核对账单。" if billing["status"] == "settled"
@@ -311,7 +352,7 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
     except Exception:
         # Keep the already received reply; a failed settlement is never a refund.
         billing, balance = _unknown(request_id, reserved), None
-    return {"success": True, "content": result["content"], "usage": clean_usage(result["usage"]),
+    return {"success": True, "model": model, "content": result["content"], "usage": clean_usage(result["usage"]),
             "billing": billing, "request_id": request_id, "billing_mode": "platform", "streaming": result.get("streaming", False),
             "charged_credits": billing["charged_credits"], "credit_balance": balance}
 
@@ -381,7 +422,7 @@ def register_platform_routes(bp, server):
                 or not isinstance(action, str) or action not in {"refund", "settle"}):
             raise TavernPlatformError("TAVERN_INVALID_INPUT", "请填写5–500字的核对原因，并选择退款或结算。", 400)
         usage = clean_usage(data.get("usage")) if action == "settle" else None
-        if action == "settle" and quote_tavern_credits(PRICING_MODEL, usage) is None:
+        if action == "settle" and all(quote_tavern_credits(model, usage) is None for model in (PRICING_MODEL, ASTRA)):
             raise TavernPlatformError("TAVERN_INVALID_USAGE", "请填写可信且完整一致的实际输入、输出、总计和缓存用量。", 400)
         value = TavernStore().rpc("resolve_tavern_request", {
             "p_actor_id": actor.id, "p_user_id": normalize_request_id(data.get("user_id")),

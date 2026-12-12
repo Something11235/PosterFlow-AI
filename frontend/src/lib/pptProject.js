@@ -9,7 +9,7 @@ export function newPptChatSession(id = crypto.randomUUID()) {
 
 export function newPptProject() {
   return {
-    revision: 0, topic: "", model: "gpt-6.2-astra", pageCount: 6, autoPageCount: false, references: [],
+    revision: 0, topic: "", model: "gpt-6.3-astra", pageCount: 6, autoPageCount: false, references: [],
     template: null, deck: null, deckTemplate: null, deckFont: null, motionEnabled: false, pending: null, lastTask: null,
     chatSessions: [newPptChatSession(initialChatId)], activeChatId: initialChatId, view: "preview",
   };
@@ -23,6 +23,12 @@ export function restorePptProject(stored) {
     id: initialChatId, turns: chatTurns, draft: chatDraft, updatedAt: stored.pending?.action === "chat" ? stored.pending.at || 0 : 0,
   }];
   const project = { ...fresh, ...fields, chatSessions };
+  // Upgrade future calls only. Keep submitted request IDs, bodies and receipts intact.
+  if (project.model === "gpt-6.2-astra") project.model = fresh.model;
+  if (project.generation?.settings?.model === "gpt-6.2-astra") {
+    const run = project.generation;
+    project.generation = { ...run, settings: { ...run.settings, model: fresh.model } };
+  }
   if (!getPptChat(project)) project.activeChatId = chatSessions[0].id;
   // Requests already submitted by the single-chat client belong to its original thread.
   for (const key of ["pending", "lastTask"]) {
@@ -168,7 +174,7 @@ export function continueGuestOriginal(owner, guestId) {
       const guest = await readRow(store, projectKey("guest", guestId));
       if (!guest?.originalPptx || !guest.deck) return library;
       next = insertPresentation(store, owner, library, guest.name, {
-        originalPptx: guest.originalPptx, deck: guest.deck, references: guest.references, model: guest.model,
+        originalPptx: guest.originalPptx, deck: guest.deck, references: guest.references, model: restorePptProject(guest).model,
           topic: guest.topic, template: guest.template, motionEnabled: Boolean(guest.motionEnabled),
           chatSessions: guest.chatSessions, activeChatId: guest.activeChatId,
       }, id);
@@ -282,7 +288,7 @@ export function finishPptRequest(project, requestId, result) {
 }
 
 export const PPT_MODEL_NAMES = {
-  "gpt-6.2-astra": "GPT 6.2 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "deepseek-v4.1-flash": "DeepSeek 4.1 Flash",
+  "gpt-6.3-astra": "GPT 6.3 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "deepseek-v4.1-flash": "DeepSeek 4.1 Flash",
 };
 
 export function isPptPreflightError(error) {

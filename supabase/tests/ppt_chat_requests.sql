@@ -16,10 +16,10 @@ begin
     values(u, u::text || '@example.invalid', now(), jsonb_build_object('username','ppt_chat_fixture'));
   update public.credit_accounts set balance=20, total_spent=0, total_refunded=0 where user_id=u;
 
-  j := public.begin_ppt_request(u,rid,'gpt-6.2-astra','chat',fp,1500,1000);
+  j := public.begin_ppt_request(u,rid,'gpt-6.3-astra','chat',fp,1500,1000);
   assert j->>'leader'='true' and j#>>'{request,kind}'='chat';
-  assert public.begin_ppt_request(u,rid,'gpt-6.2-astra','chat',fp,1500,1000)->>'leader'='false';
-  assert public.begin_ppt_request(u,rid,'gpt-6.2-astra','generate',fp,1500,1000)->>'code'='PPT_REQUEST_CONFLICT';
+  assert public.begin_ppt_request(u,rid,'gpt-6.3-astra','chat',fp,1500,1000)->>'leader'='false';
+  assert public.begin_ppt_request(u,rid,'gpt-6.3-astra','generate',fp,1500,1000)->>'code'='PPT_REQUEST_CONFLICT';
   for invalid_result in select * from jsonb_array_elements(
     '[{},{"reply":""},{"reply":"   \t\n"},{"reply":null},{"reply":[]},{"reply":3},{"deck":{}},{"reply":"ok","deck":{}}]'
   ) loop
@@ -34,7 +34,7 @@ begin
   settled := public.finish_ppt_request(u,rid,response,counts,null);
   assert settled#>>'{request,status}'='succeeded';
   assert settled#>>'{request,reply}'=response->>'reply';
-  assert (settled#>>'{request,billing,charged_credits}')::numeric=0.108;
+  assert (settled#>>'{request,billing,charged_credits}')::numeric=0.054;
   assert public.read_ppt_request(u,rid)=settled;
   assert public.finish_ppt_request(u,rid,null,null,'PPT_RESULT_EXPIRED')=settled;
 
@@ -50,7 +50,7 @@ begin
   assert j#>>'{request,reply}'=response->>'reply' and j#>>'{request,billing,status}'='refunded';
   assert (select count(*)=1 from public.credit_transactions where user_id=u
           and metadata->>'kind'='chat' and type='spend');
-  assert (select balance=19.892 and total_spent=0.108 from public.credit_accounts where user_id=u);
+  assert (select balance=19.946 and total_spent=0.054 from public.credit_accounts where user_id=u);
 end;
 $$;
 rollback;

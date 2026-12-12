@@ -35,6 +35,12 @@ export function normalizeTavernUsage(value) {
     if (count(value[field])) usage[field] = value[field];
     else invalid = true;
   }
+  if (value.cache_write_tokens != null) {
+    if (count(value.cache_write_tokens) && usage.input_tokens !== null
+        && value.cache_write_tokens <= (usage.cache_miss_tokens ?? usage.input_tokens - (usage.cache_read_tokens ?? 0))) {
+      usage.cache_write_tokens = value.cache_write_tokens;
+    } else invalid = true;
+  }
   const clear = (...fields) => { invalid = true; for (const field of fields) usage[field] = null; };
   const input = usage.input_tokens, output = usage.output_tokens, total = usage.total_tokens;
   if (total !== null && ((input !== null && total < input) || (output !== null && total < output)

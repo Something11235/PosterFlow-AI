@@ -78,6 +78,61 @@ class TavernPlatformTests(unittest.TestCase):
                 self.assertFalse(self.client.get("/api/tavern/config").json["platform_configured"])
         self.submit.assert_not_called()
 
+    def test_astra_default_uses_existing_key_and_single_hold(self):
+        body = {k: v for k, v in self.body.items() if k != "model"}
+        def complete(endpoint, key, params, deadline, **kwargs):
+            self.assertEqual(key, "synthetic-astra")
+            self.assertEqual(params["model"], "gpt-6.3-astra")
+            self.assertEqual(params["max_completion_tokens"], 1024)
+            usage = kwargs["usage_reader"]({"prompt_tokens": 1000, "completion_tokens": 100,
+                                             "prompt_tokens_details": {"cached_tokens": 400, "cache_write_tokens": 200}})
+            yield from ()
+            return {"content": "reply", "usage": usage}
+        with patch.dict(os.environ, {"PLATFORM_PPT_API_KEY": "synthetic-astra"}), patch.object(tavern, "provider_reply", complete):
+            response = self.post(body)
+        self.assertEqual(response.json["model"], "gpt-6.3-astra")
+        self.store.begin.assert_called_once()
+        self.store.apply.assert_called_once()
+        self.assertEqual(self.store.apply.call_args.args[3]["cache_write_tokens"], 200)
+        self.submit.assert_not_called()
+
+    def test_astra_fallback_replaces_fragment_and_only_deepseek_settles(self):
+        def interrupted(*args):
+            yield "discard"
+            raise tavern.TavernError("TAVERN_MODEL_TIMEOUT", "timeout", 504, True)
+        def backup(endpoint, key, params):
+            self.assertEqual(key, "synthetic-platform-secret")
+            self.assertEqual(params["model"], "deepseek-v4.1-flash")
+            yield "answer"
+            return {"content": "answer", "usage": USAGE, "streaming": True}
+        self.store.apply.side_effect = [{"switched": True}, {"request": self.settled}]
+        with patch.object(tavern, "astra_chat", interrupted), patch.object(tavern, "stream_chat", backup):
+            response = self.post({**self.body, "model": "gpt-6.3-astra"}, {**self.headers, "Accept": "application/x-ndjson"})
+            events = [json.loads(line) for line in response.data.splitlines() if line]
+        self.assertEqual([e["type"] for e in events], ["delta", "fallback", "delta", "done"])
+        self.assertEqual(events[-1]["model"], "deepseek-v4.1-flash")
+        self.assertEqual(events[-1]["content"], "answer")
+        self.store.begin.assert_called_once()
+        self.assertEqual([c.args[2] for c in self.store.apply.call_args_list], ["fallback", "completed"])
+        self.assertEqual(self.store.apply.call_args.args[3], USAGE)
+
+    def test_astra_rejection_does_not_resend_content(self):
+        with patch.object(tavern, "astra_chat", side_effect=tavern.TavernError("TAVERN_REQUEST_REJECTED", "rejected")):
+            result = self.post({**self.body, "model": "gpt-6.3-astra"})
+        self.assertEqual(result.json["code"], "TAVERN_REQUEST_REJECTED")
+        self.submit.assert_not_called()
+        self.store.apply.assert_called_once()
+
+    def test_both_models_unavailable_release_single_hold(self):
+        self.store.apply.side_effect = [{"switched": True}, {"request": {**self.record, "billing_status": "refunded", "charged_credits": 0}}]
+        self.submit.side_effect = tavern.TavernError("TAVERN_RESULT_UNKNOWN", "lost", 502, True)
+        with patch.object(tavern, "astra_chat", side_effect=tavern.TavernError("TAVERN_MODEL_UNAVAILABLE", "offline")):
+            result = self.post({**self.body, "model": "gpt-6.3-astra"})
+        self.assertEqual(result.json["billing"]["status"], "refunded")
+        self.assertEqual([c.args[2] for c in self.store.apply.call_args_list], ["fallback", "rejected"])
+        self.store.begin.assert_called_once()
+        self.submit.assert_called_once()
+
     def test_long_request_reserves_against_full_utf8_content(self):
         messages = [{"role": "system", "content": "长设定" * 70000}]
         messages.extend({"role": "assistant", "content": "往事"} for _ in range(80))

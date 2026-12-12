@@ -3,6 +3,16 @@ import assert from "node:assert/strict";
 import { finishPptRequest, getPptChat, isPptPreflightError, newPptChatSession, newPptProject, pptChatContext,
   restorePptProject, setPptChatDraft } from "../src/lib/pptProject.js";
 
+test("old Astra projects use the new model for future steps without rewriting receipts", () => {
+  const model = "gpt-6.2-astra";
+  const lastTask = { id: "past", model };
+  const restored = restorePptProject({ model, generation: { settings: { model } }, lastTask });
+  assert.equal(restored.model, "gpt-6.3-astra");
+  assert.equal(restored.generation.settings.model, restored.model);
+  assert.equal(restored.lastTask, lastTask);
+  assert.equal(restorePptProject({ model: "gpt-6.2-sol" }).model, "gpt-6.2-sol");
+});
+
 test("recovering an automatically sized deck preserves the user's manual page count", () => {
   const project = newPptProject();
   assert.equal(project.autoPageCount, false);
@@ -38,7 +48,7 @@ test("recovery applies a completed edit once and preserves the other pages", () 
 });
 
 test("chat recovers exactly one turn alongside an unchanged deck and preserves a failed question", () => {
-  const pending = { id: "one", action: "chat", model: "gpt-6.2-astra", body: { message: "这个标题怎么样？" } };
+  const pending = { id: "one", action: "chat", model: "gpt-6.3-astra", body: { message: "这个标题怎么样？" } };
   const deck = { title: "项目复盘", slides: [{ id: "s1" }] };
   const draft = setPptChatDraft({ ...newPptProject(), pending, deck }, "initial", pending.body.message);
   const result = { status: "succeeded", reply: "用成果作标题更清晰。" };

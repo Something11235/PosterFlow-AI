@@ -66,10 +66,10 @@ class PptGenerationTests(unittest.TestCase):
 
     def test_all_model_rates_and_request_caps(self):
         config = self.client.get("/api/ppt/config").json
-        self.assertEqual(config["default_model"], "gpt-6.2-astra")
+        self.assertEqual(config["default_model"], "gpt-6.3-astra")
         self.assertEqual([[m["id"], m["credits_per_million"]["input"], m["credits_per_million"]["output"],
                            m["credits_per_million"]["cache_read"]] for m in config["models"]],
-                         [["gpt-6.2-astra",48,240,2.4], ["gpt-6.2-sol",12,60,0.6], ["deepseek-v4.1-flash",12,48,0.24]])
+                         [["gpt-6.3-astra",24,120,1.2], ["gpt-6.2-sol",12,60,0.6], ["deepseek-v4.1-flash",12,48,0.24]])
         for model in ppt_routes.MODELS:
             self.record = {}
             r = self.client.post("/api/ppt/generate", json={**self.payload, "model": model})
@@ -84,7 +84,7 @@ class PptGenerationTests(unittest.TestCase):
             self.assertLessEqual(remaining, 120)
             self.assertIs(self.model.call_args.kwargs["usage_reader"],ppt_routes.ppt_usage)
             self.assertEqual(r.json["deck"]["slides"][0]["title"], "预算")
-        self.assertEqual([m["credits_per_million"].get("cache_write") for m in config["models"]],[60,15,None])
+        self.assertEqual([m["credits_per_million"].get("cache_write") for m in config["models"]],[30,15,None])
 
     def test_ppt_credentials_are_isolated_from_tavern_and_shared_across_models(self):
         env = {"PLATFORM_TAVERN_API_KEY": "tavern-only",

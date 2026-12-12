@@ -9,6 +9,26 @@ const usage = { status: 'confirmed', input_tokens: 297, output_tokens: 15, total
 const row = (extra = {}) => ({ request_id: id, user_id: owner, status: 'settled', request_status: 'completed', kind: 'chat', model: 'deepseek-v4.1-flash', usage, content: '完成的回复', billing: billing(), created_at: '2026-11-11T12:00:00Z', ...extra });
 const reply = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 
+test('platform chat switches in the same request and replaces incomplete text', async t => {
+  let text = '';
+  const frames = [
+    { type: 'delta', text: 'discard' },
+    { type: 'fallback', model: 'deepseek-v4.1-flash' },
+    { type: 'delta', text: 'answer' },
+    { type: 'done', success: true, model: 'deepseek-v4.1-flash', content: 'answer', usage, billing: billing() },
+  ];
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    assert.equal(JSON.parse(init.body).model, 'gpt-6.3-astra');
+    return new Response(frames.map(frame => JSON.stringify(frame)).join('\n') + '\n',
+      { headers: { 'Content-Type': 'application/x-ndjson' } });
+  });
+  const result = await requestTavernReply({ requestId: id, messages: [{ role: 'user', content: 'hello' }],
+    onDelta: part => { text += part; }, onFallback: () => { text = ''; } });
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(text, 'answer');
+  assert.equal(result.model, 'deepseek-v4.1-flash');
+});
+
 test('billing preserves four-decimal charges and distinguishes held balances from zero charge', () => {
   assert.deepEqual(normalizeTavernBilling({ ...billing(), apiKey: 'secret' }), billing());
   assert.equal(normalizeTavernBilling(billing({ status: 'held', charged_credits: null })).charged_credits, null);

@@ -1,9 +1,14 @@
 // Credentials are supplied by the caller from session state; never persist here.
 import { normalizeTavernBilling, normalizeTavernUsage } from "./tavernUsage.js";
 
+export const TAVERN_FLASH = 'deepseek-v4.1-flash';
+export const TAVERN_MODELS = Object.freeze({
+  'gpt-6.3-astra': 'GPT 6.3 Astra',
+  [TAVERN_FLASH]: 'DeepSeek 4.1 Flash',
+});
 export const DEFAULT_TAVERN_SETTINGS = Object.freeze({
   billingMode: "platform",
-  model: "deepseek-v4.1-flash",
+  model: "gpt-6.3-astra",
   endpoint: "https://api.buytoken.work/v1/chat/completions",
   apiKey: "",
   temperature: 0.8,
@@ -127,13 +132,17 @@ export async function requestTavernImport({ url, kind, signal }) {
   }
 }
 
-async function readTavernStream(response, onDelta, signal) {
+async function readTavernStream(response, onDelta, signal, onFallback) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
   const handleLine = line => {
     if (!line.trim()) return null; // Heartbeat.
     const event = JSON.parse(line);
+    if (event?.type === 'fallback' && event.model === TAVERN_FLASH) {
+      try { onFallback?.(); } catch { /* A UI callback cannot interrupt settlement. */ }
+      return null;
+    }
     if (event?.type === 'delta' && typeof event.text === 'string') {
       onDelta(event.text);
       return null;
@@ -166,7 +175,7 @@ async function readTavernStream(response, onDelta, signal) {
   }
 }
 
-export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, messages, signal, onDelta, authHeaders = {}, requestId, kind = 'chat' }) {
+export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, messages, signal, onDelta, onFallback, authHeaders = {}, requestId, kind = 'chat' }) {
   const mode = settings.billingMode ?? settings.billing_mode ?? "platform";
   if (!['platform', 'own_key'].includes(mode)) throw notSubmitted('请选择平台积分或自带 API Key 模式。');
   if (mode === 'platform' && (!validRequestId(requestId) || !['chat', 'summary', 'assist'].includes(kind))) throw notSubmitted('本次平台调用缺少有效请求编号，请重新打开对话。');
@@ -195,7 +204,7 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
     headers.set("X-Tavern-Api-Key", key);
     headers.set("X-Tavern-Endpoint", endpoint.href);
   }
-  const body = JSON.stringify({ billing_mode: mode, model: settings.model || DEFAULT_TAVERN_SETTINGS.model,
+  const body = JSON.stringify({ billing_mode: mode, model: mode === "platform" && kind !== "chat" ? TAVERN_FLASH : settings.model || DEFAULT_TAVERN_SETTINGS.model,
     messages, temperature: settings.temperature ?? 0.8,
     max_tokens: settings.maxTokens ?? settings.max_tokens ?? 1024,
     ...(mode === 'platform' ? { request_id: requestId, kind } : {}) });
@@ -231,7 +240,7 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
     });
     const streamed = response.ok && response.headers.get('Content-Type')?.split(';')[0].trim() === 'application/x-ndjson';
     const data = streamed
-      ? await readTavernStream(response, notifyDelta, controller.signal)
+      ? await readTavernStream(response, notifyDelta, controller.signal, onFallback)
       : await response.json().catch(() => null);
     if (!response.ok || !data?.success) {
       const tooLarge = response.status === 413;
@@ -265,7 +274,9 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
     // A previous backend or an idempotent replay may return the original JSON response.
     if (!streamed) notifyDelta(data.content);
     const billing = mode === 'platform' ? normalizeTavernBilling(data.billing) : null;
-    return { content: data.content, usage: normalizeTavernUsage(data.usage),
+    return { content: data.content,
+      ...(mode === 'platform' && Object.hasOwn(TAVERN_MODELS, data.model) ? { model: data.model } : {}),
+      usage: normalizeTavernUsage(data.usage),
       ...(mode === 'platform' ? { request_id: requestId, billing: billing?.request_id === requestId.toLowerCase() ? billing : null } : {}) };
   } catch (reason) {
     if (reason?.tavernResponse === true || reason?.code?.startsWith?.("TAVERN_")) throw reason;

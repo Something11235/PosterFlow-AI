@@ -6,16 +6,16 @@ declare
   receipt jsonb; replay jsonb; original jsonb;
   counts jsonb:='{"status":"confirmed","input_tokens":1000,"output_tokens":100,"total_tokens":1100,"cache_read_tokens":400,"cache_miss_tokens":600}';
   shot jsonb:='{"title":"开门","description":"天刚亮","camera":"固定近景","duration":5,"imagePrompt":"门前","videoPrompt":"推开门"}';
-  model_id text:='gpt-6.2-astra';
-  astra jsonb:='[{"model":"gpt-6.2-astra","outcome":"succeeded"}]';
-  sol jsonb:='[{"model":"gpt-6.2-astra","outcome":"timeout"},{"model":"gpt-6.2-sol","outcome":"succeeded"}]';
-  flash jsonb:='[{"model":"gpt-6.2-astra","outcome":"unavailable"},{"model":"gpt-6.2-sol","outcome":"timeout"},{"model":"deepseek-v4.1-flash","outcome":"succeeded"}]';
+  model_id text:='gpt-6.3-astra';
+  astra jsonb:='[{"model":"gpt-6.3-astra","outcome":"succeeded"}]';
+  sol jsonb:='[{"model":"gpt-6.3-astra","outcome":"timeout"},{"model":"gpt-6.2-sol","outcome":"succeeded"}]';
+  flash jsonb:='[{"model":"gpt-6.3-astra","outcome":"unavailable"},{"model":"gpt-6.2-sol","outcome":"timeout"},{"model":"deepseek-v4.1-flash","outcome":"succeeded"}]';
 begin
   insert into auth.users(id,email,email_confirmed_at,raw_user_meta_data) values(
     owner_id,owner_id::text||'@example.invalid',now(),jsonb_build_object('username','canvas_text_fixture'));
   update public.credit_accounts set balance=10,total_spent=0,total_refunded=0 where user_id=owner_id;
   receipt:=public.begin_canvas_text_request(owner_id,rid,model_id,'storyboard',fingerprint,2000,1000);
-  assert receipt->>'leader'='true' and (receipt#>>'{request,billing,reserved_credits}')::numeric=0.36;
+  assert receipt->>'leader'='true' and (receipt#>>'{request,billing,reserved_credits}')::numeric=0.18;
   assert public.begin_canvas_text_request(owner_id,rid,model_id,'storyboard',fingerprint,2000,1000)->>'leader'='false';
   assert public.begin_canvas_text_request(owner_id,rid,model_id,'prompt',fingerprint,2000,1000)->>'code'='CANVAS_AI_REQUEST_CONFLICT';
   assert public.read_canvas_text_request(gen_random_uuid(),rid)->>'code'='CANVAS_AI_NOT_FOUND';
@@ -52,7 +52,7 @@ begin
   perform public.begin_canvas_text_request(owner_id,rid,model_id,'prompt',fingerprint,2000,1000);
   receipt:=public.finish_canvas_text_request(owner_id,rid,'{"prompt":"最初镜头"}',
     counts||'{"cache_write_tokens":200}',null,model_id,astra);
-  assert (receipt#>>'{request,billing,charged_credits}')::numeric=0.0562;
+  assert (receipt#>>'{request,billing,charged_credits}')::numeric=0.0281;
   assert (receipt#>>'{request,billing,usage,cache_write_tokens}')::numeric=200;
   rid:=gen_random_uuid();
   perform public.begin_canvas_text_request(owner_id,rid,model_id,'prompt',fingerprint,2000,1000);
@@ -71,7 +71,7 @@ begin
   update private.canvas_text_requests set created_at=now()-interval '16 minutes' where user_id=owner_id and request_id=rid;
   receipt:=public.read_canvas_text_request(owner_id,rid);
   assert receipt#>>'{request,billing,status}'='refunded' and receipt#>>'{request,error_code}'='CANVAS_AI_RESULT_EXPIRED';
-  assert (select balance=9.9176 and total_spent=0.0824 from public.credit_accounts where user_id=owner_id);
+  assert (select balance=9.9457 and total_spent=0.0543 from public.credit_accounts where user_id=owner_id);
   assert not has_function_privilege('authenticated','public.finish_canvas_text_request(uuid,uuid,jsonb,jsonb,text,text,jsonb)','execute');
   assert not has_function_privilege('anon','public.read_canvas_text_request(uuid,uuid)','execute');
 end;

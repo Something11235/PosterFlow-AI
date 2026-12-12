@@ -26,7 +26,7 @@ begin
   select owner_id,gen_random_uuid(),repeat('9',64),v.model,v.kind,v.status,4,v.charged,12,60,0.6,v.usage,
          '{"reply":"private test content"}',start_at + v.age
   from (values
-    ('gpt-6.2-astra','generate','succeeded',0.0031,'{"status":"confirmed","input_tokens":90,"output_tokens":13}'::jsonb,interval '0 sec'),
+    ('gpt-6.3-astra','generate','succeeded',0.0031,'{"status":"confirmed","input_tokens":90,"output_tokens":13}'::jsonb,interval '0 sec'),
     ('gpt-6.2-sol','edit','failed',0,'{"status":"invalid","input_tokens":12}'::jsonb,interval '1 hour'),
     ('gpt-6.2-sol','chat','processing',null,null,interval '23 hours 59 minutes'),
     ('gpt-6.2-sol','generate','succeeded',2,null,interval '1 day'),
@@ -39,7 +39,7 @@ begin
   assert jsonb_array_length(r->'jobs') = 1 and r#>>'{jobs,0,status}' = 'processing';
   assert r#>'{jobs,0,input_tokens}' = 'null'::jsonb and r#>'{jobs,0,charged_credits}' = 'null'::jsonb;
   assert r#>>'{jobs,0,reserved_credits}' is not null;
-  select value into strict m from jsonb_array_elements(r->'models') where value->>'model'='gpt-6.2-astra';
+  select value into strict m from jsonb_array_elements(r->'models') where value->>'model'='gpt-6.3-astra';
   assert (m->>'requests')::int=1 and (m->>'credits')::numeric=0.0031 and (m->>'input_tokens')::int=90;
   assert jsonb_array_length(r->'models')=2;
 
@@ -47,7 +47,7 @@ begin
   assert jsonb_array_length(r->'jobs')=3;
   assert not exists(select 1 from jsonb_array_elements(r->'jobs') j where
                     (j - array['request_id','user_id','username','email','created_at','kind','model','status',
-                               'input_tokens','output_tokens','charged_credits','reserved_credits','error_code']) <> '{}');
+                               'input_tokens','output_tokens','charged_credits','reserved_credits','error_code','diagnostic']) <> '{}');
   r := public.get_admin_ppt_overview(report_date, report_date, label || '-absent');
   assert (r#>>'{metrics,requests}')::int=0 and r->'models'='[]' and r->'jobs'='[]';
 

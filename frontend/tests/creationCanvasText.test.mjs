@@ -5,7 +5,7 @@ import { canvasTextPayload, canvasTextReceipt, fetchCanvasText, finishCanvasText
 test("recovery reads the original request and keeps the suggestion separate from edited nodes", async t => {
   const task = { id: "original", input: { action: "polish", nodeId: "n", text: "夜雨", kind: "image" } };
   const project = { nodes: [{ id: "n", text: "雨停了" }], textRequest: task };
-  const payload = { request_id: "original", status: "succeeded", prompt: "夜雨中的街道", requested_model: "gpt-6.2-astra",
+  const payload = { request_id: "original", status: "succeeded", prompt: "夜雨中的街道", requested_model: "gpt-6.3-astra",
     model: "deepseek-v4.1-flash", billing: { status: "settled", charged_credits: "0.0135", reserved_credits: "1.2000" } };
   const fetch = t.mock.method(globalThis, "fetch", async (url, options) => {
     assert.equal(url, "/api/canvas-ai/requests/original");
@@ -20,7 +20,7 @@ test("recovery reads the original request and keeps the suggestion separate from
   assert.equal(next.textProposal.input.nodeId, "n");
   const recovered = structuredClone(next).textProposal;
   assert.equal(recovered.model, "deepseek-v4.1-flash");
-  assert.equal(canvasTextReceipt(recovered), "回复模型 DeepSeek 4.1 Flash（由 GPT 6.2 Astra 自动切换） · 实扣 0.0135 积分");
+  assert.equal(canvasTextReceipt(recovered), "回复模型 DeepSeek 4.1 Flash（由 GPT 6.3 Astra 自动切换） · 实扣 0.0135 积分");
   assert.equal(next.textRequest, null);
   assert.equal(finishCanvasText(next, task, payload), next);
 });

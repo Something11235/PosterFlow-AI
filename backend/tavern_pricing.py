@@ -9,10 +9,15 @@ except ModuleNotFoundError:
 
 PRICING_VERSION = 1
 PRICING_MODEL = "deepseek-v4.1-flash"
+ASTRA = "gpt-6.3-astra"
 TOKEN_UNIT = 1_000_000
 PRECISION = "0.0001"
 MAX_SAFE_TOKENS = 2 ** 53 - 1
 _RATES = {"input_uncached": "6", "output": "24", "cache_read": "0.12"}
+
+
+_ASTRA_RATES = {"input_uncached": "24", "output": "120", "cache_read": "1.2", "cache_write": "30"}
+_ASTRA_LONG = {"input_uncached": "48", "output": "180", "cache_read": "2.4", "cache_write": "60"}
 
 
 def _safe_count(value):
@@ -27,7 +32,7 @@ def quote_tavern_credits(model, normalized_usage):
     Optional miss/reasoning
     details are checked when present, but are never charged a second time.
     """
-    if model != PRICING_MODEL or not isinstance(normalized_usage, dict):
+    if model not in (PRICING_MODEL, ASTRA) or not isinstance(normalized_usage, dict):
         return None
     if normalized_usage.get("status") != "confirmed":
         return None
@@ -52,12 +57,19 @@ def quote_tavern_credits(model, normalized_usage):
         return None
     if reasoning is not None and (not _safe_count(reasoning) or reasoning > outgoing):
         return None
+    written = normalized_usage.get("cache_write_tokens")
+    if written is None:
+        written = 0
+    if not _safe_count(written) or written > uncached or (written and model != ASTRA):
+        return None
+    rates = (_ASTRA_LONG if incoming > 272000 else _ASTRA_RATES) if model == ASTRA else _RATES
     # Isolate precision/rounding from callers' Decimal contexts. All inputs and
-    # rates are exact; round once only after summing the three charge categories.
+    # rates are exact; round once only after summing the individual charge categories.
     with localcontext(Context(prec=50)):
-        credits = (Decimal(uncached) * Decimal(_RATES["input_uncached"])
-                   + Decimal(outgoing) * Decimal(_RATES["output"])
-                   + Decimal(cached) * Decimal(_RATES["cache_read"])) / Decimal(TOKEN_UNIT)
+        credits = (Decimal(uncached - written) * Decimal(rates["input_uncached"])
+                   + Decimal(written) * Decimal(rates.get("cache_write", "0"))
+                   + Decimal(outgoing) * Decimal(rates["output"])
+                   + Decimal(cached) * Decimal(rates["cache_read"])) / Decimal(TOKEN_UNIT)
         rounded = credits.quantize(Decimal(PRECISION), rounding=ROUND_CEILING)
         try:
             credit_amount(rounded)
@@ -79,16 +91,17 @@ def reserve_tavern_credits(body):
     return quote_tavern_credits(body["model"], {
         "status": "confirmed", "input_tokens": incoming, "output_tokens": outgoing,
         "total_tokens": incoming + outgoing, "cache_read_tokens": 0,
+        "cache_write_tokens": incoming if body["model"] == ASTRA else 0,
     })
 
 
-def get_tavern_pricing(billing_enabled=False):
+def get_tavern_pricing(billing_enabled=False, model=PRICING_MODEL):
     examples = []
     for cached in (0, 8000):
         usage = {"status": "confirmed", "input_tokens": 10000, "output_tokens": 1000,
                  "total_tokens": 11000, "cache_read_tokens": cached}
         examples.append({"input_tokens": 10000, "output_tokens": 1000, "cache_read_tokens": cached,
-                         "credits": quote_tavern_credits(PRICING_MODEL, usage)})
-    return {"version": PRICING_VERSION, "model": PRICING_MODEL, "precision": PRECISION,
+                         "credits": quote_tavern_credits(model, usage)})
+    return {"version": PRICING_VERSION, "model": model, "precision": PRECISION,
             "rounding": "ceil_after_sum", "token_unit": TOKEN_UNIT, "billing_enabled": billing_enabled is True,
-            "rates": dict(_RATES), "examples": examples}
+            "rates": dict(_ASTRA_RATES if model == ASTRA else _RATES), "examples": examples}

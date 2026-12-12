@@ -21,13 +21,14 @@ export function TavernMessageUsage({ record }) {
   const reasoning = known && validCount(usage.reasoning_tokens);
   const cacheMiss = known && validCount(usage.cache_miss_tokens);
   return <div className="tavern-usage-message" aria-label="本次调用 Token 用量">
-    <span className="tavern-usage-caption">{record.kind === 'assist' ? 'AI 助写 Token' : record.kind === 'summary' ? '剧情摘要 Token' : '本次 Token'}</span>
+    <span className="tavern-usage-caption">{record.kind === 'assist' ? 'AI 助写 Token' : record.kind === 'summary' ? '剧情摘要 Token' : '本次 Token'}{record.model && ` · ${record.model}`}</span>
     {!known && <span className="tavern-usage-badge">用量待确认</span>}
     {known && usage.status === 'partial' && <span className="tavern-usage-badge">部分字段</span>}
     <dl className="tavern-usage-inline">
       <UsageField label="输入" value={known ? usage.input_tokens : null} />
       <UsageField label="输出" value={known ? usage.output_tokens : null} />
       <UsageField label="缓存读取" note="含在输入内" value={known ? usage.cache_read_tokens : null} />
+      {known && validCount(usage.cache_write_tokens) && <UsageField label="缓存写入" note="含在输入内" value={usage.cache_write_tokens} />}
     </dl>
     {(reasoning || cacheMiss) && <details className="tavern-usage-extra"><summary>更多用量明细<ChevronDown size={13} aria-hidden="true" /></summary><dl className="tavern-usage-inline">
       {reasoning && <UsageField label="推理" note="含在输出内" value={usage.reasoning_tokens} />}
@@ -35,7 +36,7 @@ export function TavernMessageUsage({ record }) {
     </dl></details>}
     {record.outcome === 'unknown' && <p className="tavern-usage-note">调用结果待确认，请核对服务商记录。</p>}
     {record.outcome !== 'unknown' && usage.status === 'invalid' && <p className="tavern-usage-note">服务商返回的用量无效，未计入已知用量。</p>}
-    {known && usage.cache_read_tokens === null && record.billingMode === 'platform' && record.billing?.status === 'settled' && <p className="tavern-usage-note">缓存明细未返回，输入按标准价计费。</p>}
+    {known && usage.cache_read_tokens === null && !usage.cache_write_tokens && record.billingMode === 'platform' && record.billing?.status === 'settled' && <p className="tavern-usage-note">缓存明细未返回，输入按标准价计费。</p>}
     <TavernBillingSummary billing={record.billing} />
   </div>;
 }
