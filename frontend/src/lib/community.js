@@ -49,3 +49,12 @@ export function communityDate(value) {
 export function publishCommunityWork(draft = {}) {
   window.dispatchEvent(new CustomEvent('posterflow:publish', {detail: draft}));
 }
+
+// Keep this order stable so changing the feed order never changes a work's cover.
+const COVER_SCENES = ['orbit', 'coast', 'summit', 'city', 'mist', 'desert'];
+
+export function communityCoverScene(id) {
+  let hash = 0;
+  for (const char of String(id)) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) >>> 0;
+  return COVER_SCENES[hash % COVER_SCENES.length];
+}

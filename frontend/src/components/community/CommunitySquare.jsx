@@ -93,8 +93,12 @@ function CommunityBrowser({authHeaders, access, onLogin, published, onPublishedS
     setRevision(n => n + 1);
   }
   return <div className="studio-page community-page">
+    <svg className="community-sky" viewBox="0 0 1330 240" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth=".75">
+      {Array.from({length: 43}, (_, i) => <path key={i}
+        d={`M253 ${-60+i*2} C630 ${194+i*2},680 ${130-i*6},953 ${35-i*2} S1160 ${152+i*2},1450 ${22+i*3}`}/>)}
+    </svg>
     <header className="community-heading">
-      <h1>作品广场<small>（测试中）</small></h1>
+      <div><h1>作品广场</h1><p>发现好作品，收藏灵感，试着做同款。</p></div>
       <button type="button" className="community-primary community-publish" onClick={() => publishCommunityWork(kind ? {kind} : {})}>
         <Plus size={17} aria-hidden="true"/>发布作品
       </button>
@@ -127,6 +131,7 @@ function CommunityBrowser({authHeaders, access, onLogin, published, onPublishedS
           reactionState={reactions.updates.get(post.id)} loading={access.loading} fetchedAt={result.fetchedAt}/>)}</div>
       : <div className="community-empty"><GalleryHorizontalEnd size={34} strokeWidth={1.25}/><h2>{query ? '没有找到相关作品' : scope === 'saved' ? '还没有收藏的作品' : scope === 'mine' ? '还没有发布的作品' : '这里还没有' + (COMMUNITY_KINDS[kind] || '') + '作品'}</h2>
         <p>{query ? '换个关键词，或查看其他类型。' : scope === 'saved' ? '在作品卡片或详情中点收藏，就能在这里找到它。' : '从工作台选一件创作，或分享一段提示词。'}</p></div>}
+    {!error && !restricted && visiblePosts?.length > 0 && !result.has_more && <p className="community-end">已看完全部作品</p>}
     {result && (offset > 0 || result.has_more) && <div className="community-pages">
       <button type="button" className="community-secondary" disabled={!offset} onClick={() => setOffset(n => n - PAGE_SIZE)}><ArrowLeft size={15}/>上一页</button>
       <span>第 {1 + Math.floor(offset / PAGE_SIZE)} 页</span>

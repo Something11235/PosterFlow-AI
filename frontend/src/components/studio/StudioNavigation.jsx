@@ -87,7 +87,7 @@ function MobileDock({ area, onAreaChange, accountName, session, account, account
   return <>
     <nav className="studio-phone-dock" aria-label="手机主导航">
       {MOBILE_TABS.map(tab => <button type="button" key={tab.id} className={activeTab === tab.id ? "is-active" : undefined}
-        aria-label={tab.id === "community" ? "作品广场（测试中）" : undefined}
+        aria-label={tab.id === "community" ? "作品广场" : undefined}
         aria-current={tab.id === area ? "page" : undefined}
         aria-haspopup={['home','community'].includes(tab.id) ? undefined : "dialog"}
         onClick={() => ['home','community'].includes(tab.id) ? onAreaChange(tab.id) : setSheet(tab.id)}>
@@ -171,7 +171,7 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
       </nav>
       <SectionHeading section="community" number="02" label="社区中心" folded={folded.community} onToggle={toggleSection}/>
       <nav id="studio-community-navigation" className="studio-primary-nav studio-community-nav" aria-label="社区中心" data-folded={folded.community}>
-        <button type="button" title="作品广场（测试中）" aria-label="作品广场（测试中）" aria-current={area === "community" ? "page" : undefined} onClick={() => onAreaChange("community")}><Globe2 size={18} strokeWidth={1.7} /><span>作品广场<span className="studio-nav-beta">（测试中）</span></span>{area === "community" && <span className="studio-nav-dot" />}</button>
+        <button type="button" title="作品广场" aria-label="作品广场" aria-current={area === "community" ? "page" : undefined} onClick={() => onAreaChange("community")}><Globe2 size={18} strokeWidth={1.7} /><span>作品广场</span>{area === "community" && <span className="studio-nav-dot" />}</button>
       </nav>
       <SectionHeading section="secondary" number="03" label="资料与工具" folded={toolsFolded} onToggle={toggleSection} disabled={guideResourcesOpen}/>
       <nav id="studio-secondary-navigation" className="studio-secondary-nav" aria-label="资料与工具" data-folded={toolsFolded}>

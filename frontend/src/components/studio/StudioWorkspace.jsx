@@ -58,7 +58,7 @@ const TavernWorkspace = lazy(() => import("../tavern/TavernWorkspace"));
 const CreationCanvasWorkspace = lazy(() => import("../CreationCanvasWorkspace"));
 const PptWorkspace = lazy(() => import("../ppt/PptWorkspace"));
 const CommunitySquare = lazy(() => import("../community/CommunitySquare"));
-const PAGE_TITLES = { home: "创作总览", community: "作品广场（测试中）", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
+const PAGE_TITLES = { home: "创作总览", community: "作品广场", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
 const PAGE_GROUPS = { community: "社区中心", materials: "资料与工具", models: "资料与工具" };
 export default function StudioWorkspace({ area, onAreaChange, topbarPreference, onStartImage, backgroundImport, onBackgroundImportHandled, username, identity, authHeaders, canvasGenerationContext, authReady, onGuideResourcesChange, session, account, accountLoading, onLogin, onAccountRefresh, onTaskActivity, onVideoTaskActivity, musicHistoryRestore, videoHistoryRestore, presetLibrary, onImportCompanion, communityAccess, communityPublished, onCommunityPublishedShown, communityImport, onCommunityImportHandled }) {
   const [bgmIntent,setBgmIntent]=useState(null);
@@ -130,7 +130,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
     onAreaChange(kind);
   }
   return <div className="studio-workspace" data-studio-area={area}>
-    {area !== "tavern" && area !== "canvas" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
+    {area !== "tavern" && area !== "canvas" && area !== "community" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
       <div><span className="studio-breadcrumb">{PAGE_GROUPS[area] || "工作空间"}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
       {area === "home" && <a className="studio-github-support" href="https://github.com/Something11235/PosterFlow-AI" target="_blank" rel="noopener noreferrer"><span>AI全功能生成工作台已完全开源至GitHub，如果帮到了你，请点一颗小小的Star，这对我们意义重大</span><ArrowUpRight size={16} aria-hidden="true" /></a>}
       <div>
@@ -180,7 +180,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
           <img src="/assets/ppt-paper-study.webp" width="768" height="432" loading="lazy" decoding="async" alt="" />
           <span className="studio-ppt-cover-title">Paper<br /><em>Studies.</em></span>
         </HomeFeatureEntry>
-        <HomeFeatureEntry area="community" onOpen={navigate} title={<>作品<span className="studio-feature-accent">广场</span><small>（测试中）</small></>}
+        <HomeFeatureEntry area="community" onOpen={navigate} title={<>作品<span className="studio-feature-accent">广场</span></>}
           description={<>发现大家分享的作品和提示词。<br/>收藏喜欢的作品，或带回工作台做同款。</>}
           back={<span className="studio-community-proofs"><i /><i /><i /><i /></span>}>
           <img src={communityPrint} width="384" height="216" alt="" loading="lazy" decoding="async" />

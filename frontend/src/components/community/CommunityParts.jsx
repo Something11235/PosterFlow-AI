@@ -1,5 +1,6 @@
 import React, {useId, useLayoutEffect, useRef, useState} from 'react';
 import { AudioLines, BookOpen, Bookmark, Heart, Image, Layers3, MessageCircle, Quote, Users, Video, X } from 'lucide-react';
+import { CommunityArtwork } from './CommunityArtwork';
 import { COMMUNITY_KINDS, communityDate, communitySourceUrl } from '../../lib/community.js';
 
 const KIND_ICONS = {image: Image, music: AudioLines, video: Video, character: Users, worldbook: BookOpen, prompt: Quote};
@@ -53,12 +54,16 @@ export function WorkCover({post, detail = false}) {
     if (post.kind === 'video' && detail) media = <video src={url} aria-label={post.title} controls playsInline preload="none" onError={() => setFailed(true)}/>;
   }
   const excerpt = post.description || post.prompt || (typeof post.content === 'string' ? post.content : '');
+  const showExcerpt = excerpt && !excerpt.trim().startsWith(post.title.trim());
   return <div className={'community-cover community-cover-' + post.kind + (detail ? ' is-detail' : '')}>
-    {!media && <div className="community-cover-art" aria-hidden="true"><Icon strokeWidth={1.15}/></div>}
+    {!media && <CommunityArtwork id={post.id}/>}
+    {!media && !detail && <div className="community-caption" aria-hidden="true">
+      <strong>{post.title}</strong>
+      {showExcerpt && <span>{excerpt}</span>}
+    </div>}
     {media}
     {detail && media && dimensions && <small className="community-image-size">原图 {dimensions.width} × {dimensions.height} px</small>}
     {!detail && <span className="community-kind"><Icon size={13}/>{COMMUNITY_KINDS[post.kind]}</span>}
-    {!detail && excerpt && !['image','video','music'].includes(post.kind) && <span className="community-cover-excerpt" aria-hidden="true">{excerpt}</span>}
     {detail && post.kind === 'music' && url && !failed && <audio aria-label={post.title} controls preload="none" src={url} onError={() => setFailed(true)}/>}
     {detail && failed && <div className="community-media-error" role="status">
       媒体暂时无法播放或加载<button type="button" onClick={() => setFailed(false)}>重新加载</button>
@@ -71,7 +76,10 @@ export function WorkCard({post, onOpen, onReact, reactionState, loading, fetched
     <button className="community-card-open" type="button" onClick={onOpen} aria-label={'查看' + COMMUNITY_KINDS[post.kind] + '《' + post.title + '》'}/>
     <WorkCover post={post}/><div className="community-card-body">
       <h2>{post.title}</h2>
-      <div className="community-byline"><span className="community-author">{post.author_name}</span><time dateTime={post.created_at}>{communityDate(post.created_at)}</time></div>
+      <div className="community-byline" title={communityDate(post.created_at)}>
+        <span className="community-avatar" aria-hidden="true">{Array.from(post.author_name || '?')[0].toUpperCase()}</span>
+        <span className="community-author">{post.author_name}</span>
+      </div>
       <div className="community-counts">
         <button type="button" className="community-card-reaction community-like" aria-label={'点赞《' + post.title + '》'}
           aria-description={'共 ' + post.like_count + ' 个赞'} aria-pressed={post.liked} aria-busy={!!reactionState?.like?.pending}

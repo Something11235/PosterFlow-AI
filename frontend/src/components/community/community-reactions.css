@@ -30,7 +30,7 @@
 .community-card .community-counts {
   gap: 4px;
   flex-wrap: wrap;
-  margin: 6px -4px -4px;
+  margin: 0;
 }
 .community-card-reaction {
   position: relative;
@@ -49,8 +49,15 @@
   touch-action: manipulation;
 }
 .community-card .community-counts > span { margin-inline-start: 3px; }
+.community-card .community-card-reaction[aria-pressed=true] { background: transparent; border-color: transparent; }
+.community-card .community-like[aria-pressed=true] { color: #ff819d; }
+@container (max-width: 275px) {
+  .community-card .community-counts { width: 100%; gap: 0; justify-content: space-between; font-size: 12px; }
+  .community-card-reaction { padding-inline: 1px; }
+  .community-counts svg { width: 15px; height: 15px; }
+}
 @media (hover: hover) {
-  .community-card-reaction:hover { border-color: #647f9f; }
+  .community-card .community-counts .community-card-reaction:hover { background: #ffffff12; }
 }
 .community-detail-actions button[aria-busy=true],
 .community-card-reaction[aria-busy=true] { cursor: progress; }

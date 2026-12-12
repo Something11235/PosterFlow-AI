@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { communityBookDraft, communityCharacterDraft, importCommunityWork, prepareCommunityBook } from '../src/lib/tavernCommunity.js';
-import { communityPostFromSearch, communityPostUrl } from '../src/lib/community.js';
+import { communityCoverScene, communityPostFromSearch, communityPostUrl } from '../src/lib/community.js';
 import { communityImageParameters, restoreCommunityImage } from '../src/lib/communityImage.js';
 import { IMAGE_MODEL_OPTIONS, imageRatioKeys } from '../src/lib/provider.js';
 import { exportCharacter, exportLorebook, parseCharacterFile, parseLorebookFile } from '../src/lib/tavern.js';
@@ -160,4 +160,12 @@ test('video remixes restore public web-search, duration, and zero seed without c
   assert.equal(values.draft_request_id,'');
   assert.equal(values.link_url,undefined);
   assert.deepEqual(buildVideoParameters(values).tools,[{type:'web_search'}]);
+});
+
+test('community cover scenes stay with their posts across sorting and filtering', () => {
+  const ids = Array.from({length: 6}, (_, i) => id.slice(0, -1) + i);
+  const scenes = ids.map(communityCoverScene);
+  assert.equal(new Set(scenes).size, 6);
+  assert.deepEqual(ids.slice(1).reverse().map(communityCoverScene), scenes.slice(1).reverse());
+  assert.equal(communityCoverScene('0'), 'orbit');
 });
