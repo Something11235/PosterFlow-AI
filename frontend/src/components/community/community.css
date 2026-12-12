@@ -25,7 +25,7 @@
 .community-sky {
   position: absolute;
   inset: 0 0 auto;
-  height: 240px;
+  height: 162px;
   width: 100%;
   z-index: -1;
   color: #a7dcff;
@@ -41,11 +41,11 @@
   grid-template-columns: minmax(0,1fr) auto;
   align-items: center;
   gap: 12px;
-  min-height: clamp(136px, 11vw, 175px);
+  padding-block: 22px 10px;
 }
 .community-heading:has(.community-manage) { grid-template-columns: minmax(0,1fr) auto auto; }
 .community-heading h1 { margin: 0; font-size: clamp(26px, 2.5vw, 37px); font-weight: 700; line-height: 1.3; letter-spacing: 1px; }
-.community-heading p { margin: 12px 0 0; font-size: 15px; color: var(--cq-muted); letter-spacing: .035em; }
+.community-heading p { margin: 6px 0 0; font-size: 15px; color: var(--cq-muted); letter-spacing: .035em; }
 .community-mod-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .community-primary, .community-secondary, .community-danger {
   border: 1px solid transparent;
@@ -75,7 +75,7 @@
   grid-template-columns: minmax(0,1fr) minmax(170px,248px) auto;
   grid-template-areas: "scopes search sort" "filters filters filters";
   gap: 0 10px;
-  margin: 0 0 24px;
+  margin: 0 0 18px;
 }
 .community-scopes { grid-area: scopes; min-width: 0; gap: clamp(14px,2.3vw,34px); }
 .community-scopes button { min-height: 56px; color: var(--cq-muted); white-space: nowrap; border-bottom: 3px solid transparent; font-size: 17px; }
@@ -106,7 +106,7 @@
   min-height: 35px;
   display: inline-grid;
 }
-.community-filters { grid-area: filters; flex-wrap: wrap; gap: 9px; padding-top: 20px; border-top: 1px solid var(--cq-line); }
+.community-filters { grid-area: filters; flex-wrap: wrap; gap: 9px; padding-top: 14px; border-top: 1px solid var(--cq-line); }
 .community-filters button, .community-sort {
   min-height: 37px;
   color: var(--cq-muted);
@@ -352,10 +352,10 @@
 }
 @media (max-width: 767px) {
   .community-page.studio-page { padding: 0 14px 30px; }
-  .community-heading { min-height: 106px; gap: 7px; }
+  .community-heading { padding-block: 16px 6px; gap: 7px; }
   .community-heading p { font-size: 12px; margin-top: 7px; }
   .community-heading .community-publish, .community-heading .community-manage { padding-inline: 10px; font-size: 13px; }
-  .community-sky { height: 150px; }
+  .community-sky { height: 112px; }
   .community-browse { grid-template-columns: minmax(0,1fr) auto; grid-template-areas: "scopes scopes" "search sort" "filters filters"; align-items: center; gap: 12px; margin: 0 0 14px; }
   .community-scopes { border-bottom: 1px solid var(--cq-line); gap: 22px; }
   .community-scopes button { font-size: 15px; min-height: 46px; }
@@ -372,7 +372,6 @@
   .community-primary, .community-secondary, .community-icon, .community-search button, .community-heading .community-publish, .community-heading .community-manage { min-height: 44px; }
 }
 @media (max-width: 510px) {
-  .community-heading:has(.community-manage) { padding-block: 16px; }
   .community-heading:has(.community-manage) > div { grid-column: 1 / -1; }
   .community-heading:has(.community-manage) .community-publish { justify-self: start; }
   .community-heading:has(.community-manage) { grid-template-columns: minmax(0,1fr) auto; }
