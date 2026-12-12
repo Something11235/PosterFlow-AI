@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {appendFilmSources, filmTimeline, getCanvasFilm, moveFilmClip, parseFilmSrt, setFilmClip, setFilmTrack, storyboardFilmSources} from '../src/lib/canvasFilm.js';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import useCanvasAssetUrl from '../src/components/useCanvasAssetUrl.js';
+import {appendFilmSources, filmTimeline, getCanvasFilm, moveFilmClip, removeFilmClip, parseFilmSrt, setFilmClip, setFilmTrack, storyboardFilmSources} from '../src/lib/canvasFilm.js';
 import {bindProjectLibraryAsset, getProjectLibrary, libraryShotUsage, saveProjectLibraryImage, setProjectLibraryPrimary} from '../src/lib/canvasProjectLibrary.js';
 import {addStoryboardShots} from '../src/lib/creationCanvasStoryboard.js';
 
 const media = (id,kind='video',durationMs=5000) => ({id,title:id,assetId:id,kind,durationMs});
+
+test('opening an empty film or removing its last clip renders without a media URL',()=>{
+  function Preview({project}) {
+    const [picked]=getCanvasFilm(project).clips;
+    const url=useCanvasAssetUrl('guest','project',picked?.source.assetId);
+    return createElement('span',null,url||'empty');
+  }
+  const project=appendFilmSources({nodes:[],edges:[]},[media('clip')]);
+  const cleared=removeFilmClip(project,project.film.clips[0].id);
+  for (const current of [{},cleared]) {
+    assert.equal(renderToStaticMarkup(createElement(Preview,{project:current})),'<span>empty</span>');
+  }
+});
 
 test('the film keeps the original ordered media and supports one-shot replacement and precise trimming',()=>{
   let project=addStoryboardShots({nodes:[],edges:[]},Array.from({length:6},(_,i)=>({title:'镜头 '+(i+1)})));

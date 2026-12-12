@@ -14,5 +14,5 @@ export default function useCanvasAssetUrl(owner, projectId, assetId) {
     }).catch(()=>{});
     return ()=>{active=false;if(url)URL.revokeObjectURL(url);};
   },[owner,projectId,assetId]);
-  return view?.assetId===assetId?view.url:"";
+  return assetId && view?.assetId === assetId ? view.url : "";
 }
