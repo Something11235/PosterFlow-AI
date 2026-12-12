@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Clapperboard, Download, Film, Music2, Play, Plus, Upload, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { SlidersHorizontal, Clapperboard, Download, Film, Music2, Play, Plus, Upload, X } from "lucide-react";
 import {
   FILM_FORMATS, FILM_SOUND_ROLES, appendFilmSources, canvasFilmSources, filmTimeline, getCanvasFilm,
-  moveFilmClip, removeFilmClip, setFilmClip, setFilmTrack, updateFilmSettings,
+  setFilmClip, setFilmTrack, updateFilmSettings,
 } from "../lib/canvasFilm.js";
 import { prepareFilmFile, prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia.js";
 import { safeCanvasName } from "../lib/creationCanvasDownloads.js";
 import { saveBrowserFile } from "../lib/browserSave.js";
 import useCanvasAssetUrl from "./useCanvasAssetUrl.js";
+import CanvasFilmTimeline from "./CanvasFilmTimeline.jsx";
 import "./creationCanvasFinish.css";
 
 const accept={video:".mp4,.mov,.webm",audio:".mp3,.wav,.m4a,.aac,.ogg,.flac,.opus",subtitle:".srt"};
@@ -46,13 +47,54 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
   const film=getCanvasFilm(project), {durationMs,clips}=filmTimeline(film);
   const [chosen,setChosen]=useState(""),[work,setWork]=useState(""),[message,setMessage]=useState("");
   const [progress,setProgress]=useState(null),[preview,setPreview]=useState(null);
-  const operation=useRef(null),dragging=useRef("");
+  const operation=useRef(null),player=useRef(null),pendingSeek=useRef(null);
+  const [cursor,setCursor]=useState(null);
   const picked=clips.find(clip=>clip.id===chosen)||clips[0];
-  const clipUrl=useCanvasAssetUrl(scope.owner,scope.projectId,picked?.source.assetId);
   const signature=JSON.stringify(film);
   const previewsReady=preview?.signature===signature;
+  const clipUrl=useCanvasAssetUrl(scope.owner,scope.projectId,previewsReady?null:picked?.source.assetId);
   const disabled=Boolean(work||externalBusy);
-  const videos=canvasFilmSources(project,"video"), sounds=canvasFilmSources(project,"audio"), captions=canvasFilmSources(project,"subtitle");
+  const playerKey=previewsReady?preview.url:[picked?.id,clipUrl,picked?.startMs,picked?.endMs].join("-");
+  const position=cursor?.key===playerKey
+    ? (previewsReady?cursor.elapsed:picked.atMs+cursor.elapsed)
+    : previewsReady?0:picked?.atMs||0;
+
+  function seek(ms) {
+    const target=clips.find(row=>row.untilMs>ms)||clips.at(-1);
+    setChosen(target.id);
+    const time=previewsReady?ms:target.startMs+ms-target.atMs;
+    setCursor({key:playerKey,elapsed:previewsReady?ms:ms-target.atMs});
+    if (player.current?.readyState && (previewsReady||target.id===picked.id)) {
+      pendingSeek.current=null;
+      player.current.currentTime=time/1000;
+    } else {
+      pendingSeek.current={id:target.id,time};
+    }
+  }
+  function loadPosition(event) {
+    const pending=pendingSeek.current;
+    pendingSeek.current=null;
+    const start=pending?.id===picked.id?pending.time:previewsReady?picked.atMs:picked.startMs;
+    event.currentTarget.currentTime=start/1000;
+  }
+  function followPlayer(event) {
+    const video=event.currentTarget;
+    const ms=Math.round(video.currentTime*1000);
+    if (!previewsReady && !video.seeking) {
+      if (ms<picked.startMs-1) video.currentTime=picked.startMs/1000;
+      if (ms>=picked.endMs) {
+        video.pause();
+        if (ms>picked.endMs+1) video.currentTime=picked.endMs/1000;
+      }
+    }
+    if (previewsReady) {
+      const current=clips.find(row=>row.untilMs>ms)||clips.at(-1);
+      if(current.id!==picked.id) setChosen(current.id);
+    }
+    const elapsed=previewsReady?Math.min(ms,durationMs):Math.max(0,Math.min(ms,picked.endMs)-picked.startMs);
+    setCursor({key:playerKey,elapsed});
+  }
+  const [videos,sounds,captions]=useMemo(()=>["video","audio","subtitle"].map(kind=>canvasFilmSources(project,kind)),[project]);
   useEffect(()=>()=>operation.current?.abort(),[]);
   useEffect(()=>()=>{if(preview?.url)URL.revokeObjectURL(preview.url);},[preview?.url]);
 
@@ -99,14 +141,20 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
         <button className="cf-primary" type="button" disabled={disabled||!clips.length} onClick={()=>render(true)}><Download size={15}/>导出 MP4</button></div></header>
     <div className="cf-stage">
       <div className="cf-viewer">
-        {previewsReady?<video key={preview.url} src={preview.url} controls playsInline aria-label="成片连续预览"/>:
-          clipUrl?<video key={clipUrl} src={clipUrl} controls playsInline preload="metadata" aria-label="当前片段预览"/>:
+        {previewsReady||clipUrl?<video key={playerKey} ref={player} src={previewsReady?preview.url:clipUrl}
+          controls playsInline preload="metadata" aria-label={previewsReady?"成片连续预览":"当前片段预览"}
+          onLoadedMetadata={loadPosition} onTimeUpdate={followPlayer}
+          onPlay={event=>{
+            if(!previewsReady && event.currentTarget.currentTime*1000>=picked.endMs-1)
+              event.currentTarget.currentTime=picked.startMs/1000;
+          }}/>:
+          picked?<div className="cf-empty"><Film size={28}/>正在读取片段，若无法显示请替换素材</div>:
           <div className="cf-empty"><Film size={28}/><strong>还没有视频片段</strong><button type="button" onClick={onStoryboard}>从分镜选择镜头</button></div>}
       </div>
       <aside className="cf-inspector">
-        <h3>片段素材</h3>
+        <h3><SlidersHorizontal size={16}/>片段设置</h3>
         <AddMedia label="加入画布视频" kind="video" items={videos} disabled={disabled} onSelect={row=>add(row)} onFile={file=>add(null,file)}/>
-        {picked && <><h3>{picked.source.title}</h3>
+        {picked && <><h3 className="cf-selected-name" title={picked.source.title}>{picked.source.title}</h3>
           <ClipTrim key={[picked.id,picked.startMs,picked.endMs,picked.source.assetId].join("-")} clip={picked} disabled={disabled}
             onSave={patch=>edit(p=>setFilmClip(p,picked.id,patch))}/>
           <AddMedia label="替换当前片段" kind="video" items={videos} disabled={disabled} onSelect={row=>add(row,null,null,picked.id)}
@@ -116,20 +164,8 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
           <span>{film.originalGain}%</span></label>
       </aside>
     </div>
-    <div className="cf-timeline"><header><h3>镜头顺序</h3><span>可拖动片段，或用上下移按钮调整</span></header>
-      <ol>{clips.map((clip,index)=><li key={clip.id} className={clip.id===picked?.id?"cf-active":""}
-        draggable={!disabled} onDragStart={event=>{dragging.current=clip.id;event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain",clip.id);}}
-        onDragEnd={()=>{dragging.current="";}} onDragOver={event=>{if(dragging.current&&!disabled)event.preventDefault();}}
-        onDrop={event=>{event.preventDefault();const from=dragging.current;dragging.current="";if(from&&!disabled)edit(p=>moveFilmClip(p,from,clip.id));}}>
-        <button className="cf-clip-title" type="button" aria-pressed={clip.id===picked?.id} onClick={()=>setChosen(clip.id)}>
-          <span>{String(index+1).padStart(2,"0")}</span><strong>{clip.source.title}</strong><small>{seconds(clip.atMs)}–{seconds(clip.untilMs)} 秒</small></button>
-        <div>
-          <button type="button" disabled={disabled||!index} aria-label={`上移片段 ${index+1}`} onClick={()=>edit(p=>moveFilmClip(p,clip.id,clips[index-1].id))}><ArrowUp size={14}/></button>
-          <button type="button" disabled={disabled||index===clips.length-1} aria-label={`下移片段 ${index+1}`} onClick={()=>edit(p=>moveFilmClip(p,clip.id,clips[index+1].id))}><ArrowDown size={14}/></button>
-          <button type="button" disabled={disabled} aria-label={`移除片段 ${index+1}`} onClick={()=>edit(p=>removeFilmClip(p,clip.id))}><X size={14}/></button>
-        </div>
-      </li>)}</ol>
-    </div>
+    <CanvasFilmTimeline film={film} scope={scope} clips={clips} durationMs={durationMs} picked={picked}
+      position={position} seek={seek} edit={edit} disabled={disabled} continuous={previewsReady}/>
     <div className="cf-tracks">{Object.entries({...FILM_SOUND_ROLES,captions:"字幕 SRT"}).map(([role,label])=>{
       const track=film[role], subtitle=role==="captions";
       return <section key={role} aria-label={label}><h3>{subtitle?<Plus size={15}/>:<Music2 size={15}/>} {label}</h3>

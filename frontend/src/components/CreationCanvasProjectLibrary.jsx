@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowLeft, Box, FolderOpen, ImagePlus, Layers, LayoutGrid, Link2, List, Mountain, Plus, Search, Trash2, UserRound, X } from "lucide-react";
+import { ArrowLeft, Box, Check, Pencil, FolderOpen, ImagePlus, Layers, LayoutGrid, Link2, List, Mountain, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import {
   PROJECT_ASSET_TYPES, bindProjectLibraryAsset, getProjectLibrary, libraryShotUsage, removeProjectLibraryAsset,
   renameProjectLibraryAsset, saveProjectLibraryImage, setProjectLibraryPrimary,
@@ -23,6 +23,16 @@ function LibraryCard({entry,scope,active,onSelect}) {
   </button>;
 }
 
+function VersionThumbnail({scope, version, number, primary, selected, disabled, onPick}) {
+  const url=useCanvasAssetUrl(scope.owner,scope.projectId,version.assetId);
+  const label="查看第 "+number+" 版"+(primary?"（主图）":"");
+  return <button type="button" className="cl-version-thumb" aria-label={label} title={label}
+    aria-pressed={selected} disabled={disabled} onClick={onPick}>
+    {url?<img src={url} alt="" loading="lazy"/>:<Layers size={16}/>}
+    <span>{primary&&<Check size={12}/>}V{number}</span>
+  </button>;
+}
+
 function ImagePicker({label,items,disabled,onPick,onFile}) {
   return <div className="cf-media-pick">
     <select aria-label={label} value="" disabled={disabled||!items.length} onChange={event=>{
@@ -40,6 +50,7 @@ function ImagePicker({label,items,disabled,onPick,onFile}) {
 }
 
 function LibraryDetail({entry,project,scope,context,images,busy,run,onEdit,saveImage}) {
+  const [renaming,setRenaming]=useState(false);
   const [title,setTitle]=useState(entry.title),[chosenVersion,setChosenVersion]=useState("");
   const [shotIds,setShotIds]=useState([]),[kind,setKind]=useState("image"),[remove,setRemove]=useState(false);
   const primary=entry.versions.find(row=>row.id===entry.primaryId);
@@ -52,19 +63,27 @@ function LibraryDetail({entry,project,scope,context,images,busy,run,onEdit,saveI
   function toggle(id) {setShotIds(ids=>ids.includes(id)?ids.filter(row=>row!==id):[...ids,id]);}
 
   return <aside className="cl-detail" id="canvas-asset-detail" aria-label="素材与镜头">
-    <header className="cl-detail-head"><div><h3>{entry.title}</h3><span>{PROJECT_ASSET_TYPES[entry.category]} · {entry.versions.length} 版</span></div>
-      {version?.id === entry.primaryId && <span className="cl-primary-mark">主图</span>}</header>
     <div className="cl-detail-image">{url?<img src={url} alt={entry.title}/>:<div className="cl-placeholder"><Layers size={25}/></div>}</div>
-    <form className="cl-name" onSubmit={e=>{e.preventDefault();void run(()=>onEdit(p=>renameProjectLibraryAsset(p,entry.id,title)));}}>
+    <header className="cl-detail-head"><div><h3>{entry.title}</h3><span>{PROJECT_ASSET_TYPES[entry.category]} · {entry.versions.length} 版</span></div>
+      {version?.id === entry.primaryId && <span className="cl-primary-mark">主图</span>}
+      <button type="button" aria-label="修改素材名称" title="修改素材名称" aria-expanded={renaming} disabled={busy}
+        onClick={()=>{setTitle(entry.title);setRenaming(!renaming);}}><Pencil size={15}/></button></header>
+    {renaming&&<form className="cl-name" onSubmit={e=>{e.preventDefault();void run(async()=>{
+      await onEdit(p=>renameProjectLibraryAsset(p,entry.id,title));setRenaming(false);
+    });}}>
       <label>素材名称<input value={title} required maxLength={64} disabled={busy} onChange={event=>setTitle(event.target.value)}/></label>
       <button type="submit" disabled={busy||title.trim()===entry.title}>保存名称</button>
-    </form>
+    </form>}
     <div className="cl-versions"><label>参考图版本
       <select aria-label="参考图版本" value={version?.id||""} onChange={event=>setChosenVersion(event.target.value)} disabled={busy}>
         {entry.versions.map((item,index)=><option key={item.id} value={item.id}>第 {index+1} 版{item.id===entry.primaryId?" · 主图":""}</option>)}
       </select></label>
       <button type="button" disabled={busy||!version||version.id===entry.primaryId}
         onClick={()=>void run(()=>onEdit(p=>setProjectLibraryPrimary(p,entry.id,version.id)))}>设为主图</button></div>
+    <div className="cl-version-strip" role="group" aria-label="版本缩略图">
+      {entry.versions.map((item,index)=><VersionThumbnail key={item.id} scope={scope} version={item} number={index+1}
+        primary={entry.primaryId===item.id} selected={version?.id===item.id} disabled={busy} onPick={()=>setChosenVersion(item.id)}/>)}
+    </div>
     <ImagePicker label="从画布添加版本" disabled={busy} items={images}
       onPick={item=>saveImage({entry,item})} onFile={file=>saveImage({entry,file})}/>
     <div className="cl-bind">
@@ -173,7 +192,7 @@ export default function CreationCanvasProjectLibrary({project,scope,context,onEd
         {rows.length?<div className={layout==="list"?"cl-cards cl-cards-list":"cl-cards"}>{rows.map(item=><LibraryCard key={item.id}
           entry={item} scope={scope} active={active?.id===item.id} onSelect={()=>{
             setChoice(item.id);setMaking(false);
-            if(window.matchMedia("(max-width: 740px)").matches) document.getElementById("canvas-asset-detail")?.scrollIntoView({block:"start"});
+            if(document.querySelector(".cl-workbench")?.clientWidth<=740) requestAnimationFrame(()=>document.getElementById("canvas-asset-detail")?.scrollIntoView({block:"start"}));
           }}/>)}</div>:<div className="cl-empty">
           {term?<Search size={23}/>:<FolderOpen size={23}/>}
           <strong>{term?"没有匹配的素材":"这里还没有素材"}</strong>

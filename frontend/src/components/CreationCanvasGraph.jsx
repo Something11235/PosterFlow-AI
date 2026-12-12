@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, CircleHelp, GitBranch, Hand, List, Maximize, Minus, MousePointer2, Plus, Workflow, X } from "lucide-react";
+import { ChevronDown, CircleHelp, FolderOpen, GitBranch, Hand, List, Maximize, Minus, MousePointer2, Plus, Workflow, X } from "lucide-react";
 import CreationCanvasCard from "./CreationCanvasCard";
 import CreationCanvasNodeMenu from "./CreationCanvasNodeMenu";
 import { CANVAS_ICONS } from "./creationCanvasIcons";
@@ -15,11 +15,12 @@ function frameView(nodes, width, height) {
   const left = Math.min(...nodes.map(n => n.x)), top = Math.min(...nodes.map(n => n.y));
   const w = Math.max(...nodes.map(n => n.x + NODE_WIDTH)) - left;
   const h = Math.max(...nodes.map(n => n.y + (["image", "video"].includes(n.type) ? 218 : NODE_HEIGHT))) - top;
-  const k = scaleInRange(Math.min((width - 96) / w, (height - 125) / h, 1.15));
-  return { x: (width - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k - 8, k };
+  const inset = width >= 800 ? 56 : 0;
+  const k = scaleInRange(Math.min((width - 96 - inset) / w, (height - 125) / h, 1.15));
+  return { x: (width + inset - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k - 8, k };
 }
 
-export default function CreationCanvasGraph({ project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
+export default function CreationCanvasGraph({ onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
   const board = useRef(null);
   const stage = useRef(null);
   const viewRef = useRef({ x: 50, y: 85, k: 1 });
@@ -38,6 +39,7 @@ export default function CreationCanvasGraph({ project, owner, downloadScope, quo
   const pickerTap = useRef(null);
   const tappedNode = useRef(null);
   const firstView = useRef(false);
+  const compactView = useRef(null);
   const projectRef = useRef(project);
   projectRef.current = project;
   const updateView = useCallback(v => { viewRef.current = v; setView(v); }, []);
@@ -61,7 +63,10 @@ export default function CreationCanvasGraph({ project, owner, downloadScope, quo
     if (list || !board.current) return;
     const el = board.current;
     const apply = () => {
-      if (!el.clientWidth || !el.clientHeight || firstView.current) return;
+      if (!el.clientWidth || !el.clientHeight || gesture.current) return;
+      const compact=el.clientWidth<550;
+      if (firstView.current && compactView.current===compact) return;
+      compactView.current=compact;
       firstView.current = true;
       const saved = projectRef.current.viewport;
       if (saved && [saved.x, saved.y, saved.k].every(Number.isFinite)) {
@@ -294,9 +299,14 @@ export default function CreationCanvasGraph({ project, owner, downloadScope, quo
     onSelect={setSelected} onMenu={toggleNodeMenu} menuOpen={menu === node.id} onParamChange={onParamChange}
     onConnectStart={id => setSource(s => s === id ? null : id)} onConnectEnd={endConnection}
     onRun={onRun} onCancel={onCancel} onUpload={onUpload} onExtract={onExtract} onNextShot={onNextShot} onOpenAudio={onOpenAudio} onVideoAudio={onVideoAudio} onText={onText} onAssist={onAssist} onModelChange={onModelChange} />);
-  return <div className="cc-graph">
+  return <div className="cc-graph" data-layout={list ? "list" : "canvas"}>
     <div className="cc-toolbar">
-      <div className="cc-toolbar-set"><button className="cc-add" aria-expanded={menu === "add"} onClick={() => { setMenu(menu === "add" ? "" : "add"); setHelp(false); }}><Plus size={16} />添加节点<ChevronDown size={13} /></button>
+      <div className="cc-toolbar-set"><button className="cc-add" title="添加节点" aria-label="添加节点" aria-expanded={menu === "add"} onClick={() => { setMenu(menu === "add" ? "" : "add"); setHelp(false); }}><Plus size={16} /><span>添加节点</span><ChevronDown size={13} /></button>
+        {!list && <div className="cc-dock">
+          <button type="button" aria-label="选择节点" aria-pressed={!panMode} title="选择节点" onClick={() => setPanMode(false)}><MousePointer2 size={17}/></button>
+          <button type="button" aria-label="平移画布" aria-pressed={panMode} title="平移画布" onClick={() => setPanMode(true)}><Hand size={17}/></button>
+          <button type="button" aria-label="打开项目素材库" title="打开项目素材库" onClick={onLibrary}><FolderOpen size={17}/></button>
+        </div>}
         <span className="cc-count">{project.nodes.length} 个节点<span> / </span>{project.edges.length} 条连接</span></div>
       <div className="cc-toolbar-set cc-view-buttons"><button aria-pressed={!list} onClick={() => { setList(false); closeMenus(); }} title="画布视图"><Workflow size={15}/><span>画布</span></button>
         <button aria-pressed={list} onClick={() => { setList(true); closeMenus(); }} title="列表视图"><List size={15}/><span>列表</span></button></div>
@@ -332,9 +342,7 @@ export default function CreationCanvasGraph({ project, owner, downloadScope, quo
     <div className="cc-board-bottom">
       {source ? <div className="cc-connect-hint"><GitBranch size={15}/><span>选择目标节点的输入端</span><button onClick={() => setSource(null)} aria-label="取消连线"><X size={14}/></button></div>
       : <button className="cc-help" aria-expanded={help} onClick={() => { setHelp(!help); setMenu(""); }}><CircleHelp size={15}/>操作说明</button>}
-      {!list && <div className="cc-navigation"><button aria-label="选择节点" aria-pressed={!panMode} title="选择节点" onClick={() => setPanMode(false)}><MousePointer2 size={15}/></button>
-        <button aria-label="平移画布" aria-pressed={panMode} title="平移画布" onClick={() => setPanMode(true)}><Hand size={15}/></button>
-        <i /><button aria-label="缩小画布" onClick={() => zoom(1 / 1.2)}><Minus size={14}/></button><span>{Math.round(view.k*100)}%</span><button aria-label="放大画布" onClick={() => zoom(1.2)}><Plus size={14}/></button>
+      {!list && <div className="cc-navigation"><button aria-label="缩小画布" onClick={() => zoom(1 / 1.2)}><Minus size={14}/></button><span>{Math.round(view.k*100)}%</span><button aria-label="放大画布" onClick={() => zoom(1.2)}><Plus size={14}/></button>
         <i /><button aria-label="适应全部节点" title="适应全部节点" onClick={() => fit()}><Maximize size={15}/></button></div>}
       {help && <div className="cc-menu cc-help-text">拖动卡片标题或空白处移动节点，拖动画布背景平移。聚焦节点标题后可用方向键微调。双指捏合或按住 Ctrl / ⌘ 滚动可缩放。点选或拖动输出端到目标节点的输入端即可连线。</div>}
     </div>

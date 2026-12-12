@@ -11,6 +11,23 @@ import CanvasReferenceContent from "./CanvasReferenceContent";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
 import ModelPicker from "./ModelPicker";
 
+import CanvasTimelineMedia from "./CanvasTimelineMedia.jsx";
+import { canvasNodeDownloads } from "../lib/creationCanvasDownloads.js";
+
+function NodeAudioPlayer({owner,projectId,item,onOpen}) {
+  const url=useCanvasNodeMedia(owner,projectId,item);
+  const [duration,setDuration]=useState(0);
+  return <div className="cc-node-player">
+    <button type="button" title="打开音频参数" aria-label="打开音频参数" onClick={onOpen}>
+      {item.assetId && duration>0 && duration<=180000
+        ? <CanvasTimelineMedia audio assetId={item.assetId} scope={{owner,projectId}} endMs={duration}/>
+        : <><AudioLines size={18}/><span>{item.label}</span></>}
+    </button>
+    <audio controls src={url||undefined} aria-label={item.label} preload={item.assetId?"metadata":"none"}
+      onLoadedMetadata={event=>setDuration(Math.round(event.currentTarget.duration*1000))}/>
+  </div>;
+}
+
 export default function CreationCanvasCard({
   node, projectId, owner, position, selected, connectSource, list, quote, inputs, outgoing, staleFrame, menuOpen,
   onSelect, onConnectStart, onConnectEnd, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMenu, onModelChange, onParamChange,
@@ -25,6 +42,9 @@ export default function CreationCanvasCard({
   const uploader = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const isGeneration = node.type === "image" || node.type === "video";
+  const audioOutputs=node.type==="audio" && node.run?.status==="completed"
+    ? canvasNodeDownloads(null,node).filter(item=>item.kind==="audio") : [];
+  const audioItem=audioOutputs.find(item=>item.index===node.outputIndex)||audioOutputs[0];
   const isPending = node.run?.status === "pending";
   const isPreparing = isPending && node.run.phase === "preparing";
   const isFailed = node.run?.status === "failed";
@@ -68,6 +88,7 @@ export default function CreationCanvasCard({
         onChange={e => { setDraft(e.target.value); onText(node.id, e.target.value); }} />
       : node.type === "reference" ? <CanvasReferenceContent node={node} media={media} hasMedia={hasMedia} uploader={uploader} working={working}
         onUpload={file => act(() => onUpload(node.id, file))} onExpand={() => setExpanded(true)} onMediaError={() => setBadMedia(media)} />
+      : audioItem ? <NodeAudioPlayer key={node.run.requestId+"-"+audioItem.id} item={audioItem} owner={owner} projectId={projectId} onOpen={()=>onOpenAudio(node.id)}/>
       : node.type === "audio" ? <button className="cc-placeholder cc-audio-summary" type="button" onClick={() => onOpenAudio(node.id)}>
         {isPending ? <LoaderCircle className="cc-spin" size={23}/> : <AudioLines size={26}/>}
         <strong>{canvasAudioModelName(isPending && node.run.model || canvasAudioValues(node).model)}</strong>

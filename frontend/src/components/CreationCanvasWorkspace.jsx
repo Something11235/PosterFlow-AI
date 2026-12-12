@@ -30,6 +30,7 @@ import { incomingNodes, initialCanvasFields, moveCanvasNode, needsFrameUpdate, n
 import { appendFilmSources, getCanvasFilm, storyboardFilmSources } from "../lib/canvasFilm";
 import { prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia";
 import "./creationCanvas.css";
+import "./creationCanvasStudio.css";
 
 const CreationCanvasFilm=lazy(()=>import("./CreationCanvasFilm"));
 const CreationCanvasProjectLibrary=lazy(()=>import("./CreationCanvasProjectLibrary"));
@@ -625,7 +626,7 @@ export default function CreationCanvasWorkspace({
         <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}
           onStoryboard={() => switchView("storyboard")}/>}
     </Suspense> :
-    <CreationCanvasGraph key={project.id} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
+    <CreationCanvasGraph key={project.id} onLibrary={() => switchView("library")} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
       onOpenAudio={id => setAudioEditor({ projectId: project.id, id })} onVideoAudio={openVideoAudio}
       onExtract={extractFrame} onNextShot={addNextShot} onError={report} onEdit={edit} onModelChange={changeNodeModel} onParamChange={changeNodeParam}
       onCancel={(id,requestId) => cancelPreparingCanvasRun(owner, project.id, id, requestId).then(receive).catch(report)}
