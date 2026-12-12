@@ -1,11 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connectCanvasNodes } from "../src/lib/creationCanvasProject.js";
-import { moveCanvasNode } from "../src/components/creationCanvasLayout.js";
+import { canvasNodeAtPoint, moveCanvasNode } from "../src/components/creationCanvasLayout.js";
 import {
   CANVAS_LOGIN_READY, confirmGuestCanvasLogin, forgetGuestCanvasLogin,
   readGuestCanvasLogin, rememberGuestCanvasForLogin,
 } from "../src/lib/creationCanvasLogin.js";
+
+test("context insertion respects canvas scale, pan and the taller video card", () => {
+  const view = {x:-200,y:60,k:1.5};
+  assert.deepEqual(canvasNodeAtPoint("video",{x:400,y:180},view,900,600),{x:287,y:71});
+  const nearEdge = canvasNodeAtPoint("video",{x:730,y:350},view,900,600);
+  assert.ok((nearEdge.x+226)*view.k+view.x<=893);
+  assert.ok((nearEdge.y+218)*view.k+view.y<=593);
+  const small = canvasNodeAtPoint("prompt",{x:0,y:0},{x:50,y:20,k:.5},400,300);
+  assert.deepEqual(small,{x:-84,y:-24});
+});
 
 function scene() {
   return {

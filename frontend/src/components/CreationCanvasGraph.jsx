@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, CircleHelp, FolderOpen, GitBranch, Hand, List, Maximize, Minus, MousePointer2, Plus, Workflow, X } from "lucide-react";
+import { BookOpen, ChevronDown, CircleHelp, FolderOpen, GitBranch, Hand, List, Maximize, Minus, MousePointer2, Plus, Workflow, X } from "lucide-react";
 import CreationCanvasCard from "./CreationCanvasCard";
 import CreationCanvasNodeMenu from "./CreationCanvasNodeMenu";
-import { CANVAS_ICONS } from "./creationCanvasIcons";
-import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, PORT_Y, connectionPath, incomingNodes, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
+import CanvasContextMenu, { CanvasNodeChoices } from "./CanvasContextMenu";
+import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, PORT_Y, canvasNodeAtPoint, canvasNodeHeight, connectionPath, incomingNodes, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
 import "./creationCanvasDrag.css";
 
 const scaleInRange = number => Math.max(0.32, Math.min(1.8, number));
@@ -14,13 +14,13 @@ function frameView(nodes, width, height) {
   if (!nodes.length) return { x: 64, y: 72, k: 1 };
   const left = Math.min(...nodes.map(n => n.x)), top = Math.min(...nodes.map(n => n.y));
   const w = Math.max(...nodes.map(n => n.x + NODE_WIDTH)) - left;
-  const h = Math.max(...nodes.map(n => n.y + (["image", "video"].includes(n.type) ? 218 : NODE_HEIGHT))) - top;
+  const h = Math.max(...nodes.map(n => n.y + canvasNodeHeight(n.type))) - top;
   const inset = width >= 800 ? 56 : 0;
   const k = scaleInRange(Math.min((width - 96 - inset) / w, (height - 125) / h, 1.15));
   return { x: (width + inset - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k - 8, k };
 }
 
-export default function CreationCanvasGraph({ onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
+export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
   const board = useRef(null);
   const stage = useRef(null);
   const viewRef = useRef({ x: 50, y: 85, k: 1 });
@@ -88,6 +88,7 @@ export default function CreationCanvasGraph({ onLibrary, project, owner, downloa
   function zoom(multiplier, origin) {
     const el = board.current;
     if (!el || gesture.current) return;
+    closeMenus();
     const v = viewRef.current, k = scaleInRange(v.k * multiplier);
     const center = origin || { x: el.clientWidth / 2, y: el.clientHeight / 2 };
     const next = { x: center.x - (center.x - v.x) * k / v.k, y: center.y - (center.y - v.y) * k / v.k, k };
@@ -129,6 +130,16 @@ export default function CreationCanvasGraph({ onLibrary, project, owner, downloa
   function getPoint(e) {
     const rect = board.current.getBoundingClientRect(), v = viewRef.current;
     return { x: (e.clientX - rect.left - v.x) / v.k, y: (e.clientY - rect.top - v.y) / v.k };
+  }
+  function onContextMenu(e) {
+    if (list || !board.current.contains(e.target) || e.target.closest(interactive + ",[data-node-id]")) return;
+    e.preventDefault();
+    if (gesture.current) return;
+    setSelected(null);
+    setSource(null);
+    setFloating(null);
+    setHelp(false);
+    setMenu({clientX:e.clientX,clientY:e.clientY,point:getPoint(e)});
   }
   function onDown(e) {
     if (list || e.button !== 0) return;
@@ -271,12 +282,16 @@ export default function CreationCanvasGraph({ onLibrary, project, owner, downloa
     if (!source) { onError("先点源节点右侧的输出端口，再选目标节点的输入。"); return; }
     onConnect(source, id); setSource(null); setFloating(null);
   }
-  function add(type) {
+  function add(type, point) {
     const el = board.current;
     const v = viewRef.current;
     let x = el ? (el.clientWidth / 2 - v.x) / v.k - NODE_WIDTH / 2 : 0;
     let y = el ? (el.clientHeight / 2 - v.y) / v.k - NODE_HEIGHT / 2 : 0;
-    while (project.nodes.some(n => Math.abs(n.x - x) < 40 && Math.abs(n.y - y) < 40)) { x += 48; y += 38; }
+    if (point && el) {
+      ({x,y}=canvasNodeAtPoint(type,point,v,el.clientWidth,el.clientHeight));
+    } else {
+      while (project.nodes.some(n => Math.abs(n.x - x) < 40 && Math.abs(n.y - y) < 40)) { x += 48; y += 38; }
+    }
     const node = newCanvasNode(type, Math.round(x), Math.round(y));
     void onEdit(p => ({ ...p, nodes: [...p.nodes, node] }));
     if (type === "audio") onOpenAudio(node.id);
@@ -310,13 +325,10 @@ export default function CreationCanvasGraph({ onLibrary, project, owner, downloa
         <span className="cc-count">{project.nodes.length} 个节点<span> / </span>{project.edges.length} 条连接</span></div>
       <div className="cc-toolbar-set cc-view-buttons"><button aria-pressed={!list} onClick={() => { setList(false); closeMenus(); }} title="画布视图"><Workflow size={15}/><span>画布</span></button>
         <button aria-pressed={list} onClick={() => { setList(true); closeMenus(); }} title="列表视图"><List size={15}/><span>列表</span></button></div>
-      {menu === "add" && <div className="cc-menu cc-add-menu" role="group" aria-label="添加节点类型">{Object.entries(CANVAS_NODE_TYPES).map(([type, spec]) => {
-        const Icon = CANVAS_ICONS[type];
-        return <button key={type} onClick={() => add(type)}><Icon style={{ color: spec.color }} size={16} />{spec.label}</button>;
-      })}</div>}
+      {menu === "add" && <div className="cc-menu cc-add-menu" role="group" aria-label="添加节点类型"><CanvasNodeChoices onAdd={add}/></div>}
     </div>
     <div ref={board} className={`cc-board ${list ? "cc-list-view" : ""} ${panMode ? "cc-hand-mode" : ""}`} data-moving-node={dragging ? "" : undefined}
-      onPointerDown={onDown} onPointerMove={onDrag} onPointerUp={e => finishDrag(e)} onPointerCancel={e => finishDrag(e, true)}
+      onContextMenu={onContextMenu} onPointerDown={onDown} onPointerMove={onDrag} onPointerUp={e => finishDrag(e)} onPointerCancel={e => finishDrag(e, true)}
       onLostPointerCapture={e => { if (e.target === e.currentTarget) finishDrag(e, true); }}
       onTouchEnd={onTouchEnd} onTouchCancel={() => { pickerTap.current = null; }} onKeyDown={onBoardKey}
       onClick={() => {
@@ -339,12 +351,26 @@ export default function CreationCanvasGraph({ onLibrary, project, owner, downloa
         anchor={menuAnchor.current} board={board.current} view={view} onClose={closeNodeMenu} onRemove={removeNode}
         onDisconnect={id => void onEdit(p => ({ ...p, edges: p.edges.filter(e => e.id !== id) }))} />}
     </div>
+    {menu?.point && <CanvasContextMenu anchor={menu} onClose={closeNodeMenu} onAdd={type=>add(type,menu.point)}
+      groups={[
+        ["项目与工作台", workspaceActions],
+        ["画布操作", [
+          [MousePointer2,"选择节点",()=>setPanMode(false),!panMode],
+          [Hand,"平移画布",()=>setPanMode(true),panMode],
+          [Minus,"缩小画布",()=>zoom(1/1.2)],
+          [Plus,"放大画布",()=>zoom(1.2)],
+          [Maximize,"适应全部节点",()=>fit()],
+          [List,"列表视图",()=>setList(true)],
+          [CircleHelp,"操作说明",()=>setHelp(true)],
+          [BookOpen,"新手指引",onTour],
+        ]],
+      ]}/>}
     <div className="cc-board-bottom">
       {source ? <div className="cc-connect-hint"><GitBranch size={15}/><span>选择目标节点的输入端</span><button onClick={() => setSource(null)} aria-label="取消连线"><X size={14}/></button></div>
       : <button className="cc-help" aria-expanded={help} onClick={() => { setHelp(!help); setMenu(""); }}><CircleHelp size={15}/>操作说明</button>}
       {!list && <div className="cc-navigation"><button aria-label="缩小画布" onClick={() => zoom(1 / 1.2)}><Minus size={14}/></button><span>{Math.round(view.k*100)}%</span><button aria-label="放大画布" onClick={() => zoom(1.2)}><Plus size={14}/></button>
         <i /><button aria-label="适应全部节点" title="适应全部节点" onClick={() => fit()}><Maximize size={15}/></button></div>}
-      {help && <div className="cc-menu cc-help-text">拖动卡片标题或空白处移动节点，拖动画布背景平移。聚焦节点标题后可用方向键微调。双指捏合或按住 Ctrl / ⌘ 滚动可缩放。点选或拖动输出端到目标节点的输入端即可连线。</div>}
+      {help && <div className="cc-menu cc-help-text">右键点击画布空白处可添加节点或打开工作台。拖动卡片标题或空白处移动节点，拖动画布背景平移。聚焦节点标题后可用方向键微调。双指捏合或按住 Ctrl / ⌘ 滚动可缩放。点选或拖动输出端到目标节点的输入端即可连线。</div>}
     </div>
   </div>;
 }

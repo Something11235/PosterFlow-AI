@@ -590,9 +590,9 @@ export default function CreationCanvasWorkspace({
         <button type="button" aria-pressed={view==="film"} onClick={() => switchView("film")}><Film size={18}/><span>成片工作台</span></button>
         <button type="button" aria-pressed={view==="library"} onClick={() => switchView("library")}><Layers size={18}/><span>项目素材库</span></button>
       </div>
-      <div className="cc-project-actions"><span className="cc-saved" role="status">{saving ? <LoaderCircle size={14} /> : saveFailed ? <X size={14}/> : <Check size={14} />}{saving ? "保存中" : saveFailed ? "保存失败" : "已存本机"}</span>
+      <div className="cc-project-actions"><span className="cc-saved" role="status" title={saving ? "保存中" : saveFailed ? "保存失败" : "已存本机"}>{saving ? <LoaderCircle size={14} /> : saveFailed ? <X size={14}/> : <Check size={14} />}<span>{saving ? "保存中" : saveFailed ? "保存失败" : "已存本机"}</span></span>
         <button type="button" className="cc-tool-button cc-templates-trigger" aria-label="创作流程模板" title="创作流程模板" onClick={() => setTemplatesOpen(true)}><PanelsTopLeft size={16}/><span>流程模板</span></button>
-        <button className="cc-tool-button" data-canvas-guide="export" aria-label="批量导出" title="批量导出" onClick={() => setExportOpen(true)}><Archive size={16} /><span>批量导出</span></button>
+        <button className="cc-tool-button cc-export-trigger" data-canvas-guide="export" aria-label="批量导出" title="批量导出" onClick={() => setExportOpen(true)}><Archive size={17} /><span>批量导出</span></button>
         <button className="cc-tool-button" data-canvas-guide="projects" aria-label="我的项目" title="我的项目" onClick={showProjects}><FolderOpen size={16} /><span>我的项目</span></button>
         <button className="cc-tool-button cc-tour-trigger" data-canvas-guide="help" aria-label="新手指引" title="新手指引" onClick={openTour}><BookOpen size={16}/><span>新手指引</span></button>
       </div>
@@ -626,7 +626,15 @@ export default function CreationCanvasWorkspace({
         <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}
           onStoryboard={() => switchView("storyboard")}/>}
     </Suspense> :
-    <CreationCanvasGraph key={project.id} onLibrary={() => switchView("library")} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
+    <CreationCanvasGraph key={project.id} onLibrary={() => switchView("library")}
+      workspaceActions={[
+        [PanelsTopLeft, "流程模板", () => setTemplatesOpen(true)],
+        [Layers, "项目素材库", () => switchView("library")],
+        [Clapperboard, "分镜工作台", () => switchView("storyboard")],
+        [Film, "成片工作台", () => switchView("film")],
+        [FolderOpen, "我的项目", showProjects],
+        [Archive, "批量导出", () => setExportOpen(true)],
+      ]} onTour={openTour} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
       onOpenAudio={id => setAudioEditor({ projectId: project.id, id })} onVideoAudio={openVideoAudio}
       onExtract={extractFrame} onNextShot={addNextShot} onError={report} onEdit={edit} onModelChange={changeNodeModel} onParamChange={changeNodeParam}
       onCancel={(id,requestId) => cancelPreparingCanvasRun(owner, project.id, id, requestId).then(receive).catch(report)}

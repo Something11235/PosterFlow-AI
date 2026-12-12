@@ -13,6 +13,23 @@ export const NODE_WIDTH = 226;
 export const NODE_HEIGHT = 177;
 export const PORT_Y = 86;
 
+export function canvasNodeHeight(type) {
+  return type === "image" || type === "video" ? 218 : NODE_HEIGHT;
+}
+
+// Keep the new card under the pointer, including near the edge of a zoomed board.
+export function canvasNodeAtPoint(type, point, view, width, height) {
+  function origin(center, translation, extent, size) {
+    const start=(8-translation)/view.k;
+    const end=(extent-8-translation)/view.k-size;
+    return Math.round(Math.max(start,Math.min(center-size/2,end)));
+  }
+  return {
+    x:origin(point.x,view.x,width,NODE_WIDTH),
+    y:origin(point.y,view.y,height,canvasNodeHeight(type)),
+  };
+}
+
 export function moveCanvasNode(project, id, dx, dy, viewport) {
   if ((!dx && !dy) || !Number.isFinite(dx) || !Number.isFinite(dy)) return project;
   return {
