@@ -2,45 +2,121 @@
 
 # PosterFlow AI
 
-**从一句故事梗概，到有画面、对白和配乐的短片。**
+**AI 全功能创作工作台**
 
-在同一个工作台里画图、做视频、配音、写歌，也可以和角色续写故事，或把资料做成可编辑的 PPT。
+画一张角色设定图，写一首歌，把一段故事拍成短片，或把手边的资料做成演示稿。
 
-[在线体验](https://www.posterflow-ai.xyz/) · [创作画布](https://www.posterflow-ai.xyz/?area=canvas) · [作品广场](https://www.posterflow-ai.xyz/?area=community) · [模型一览](https://www.posterflow-ai.xyz/?area=models) · [界面总览](docs/screenshots/showcase/overview.png)
+[在线体验](https://www.posterflow-ai.xyz/) · [观看介绍视频](https://www.bilibili.com/video/BV1iDWk6rE3d/) · [浏览作品广场](https://www.posterflow-ai.xyz/?area=community) · [查看模型与价格](https://www.posterflow-ai.xyz/?area=models)
 
 </div>
 
-![《追光旅行》示例项目在成片工作台中预览，时间线上排列着六段镜头和背景音乐](docs/screenshots/showcase/film-studio.png)
+## 创作总览
 
-## 用六个镜头讲一个故事
+PosterFlow AI 把图像、音乐、视频、配音、角色对话和 PPT 放在同一个工作台里。每个创作空间都能独立使用，作品也能接着往下做。比如，把酒馆里的一段对话画成分镜，用分镜图生成视频，再为镜头配上对白和音乐。
 
-- **先看分镜，再决定拍哪些。**「30 秒剧情短片」模板把故事拆成六镜。生成前可以改提示词、核对预计积分，失败的镜头可以单独重试。
-- **让镜头接得上。** 在项目素材库里为多个镜头指定同一版角色或场景图，在节点画布里把上一镜的尾帧接到下一镜。
-- **把画面和声音剪到一起。** 视频可直接送去配声。在成片工作台调整顺序、裁剪片段，加入配音、背景音乐和字幕，预览后导出横屏或竖屏 MP4。
+[创作画布](#ai-创作画布) · [图像创作](#图像创作) · [无限画布](#无限画布) · [音乐创作](#音乐创作) · [视频创作](#视频创作) · [音频创作](#音频创作) · [AI 酒馆](#ai-酒馆) · [一键 PPT](#一键-ppt) · [作品广场](#作品广场) · [资料与工具](#资料与工具)
 
-| 节点画布 | 项目素材库 |
+<p align="center">
+  <img src="docs/screenshots/showcase/overview.png" width="720" alt="PosterFlow AI 创作总览，展示创作画布、图像、音乐、视频、音频、AI 酒馆、一键 PPT 和作品广场">
+</p>
+
+## AI 创作画布
+
+[创作画布](https://www.posterflow-ai.xyz/?area=canvas)把分镜、素材、视频和声音放在同一个项目里。在示例短片《追光旅行》中，一艘白帆船在海上迷航，跟随飞鸟穿过薄雾，终于在天黑前看见港口的灯光。
+
+### 节点画布与分镜工作台
+
+用连线把参考图和提示词交给生图节点，再把分镜图送去生成视频。视频可以接到音频节点配声，也可以提取尾帧，作为下一镜的起点。
+
+![节点画布中，参考图和提示词连接到分镜图，生成的视频分别连接尾帧和音频节点](docs/screenshots/showcase/creation-canvas.png)
+
+**「30 秒剧情短片」模板**将故事安排成六个 5 秒镜头。可以用 AI 拆镜，也可以自己写分镜。生成前能逐镜修改画面和运镜，核对预计积分。某一镜失败时，只需重试那一镜。
+
+| 分镜工作台 | 生成前确认 |
 | --- | --- |
-| [![参考图和提示词连接分镜图，视频再连接尾帧与音频节点](docs/screenshots/showcase/creation-canvas.png)](docs/screenshots/showcase/creation-canvas.png) | [![按角色、场景、道具和参考图管理素材版本，为多个镜头选用同一张图](docs/screenshots/showcase/project-library.png)](docs/screenshots/showcase/project-library.png) |
+| ![《追光旅行》的六镜草稿与单镜编辑区](docs/screenshots/showcase/storyboard.png) | ![生成清单逐镜列出时长和预计积分](docs/screenshots/showcase/storyboard-review.png) |
 
-## 也可以从一张图、一首歌开始
+### 项目素材库与成片工作台
 
-| 创作空间 | 你可以做什么 |
+项目素材库按角色、场景、道具和参考素材分类，保留不同版本。如果开场和结尾都出现同一艘白帆船，可以为这两镜指定同一张参考图。
+
+![项目素材库内的海上白帆、群山和星环，右侧可选择引用素材的镜头](docs/screenshots/showcase/project-library.png)
+
+在成片时间线上调整镜头顺序、裁剪片段，加入配音、背景音乐和字幕。整片可以连续预览，导出横屏或竖屏 **MP4**。想把素材交给剪辑师，也可以批量打包下载。
+
+![《追光旅行》成片预览，下方时间线排列着六段镜头和背景音乐](docs/screenshots/showcase/film-studio.png)
+
+## 图像创作
+
+[图像创作](https://www.posterflow-ai.xyz/?area=image)支持文字生图、多图参考、批量生成和局部重绘。做一张短片海报时，可以用一张图确定主角造型，另一张图提供场景和配色，再从多版构图里挑选喜欢的方案。
+
+![图像创作工作区，左侧设置模型、提示词和参考素材，右侧查看作品](docs/screenshots/showcase/image-workspace.png)
+
+### 无限画布
+
+把本地图片和生成结果并排放在一张画布上，用箭头、文字或画笔标出修改位置。支持选区编辑的模型可以只重绘圈出的部分，完成后可导出选区或整张画布。
+
+![在无限画布中并排比较海面与山谷两种场景的色彩和构图](docs/screenshots/showcase/infinite-canvas.png)
+
+## 音乐创作
+
+[音乐创作](https://www.posterflow-ai.xyz/?area=music)提供 Suno 和 Flow Music。用一句话描述曲风、情绪和乐器，或填入自己写的歌词。既能创作有人声的歌曲，也能为短片或酒馆故事制作纯音乐，生成后可直接试听和下载。
+
+![音乐创作工作区，为海上航行的短片构思钢琴与弦乐配乐](docs/screenshots/showcase/music-workspace.png)
+
+## 视频创作
+
+[视频创作](https://www.posterflow-ai.xyz/?area=video)可以从一句描述、一张分镜图或一组参考素材开始。根据所选模型，还能指定首尾帧、编辑已有视频或延长镜头。生成的片段可以直接带到音频创作里配声。
+
+![视频创作工作区，设置视频模型，描述白帆船驶向港湾的镜头](docs/screenshots/showcase/video-workspace.png)
+
+## 音频创作
+
+[音频创作](https://www.posterflow-ai.xyz/?area=audio)提供 Seed Audio 1.5，支持**视频配声、文字配音、视频翻配和音轨分离**。同一段海上航行的画面，可以只配风声、浪声和海鸥鸣叫，也可以加入旁白，或为已有对白制作其他语言的版本。
+
+![视频配声界面，可添加参考素材、填写声音说明并选择音频格式](docs/screenshots/showcase/audio-workspace.png)
+
+## AI 酒馆
+
+[AI 酒馆](https://www.posterflow-ai.xyz/?area=tavern)里可以和内置角色对话，也能创建自己的角色，导入角色卡与世界书。通过人设、剧情记忆和故事分支探索不同走向，还能把喜欢的一幕带去生图，为故事制作专属背景和配乐。
+
+![AI 酒馆的角色大厅、角色卡和最近对话入口](docs/screenshots/showcase/tavern-workspace.png)
+
+## 一键 PPT
+
+[一键 PPT](https://www.posterflow-ai.xyz/?area=ppt)可以根据主题、模板或参考资料生成大纲和演示稿。小组汇报已有底稿时，也能打开原来的 PPTX，**只修改自己负责的几页**，保留其他页面，导出后继续用 PowerPoint 编辑。
+
+![一键 PPT 的演示稿生成设置、已有 PPT 修改入口与页面预览](docs/screenshots/showcase/ppt-workspace.png)
+
+## 作品广场
+
+在[作品广场](https://www.posterflow-ai.xyz/?area=community)分享图片、音乐、视频、角色卡、世界书和提示词。浏览时可直接点赞、收藏，打开详情还能查看作者公开的提示词和参数，用「做同款」带回工作台继续创作。
+
+![作品广场示例，六条提示词分别使用不同的预设插画封面](docs/screenshots/showcase/community.png)
+
+## 资料与工具
+
+### 创作素材与灵感
+
+[创作素材](https://www.posterflow-ai.xyz/?area=materials)把角色参考图、风格提示词和个人预设放在一起。喜欢的角色可直接加入生图参考或无限画布，常用画风也可以改写后另存。侧栏的「创作灵感」与「酒馆资源」还收录了提示词、角色卡和世界书资源。
+
+| 角色参考图 | 风格化提示词 |
 | --- | --- |
-| [图像创作](https://www.posterflow-ai.xyz/?area=image) | 用多张参考图生成海报或角色设定，在无限画布上圈选局部重绘、标注和对比方案。 |
-| [视频创作](https://www.posterflow-ai.xyz/?area=video) | 用文字、首尾帧或多种参考素材生成镜头，也可以编辑和延长已有视频。 |
-| [音乐创作](https://www.posterflow-ai.xyz/?area=music) | 用一句灵感或自己的歌词写歌，为故事创作纯音乐。 |
-| [音频创作](https://www.posterflow-ai.xyz/?area=audio) | 用 Seed Audio 1.5 为视频配声、翻配对白、朗读文稿或分离音轨。 |
-| [AI 酒馆](https://www.posterflow-ai.xyz/?area=tavern) | 导入角色卡和世界书，续写剧情，把对话里的场景变成插画或配乐。 |
-| [一键 PPT](https://www.posterflow-ai.xyz/?area=ppt) | 根据主题或资料生成演示稿，也能只改已有 PPTX 中指定的几页。 |
-| [作品广场](https://www.posterflow-ai.xyz/?area=community) | 分享作品和提示词，直接点赞、收藏，或把公开的创作设置带回工作台做同款。 |
+| ![角色素材预览及一键加入参考图和画布的入口](docs/screenshots/showcase/character-materials.png) | ![根据示例图挑选画风，编辑并复用风格提示词](docs/screenshots/showcase/style-prompts.png) |
 
-| 视频配声 | 作品广场 |
-| --- | --- |
-| [![为海上航行的镜头描述风声、海浪和鸟鸣](docs/screenshots/showcase/audio-workspace.png)](docs/screenshots/showcase/audio-workspace.png) | [![作品广场示例，未上传封面的作品自动分配插画封面](docs/screenshots/showcase/community.png)](docs/screenshots/showcase/community.png) |
+### 模型一览与历史记录
 
-支持平台积分，部分功能也可使用自己的 API Key。画布项目与个人素材保存在当前浏览器，重要作品请及时导出。
+[模型一览](https://www.posterflow-ai.xyz/?area=models)可按创作类型筛选、按名称搜索，对比模型能力和积分价格。历史记录可以找回保留期内的提示词和创作设置，生图任务可以查看进度和已有结果。
 
-[本地运行与部署](docs/self-hosting.md) · [反馈建议](https://github.com/Something11235/PosterFlow-AI/issues) · [安全说明](SECURITY.md)
+![模型一览按图像、音乐、视频、音频和 PPT 分类，展示各模型的能力与价格](docs/screenshots/showcase/models.png)
+
+## 使用与交流
+
+- **积分与自带 Key**　平台模式使用网站积分。支持自定义服务的功能也可以使用自己的 API Key，费用由所选服务收取。
+- **作品保存**　画布项目、个人素材、酒馆聊天和 PPT 草稿保存在当前浏览器。换设备或清理浏览器数据前，请先导出重要内容。
+- **邀请与反馈**　好友通过邀请码注册后，每次成功兑换积分，你可获得兑换额度 10% 的奖励积分。欢迎通过侧栏的 QQ 交流群或 [GitHub Issues](https://github.com/Something11235/PosterFlow-AI/issues) 交流创作经验和反馈问题。
+
+[本地运行与部署](docs/self-hosting.md) · [安全说明](SECURITY.md)
 
 ## 许可协议
 
