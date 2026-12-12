@@ -58,7 +58,17 @@ export default defineConfig({
     },
   },
   build: {
-    rolldownOptions: { input: { main: "index.html", localWorks: "local-works.html", legal: "legal/index.html" } },
+    rolldownOptions: {
+      input: { main: "index.html", localWorks: "local-works.html", legal: "legal/index.html" },
+      output: {
+        // Shared Lucide symbols otherwise become dozens of tiny HTTP requests per visit.
+        codeSplitting: {
+          groups: [
+            { name: "icons", test: /[\\/]lucide-react[\\/]/, includeDependenciesRecursively: false },
+          ],
+        },
+      },
+    },
     outDir: "dist",
     sourcemap: false,
   },
