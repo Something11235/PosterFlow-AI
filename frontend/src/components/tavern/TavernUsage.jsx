@@ -21,7 +21,7 @@ export function TavernMessageUsage({ record }) {
   const reasoning = known && validCount(usage.reasoning_tokens);
   const cacheMiss = known && validCount(usage.cache_miss_tokens);
   return <div className="tavern-usage-message" aria-label="本次调用 Token 用量">
-    <span className="tavern-usage-caption">{record.kind === 'assist' ? 'AI 助写 Token' : record.kind === 'summary' ? '剧情摘要 Token' : '本次 Token'}{record.model && ` · ${record.model}`}</span>
+    <span className="tavern-usage-caption">{record.kind === 'assist' ? 'AI 助写 Token' : record.kind === 'summary' ? '剧情摘要 Token' : '本次 Token'}</span>
     {!known && <span className="tavern-usage-badge">用量待确认</span>}
     {known && usage.status === 'partial' && <span className="tavern-usage-badge">部分字段</span>}
     <dl className="tavern-usage-inline">

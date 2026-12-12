@@ -210,21 +210,6 @@
 .tavern-composer textarea::placeholder { color: #879bb8; }
 .tavern-composer textarea:disabled { opacity: .65; }
 .tavern-composer-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 7px; }
-.tavern-composer-tools .tavern-chat-model {
-  max-width: 100%;
-  min-height: 34px;
-  padding: 5px 8px;
-  border-radius: 8px;
-  border: 1px solid #385071;
-  background: #16253b;
-  color: #c4dcff;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  color-scheme: dark;
-}
-.tavern-chat-model:hover, .tavern-chat-model:focus-visible { border-color: #80acfa; }
-.tavern-chat-model:disabled { opacity: .65; cursor: wait; }
 .tavern-composer-tools > .tavern-text-button { margin-left: -7px; color: #b1c6e5; font-size: 11px; }
 .tavern-composer-tools > .tavern-composer-count { margin-left: auto; color: var(--tavern-muted); font-size: 9px; white-space: nowrap; }
 .tavern-composer-tools > .tavern-button { min-width: 82px; padding: 9px 13px; }

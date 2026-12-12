@@ -1,6 +1,6 @@
 import HomeWorkbench from "./HomeWorkbench";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUpRight, ChevronRight, Download, Image, Layers3, MessagesSquare, Music2, Play, Presentation, Search, Video } from "lucide-react";
+import { AudioLines, ArrowUpRight, ChevronRight, Download, Image, Layers3, Music2, Play, Presentation, Search, Video } from "lucide-react";
 import StudioArt from "./StudioArt";
 import "./studio-home.css";
 import WorkspaceTopbar from "./WorkspaceTopbar";
@@ -19,12 +19,11 @@ import { restoreCommunityMusic, restoreMusicHistory } from "../../lib/musicHisto
 import { defaultMusic, MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
 import { requestPpt } from "../../lib/pptProject";
 
-const ICONS = { image: Image, video: Video, music: Music2, audio: AudioLines, tavern: MessagesSquare };
-const HOME_AREAS = [...STUDIO_AREAS, { id: "tavern", en: "AI TAVERN", label: "AI 酒馆", description: "角色对话 · 角色卡导入 · 世界书" }];
+const ICONS = { image: Image, video: Video, music: Music2, audio: AudioLines };
 const MODEL_FILTERS = [{ id: "all", short: "全部" }, ...STUDIO_AREAS, { id: "ppt", short: "PPT" }];
 const PPT_RATE_LABELS = { input: "普通输入", output: "输出", cache_read: "缓存读取", cache_write: "缓存写入" };
 
-function HomeFeatureEntry({ area, onOpen, title, description, back, children }) {
+function HomeFeatureEntry({ area, onOpen, title, description, illustration, back, children }) {
   const id = `studio-${area}-entry`;
   return <button type="button" className={`studio-feature-entry ${id}`} onClick={() => onOpen(area)}
     aria-labelledby={`${id}-title`} aria-describedby={`${id}-description`}>
@@ -33,8 +32,10 @@ function HomeFeatureEntry({ area, onOpen, title, description, back, children }) 
       <span className="studio-feature-description" id={`${id}-description`}>{description}</span>
     </span>
     <span className="studio-feature-deck" aria-hidden="true">
-      <span className="studio-feature-sheet studio-feature-back">{back}</span>
-      <span className="studio-feature-sheet studio-feature-front">{children}</span>
+      {illustration ?? <>
+        <span className="studio-feature-sheet studio-feature-back">{back}</span>
+        <span className="studio-feature-sheet studio-feature-front">{children}</span>
+      </>}
     </span>
     <span className="studio-feature-arrow" aria-hidden="true"><ArrowUpRight size={19}/></span>
   </button>;
@@ -154,18 +155,14 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
           </a>
           <CreationCanvasFeature onOpen={() => navigate("canvas")} />
         </section>
-        <section className="studio-media-grid has-tavern" aria-label="选择创作类型">
-          {HOME_AREAS.map(({id, en, label, description}, index) => {
+        <section className="studio-media-grid studio-creation-grid" aria-label="选择创作类型">
+          {STUDIO_AREAS.map(({id, en, label, description}, index) => {
             const Icon = ICONS[id];
             return <button type="button" key={id} className={`studio-media-card studio-tone-${id}`} aria-label={label} onClick={() => start(id, "")}>
               <div className="studio-card-top">0{index + 1} / {en}</div>
               <div className="studio-card-art">
-                {id === "tavern" ? <span className="studio-card-visual studio-tavern-card-portraits" aria-hidden="true">
-                  <img src="/ai-companions/claude-01.jpg" alt="" />
-                  <img src="/ai-companions/deepseek-01-clean.png" alt="" />
-                  <img src="/ai-companions/gemini-01.jpg" alt="" />
-                </span> : <StudioArt kind={id} className="studio-card-visual" />}
-                <span className="studio-art-caption">{id === "tavern" ? "CHARACTERS & STORIES / 角色与故事" : "CONCEPT ART / 示意设计"}</span>
+                <StudioArt kind={id} className="studio-card-visual" />
+                <span className="studio-art-caption">CONCEPT ART / 示意设计</span>
               </div>
               <div className="studio-card-bottom">
                 <div><h2><Icon size={18} strokeWidth={1.7} />{label}</h2><p>{description}</p></div>
@@ -174,7 +171,15 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
             </button>;
           })}
         </section>
-        <HomeFeatureEntry area="ppt" onOpen={navigate} title={<><span>一键</span><span className="studio-feature-accent">PPT</span></>}
+        <HomeFeatureEntry area="tavern" onOpen={navigate}
+          title={<><span className="studio-feature-latin">AI</span> <span className="studio-feature-accent">酒馆</span></>}
+          description={<>选择喜欢的角色，开始一段对话。<br />导入角色卡与世界书，续写你的故事。</>}
+          illustration={<>
+            <img className="studio-feature-sheet studio-feature-front" src="/ai-companions/claude-01.jpg" loading="lazy" decoding="async" alt="" />
+            <img className="studio-feature-sheet studio-feature-back" src="/ai-companions/gemini-01.jpg" loading="lazy" decoding="async" alt="" />
+            <img className="studio-feature-sheet studio-tavern-lead" src="/ai-companions/deepseek-01-clean.png" loading="lazy" decoding="async" alt="" />
+          </>} />
+        <HomeFeatureEntry area="ppt" onOpen={navigate} title={<><span>一键</span><span className="studio-feature-accent studio-feature-latin">PPT</span></>}
           description={<>从主题、模板或参考资料生成演示稿。<br />逐页修改，导出 PPTX。</>}
           back={<span className="studio-ppt-bars"><i /><i /><i /><i /><i /></span>}>
           <img src="/assets/ppt-paper-study.webp" width="768" height="432" loading="lazy" decoding="async" alt="" />

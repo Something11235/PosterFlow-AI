@@ -30,7 +30,6 @@ export default function TavernStreamingReply({ preview, waitingText }) {
       if (end < preview.text.length) schedule();
     }
     function schedule() {
-      if (!preview.text) setLength(0);
       if (frame === null && preview.shown < preview.text.length) frame = requestAnimationFrame(draw);
     }
     preview.notify = schedule;

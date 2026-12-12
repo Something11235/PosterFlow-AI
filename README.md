@@ -78,7 +78,7 @@ PosterFlow AI 把图像、音乐、视频、配音、角色对话和 PPT 放在�
 
 ## AI 酒馆
 
-[AI 酒馆](https://www.posterflow-ai.xyz/?area=tavern)里可以和内置角色对话，也能创建自己的角色，导入角色卡与世界书。对话默认使用 GPT 6.3 Astra，可切换到 DeepSeek 4.1 Flash，Astra 暂时不可用时也会自动切换。通过人设、剧情记忆和故事分支探索不同走向，还能把喜欢的一幕带去生图，为故事制作专属背景和配乐。
+[AI 酒馆](https://www.posterflow-ai.xyz/?area=tavern)里可以和内置角色对话，也能创建自己的角色，导入角色卡与世界书。通过人设、剧情记忆和故事分支探索不同走向，还能把喜欢的一幕带去生图，为故事制作专属背景和配乐。
 
 ![AI 酒馆的角色大厅、角色卡和最近对话入口](docs/screenshots/showcase/tavern-workspace.png)
 

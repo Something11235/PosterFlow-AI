@@ -14,14 +14,14 @@ try:
     from backend.ppt_preview import PptPreview
     from backend.supabase_service import SupabaseError, SupabaseGateway
     from backend.tavern_platform import DEFAULT_ENDPOINT
-    from backend.tavern_routes import TavernError, astra_usage as ppt_usage, provider_reply, validate_endpoint
+    from backend.tavern_routes import TavernError, normalize_usage, provider_reply, validate_endpoint
     from backend.tavern_stream import run_without_deltas, stream_response
 except ModuleNotFoundError:
     from ppt_document import MAX_PAGES, InvalidDocument, compact, prepare, result_document
     from ppt_preview import PptPreview
     from supabase_service import SupabaseError, SupabaseGateway
     from tavern_platform import DEFAULT_ENDPOINT
-    from tavern_routes import TavernError, astra_usage as ppt_usage, provider_reply, validate_endpoint
+    from tavern_routes import TavernError, normalize_usage, provider_reply, validate_endpoint
     from tavern_stream import run_without_deltas, stream_response
 
 
@@ -118,6 +118,20 @@ def public_record(record):
 
 def public_result(record):
     return jsonify(public_record(record)), 202 if record.get("status") == "processing" else 200
+
+
+def ppt_usage(raw):
+    usage = normalize_usage(raw)
+    details = raw.get("prompt_tokens_details") if isinstance(raw, dict) else None
+    if not isinstance(details, dict) or details.get("cache_write_tokens") is None:
+        return usage
+    written = details["cache_write_tokens"]
+    incoming, cached = usage["input_tokens"], usage["cache_read_tokens"]
+    if type(written) is not int or incoming is None or written < 0 or written > incoming - (cached or 0):
+        usage["status"] = "invalid"
+    else:
+        usage["cache_write_tokens"] = written
+    return usage
 
 
 def provider_events(endpoint, key, body, deadline, streaming, kind):

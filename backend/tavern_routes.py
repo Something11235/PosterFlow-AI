@@ -17,14 +17,14 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 try:
     from backend.music_provider import safe_media_url
-    from backend.tavern_pricing import ASTRA, PRICING_MODEL, get_tavern_pricing
+    from backend.tavern_pricing import get_tavern_pricing
     from backend.tavern_stream import completion_deltas, run_without_deltas, stream_response
     from backend.tavern_platform import (TavernPlatformError, clean_usage, platform_available, platform_chat,
                                          register_platform_routes)
     from backend.supabase_service import SupabaseError
 except ModuleNotFoundError:
     from music_provider import safe_media_url
-    from tavern_pricing import ASTRA, PRICING_MODEL, get_tavern_pricing
+    from tavern_pricing import get_tavern_pricing
     from tavern_stream import completion_deltas, run_without_deltas, stream_response
     from tavern_platform import (TavernPlatformError, clean_usage, platform_available, platform_chat,
                                  register_platform_routes)
@@ -277,35 +277,6 @@ def invalid_reply(usage):
     return TavernError("TAVERN_RESPONSE_INVALID", "对话服务未返回有效文字，请核对服务记录，不要重复发送。", 502, True, usage=usage)
 
 
-def astra_usage(raw):
-    usage = normalize_usage(raw)
-    details = raw.get("prompt_tokens_details") if isinstance(raw, dict) else None
-    if not isinstance(details, dict) or details.get("cache_write_tokens") is None:
-        return usage
-    written = details["cache_write_tokens"]
-    incoming, cached = usage["input_tokens"], usage["cache_read_tokens"]
-    if type(written) is not int or incoming is None or written < 0 or written > incoming - (cached or 0):
-        usage["status"] = "invalid"
-    else:
-        usage["cache_write_tokens"] = written
-    return usage
-
-
-def astra_chat(endpoint, key, body, streaming):
-    # Leave time for one DeepSeek attempt within the same HTTP request.
-    deadline = time.monotonic() + 55
-    options = {"messages": body["messages"], "model": ASTRA, "max_completion_tokens": body["max_tokens"],
-               "stream": False}
-    if streaming:
-        try:
-            return (yield from provider_reply(endpoint, key, {**options, "stream": True, "stream_options": {"include_usage": True}},
-                                              deadline, usage_reader=astra_usage, model_fallback=True, tavern_astra=True))
-        except TavernError as error:
-            if error.code != "TAVERN_STREAM_UNSUPPORTED":
-                raise
-    return (yield from provider_reply(endpoint, key, options, deadline, usage_reader=astra_usage, model_fallback=True, tavern_astra=True))
-
-
 def submit_chat(endpoint, key, body):
     return run_without_deltas(provider_reply(endpoint, key, body, time.monotonic() + REQUEST_SECONDS))
 
@@ -323,7 +294,7 @@ def stream_chat(endpoint, key, body):
     return (yield from provider_reply(endpoint, key, body, deadline))
 
 
-def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fallback=False, structured=False, tavern_astra=False):
+def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fallback=False, structured=False):
     read_usage = usage_reader or normalize_usage
     parsed = validate_endpoint(endpoint)
     def remaining():
@@ -376,12 +347,10 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
                 raise TavernError("TAVERN_STREAM_UNSUPPORTED", "此接口不支持流式参数。", 400)
             if response.status == 413:
                 raise TavernError("TAVERN_PROVIDER_REQUEST_TOO_LARGE", "对话服务商拒绝了过大的请求体，请缩短本次发送的内容后再试。", 413)
-            if tavern_astra and (response.status == 401 or (response.status == 404 and reason != "rejected")):
-                raise TavernError("TAVERN_MODEL_UNAVAILABLE", "对话模型暂时不可用。", 503)
             if model_fallback and response.status != 401 and reason != "rejected":
                 if reason == "timeout" or response.status in (408, 504):
                     raise TavernError("TAVERN_MODEL_TIMEOUT", "上游模型响应超时。", 504, True)
-                if reason == "model_unavailable" or response.status in (500, 502, 503) or (tavern_astra and response.status == 429):
+                if reason == "model_unavailable" or response.status in (500, 502, 503):
                     raise TavernError("TAVERN_MODEL_UNAVAILABLE", "上游模型暂时不可用。", 503)
             rejected = reason == "rejected" or response.status in (400, 401, 403, 404, 422, 429)
             message = "对话服务未接受请求，请检查 Key、模型权限和参数。" if rejected else "对话服务结果暂未确认，请核对服务记录，不要重复发送。"
@@ -400,14 +369,7 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
             remaining()
 
         if body["stream"] and response.getheader("Content-Type", "").partition(";")[0].strip().lower() == "text/event-stream":
-            reply = yield from completion_deltas(chunks(), read_usage, MAX_RESPONSE_CHARS, invalid_reply,
-                                                 structured=structured or tavern_astra)
-            if tavern_astra:
-                if reply.get("finish_reason") == "content_filter":
-                    raise TavernError("TAVERN_REQUEST_REJECTED", "模型未接受本次内容。", 502)
-                if not reply["content"].strip():
-                    raise invalid_reply(reply.get("usage"))
-            return reply
+            return (yield from completion_deltas(chunks(), read_usage, MAX_RESPONSE_CHARS, invalid_reply, structured=structured))
         payload = json.loads(b"".join(chunks()))
         # Usage is independent of a displayable reply. Providers can consume
         # tokens yet return empty content (for example, an exhausted output
@@ -428,8 +390,8 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
                 except UnicodeEncodeError:
                     content = ""
                 return {"content": content, "usage": usage, "finish_reason": "length"}
-        if model_fallback and (
-            choice.get("finish_reason") == "content_filter" or (isinstance(message, dict) and message.get("refusal"))
+        if model_fallback and isinstance(message, dict) and (
+            choices[0].get("finish_reason") == "content_filter" or message.get("refusal")
         ):
             raise TavernError("TAVERN_REQUEST_REJECTED", "模型未接受本次内容。", 502, usage=usage)
         if not isinstance(content, str) or not content.strip() or len(content) > MAX_RESPONSE_CHARS:
@@ -648,9 +610,8 @@ def create_tavern_blueprint(server):
     @bp.get("/config")
     def config():
         enabled = platform_available(validate_endpoint)
-        return jsonify(platform_configured=enabled, own_key_supported=True, model=ASTRA,
-                       models=[ASTRA, PRICING_MODEL], streaming=True, pricing=get_tavern_pricing(enabled, ASTRA),
-                       fallback_pricing=get_tavern_pricing(enabled))
+        return jsonify(platform_configured=enabled, own_key_supported=True, model=DEFAULT_MODEL,
+                       streaming=True, pricing=get_tavern_pricing(enabled))
 
     @bp.post("/import")
     def import_resource():
@@ -695,11 +656,10 @@ def create_tavern_blueprint(server):
                              for mime, quality in request.accept_mimetypes))
         if mode == "platform":
             result = platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint,
-                                   stream_submit=stream_chat if streaming else None, astra_submit=astra_chat)
+                                   stream_submit=stream_chat if streaming else None)
             if isinstance(result, dict):
                 return jsonify(result)
-            return stream_response(result, error_payload, finish_on_disconnect=True,
-                                   delta_packet=lambda part: part if isinstance(part, dict) else {"type": "delta", "text": part})
+            return stream_response(result, error_payload, finish_on_disconnect=True)
         if mode != "own_key":
             raise TavernError("TAVERN_INVALID_INPUT", "请选择平台积分或自带 API Key 模式。")
         body = build_chat_request(data)

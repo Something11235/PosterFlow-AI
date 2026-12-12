@@ -36,10 +36,8 @@ class TavernTests(unittest.TestCase):
         self.assertTrue(config.json["own_key_supported"])
         self.assertFalse(config.json["pricing"]["billing_enabled"])
         self.assertEqual(config.json["pricing"]["precision"], "0.0001")
-        self.assertEqual(config.json["model"], "gpt-6.3-astra")
-        self.assertEqual(config.json["pricing"]["rates"], {"input_uncached": "24", "output": "120", "cache_read": "1.2", "cache_write": "30"})
-        self.assertEqual(config.json["fallback_pricing"]["rates"], {"input_uncached": "6", "output": "24", "cache_read": "0.12"})
-        self.assertEqual([example["credits"] for example in config.json["pricing"]["examples"]], ["0.3600", "0.1776"])
+        self.assertEqual(config.json["pricing"]["rates"], {"input_uncached": "6", "output": "24", "cache_read": "0.12"})
+        self.assertEqual([example["credits"] for example in config.json["pricing"]["examples"]], ["0.0840", "0.0370"])
         with patch.object(tavern, "submit_chat") as submit:
             for mode in ({"billing_mode": "platform"}, {}):
                 response = self.client.post("/api/tavern/chat", json=mode, headers=self.headers)

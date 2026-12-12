@@ -31,17 +31,18 @@
   white-space: nowrap;
 }
 .studio-feature-accent { color: #a8c6ff; }
-.studio-ppt-entry .studio-feature-copy strong {
+:is(.studio-ppt-entry, .studio-tavern-entry) .studio-feature-copy strong {
   display: flex;
   align-items: center;
   column-gap: .04em;
 }
-.studio-ppt-entry .studio-feature-accent {
+.studio-feature-latin {
   font-size: 1.06em;
   line-height: 1;
   letter-spacing: -.045em;
   transform: translateY(.025em);
 }
+.studio-tavern-entry .studio-feature-copy strong { column-gap: .17em; }
 .studio-feature-description { color: #b7c7da; font-size: 14px; line-height: 1.75; }
 .studio-community-entry .studio-feature-copy small {
   margin-inline-start: .45em;
@@ -89,6 +90,23 @@
   transform: rotate(8deg);
   border: 1px solid #6984ae;
   background: #253c60;
+}
+.studio-tavern-entry .studio-feature-sheet {
+  width: 26%;
+  aspect-ratio: 5 / 7;
+  top: 5%;
+  object-fit: cover;
+  object-position: center 22%;
+  border: 1px solid #6984ae;
+  border-radius: 8%;
+}
+.studio-tavern-entry .studio-feature-front { left: 12%; }
+.studio-tavern-entry .studio-feature-back { right: 12%; }
+.studio-tavern-entry .studio-tavern-lead {
+  width: 28%;
+  top: -2%;
+  left: 36%;
+  border-color: #94b8e9;
 }
 .studio-ppt-bars {
   position: absolute;

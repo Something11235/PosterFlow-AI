@@ -29,13 +29,6 @@ class TavernPricingTests(unittest.TestCase):
         self.assertEqual(get_tavern_pricing()["rates"]["output"], "24")
         self.assertEqual(get_tavern_pricing()["examples"][0]["credits"], "0.0840")
 
-    def test_astra_prices_full_input_at_the_correct_tier_before_rounding(self):
-        for count, price in ((1000, "0.0281"), (272000, "6.5321"), (272001, "13.0583")):
-            actual = {"status": "confirmed", "input_tokens": count, "output_tokens": 100,
-                      "total_tokens": count + 100, "cache_read_tokens": 400, "cache_write_tokens": 200}
-            self.assertEqual(quote_tavern_credits("gpt-6.3-astra", actual), price)
-            self.assertIsNone(quote_tavern_credits("gpt-6.3-astra", {**actual, "cache_write_tokens": count}))
-
     def test_examples_are_computed_and_real_small_quotes_have_no_half_credit_floor(self):
         self.assertEqual(self.quote(usage()), "0.0840")
         self.assertEqual(self.quote(usage(cached=8000)), "0.0370")
