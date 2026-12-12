@@ -414,12 +414,38 @@
 }
 
 /* Desktop icon rail. Mobile navigation keeps its existing full-width layout. */
-.studio-nav-toggle, .studio-secondary-nav > .studio-collapse-inspiration, .studio-secondary-nav > .studio-collapse-resources { display:none; }
+.studio-nav-divider, .studio-secondary-nav > .studio-collapse-inspiration, .studio-secondary-nav > .studio-collapse-resources { display:none; }
 @media (min-width:1024px) {
-  .studio-nav-toggle { position:absolute;right:8px;top:78px;z-index:30;display:flex;align-items:center;justify-content:center;width:30px;min-height:36px;border:1px solid #30425c;border-radius:7px;background:#142033;color:#cbd5e1; }
-  .studio-nav-toggle:hover { background:#1b2d47;color:#fff; }
+  .studio-brand { margin-bottom: 0; }
+  .studio-brand small { letter-spacing: 1.6px; white-space: nowrap; }
+  .studio-nav-divider {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    gap: 8px;
+    margin: 12px 6px 6px;
+  }
+  .studio-nav-divider::before, .studio-nav-divider::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--color-border-subtle);
+  }
+  .studio-nav-toggle {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    color: #9fafc6;
+  }
+  .studio-nav-toggle:hover { background: #1b2d47; color: #fff; }
+  .studio-nav-toggle:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 2px; }
   .studio-nav.is-collapsed { flex-basis:76px;width:76px;padding-left:12px;padding-right:12px; }
-  .studio-nav.is-collapsed .studio-nav-toggle { left:50%;right:auto;transform:translateX(-50%); }
+  .studio-nav.is-collapsed .studio-nav-divider { margin: 12px 0 8px; }
+  .studio-nav.is-collapsed .studio-nav-divider::before, .studio-nav.is-collapsed .studio-nav-divider::after { content: none; }
   .studio-nav.is-collapsed .studio-brand { justify-content:center;margin-left:0;margin-right:0; }
   .studio-nav.is-collapsed .studio-brand > div, .studio-nav.is-collapsed .studio-nav-caption,
   .studio-nav.is-collapsed .studio-primary-nav > button > span, .studio-nav.is-collapsed .studio-primary-nav small,
