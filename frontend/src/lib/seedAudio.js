@@ -1,3 +1,4 @@
+import { clearProfile, readProfile, writeProfile } from './serviceProfiles.js';
 import { sha256 } from 'js-sha256';
 import { DEFAULT_AUDIO_MODEL, getAudioModel } from './audioModels.js';
 
@@ -76,6 +77,10 @@ function writeConnection(key,value) {
   } catch { temporaryConnections.set(key,value); }
 }
 export function loadSeedAudioConnection(identity) {
+  const profile = readProfile(identity, 'audio');
+  if ('key' in profile || profile.unreadable || profile.mode === 'own_key') {
+    return {...connectionFields(profile), remember:profile.remember, model:profile.model, unreadable:profile.unreadable};
+  }
   const raw=readConnection(configKey(identity));
   return connectionFields(raw,Boolean(raw && typeof raw==='object' && !('version' in raw) && !('endpoint' in raw)));
 }
@@ -84,11 +89,13 @@ export function loadPreviousSeedAudioConnection(identity) {
   return previous?.key ? connectionFields({mode:'own_key',key:previous.key,legacy:true}) : null;
 }
 export function saveSeedAudioConnection(identity, connection,{forgetPrevious=false}={}) {
-  const next=connectionFields(connection);
+  const next={...connectionFields(connection), remember:Boolean(connection.remember), model:connection.model};
   const storageKey=configKey(identity),old=loadSeedAudioConnection(identity);
   if (forgetPrevious) writeConnection(storageKey+'.previous',null);
   else if (old.legacy && !next.legacy) writeConnection(storageKey+'.previous',{key:old.key});
-  writeConnection(storageKey,{...next,version:2});
+  writeConnection(storageKey,null);
+  if (forgetPrevious) clearProfile(identity,'audio');
+  else writeProfile(identity,'audio',next);
   window.dispatchEvent(new CustomEvent(connectionEvent,{detail:{identity}}));
   return next;
 }

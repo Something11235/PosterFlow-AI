@@ -1,3 +1,4 @@
+import RememberService from '../RememberService';
 import PromptAssistButton from "../PromptAssistButton";
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -268,7 +269,7 @@ function TavernPlatformPricing({ pricing }) {
   </section>;
 }
 
-export function TavernSettings({ value, service, onRetry, onSave, onClose }) {
+export function TavernSettings({ value, service, onRetry, onSave, onClear, guest, onClose }) {
   const platformReady = service?.platform_configured === true && service?.pricing?.billing_enabled === true;
   const [draft, setDraft] = useState(() => ({ billingMode: 'platform', apiKey: '', temperature: 0.8, maxTokens: 1024, ...value, endpoint: value?.ownEndpoint ?? (value?.billingMode === 'own_key' ? value.endpoint : ''), model: value?.ownModel ?? (value?.billingMode === 'own_key' ? value.model : '') }));
   const [showKey, setShowKey] = useState(false);
@@ -292,7 +293,7 @@ export function TavernSettings({ value, service, onRetry, onSave, onClose }) {
     if (!Number.isInteger(Number(draft.maxTokens)) || Number(draft.maxTokens) < 128 || Number(draft.maxTokens) > 4096) { fail('回复长度上限需填写 128 到 4096 之间的整数。', 'tavern-tokens'); return; }
     try {
       setBusy(true); setError('');
-      await onSave({ billingMode: draft.billingMode, endpoint: draft.endpoint.trim(), apiKey: draft.apiKey.trim(), model: draft.billingMode === 'platform' ? 'deepseek-v4.1-flash' : draft.model.trim(), ownEndpoint: draft.endpoint.trim(), ownModel: draft.model.trim(), temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens) });
+      await onSave({ billingMode: draft.billingMode, endpoint: draft.endpoint.trim(), apiKey: draft.apiKey.trim(), model: draft.model.trim(), remember: draft.remember, temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens) });
     } catch (reason) { setError(reason.message || '设置未能保存，请重试。'); }
     finally { setBusy(false); }
   };
@@ -303,8 +304,12 @@ export function TavernSettings({ value, service, onRetry, onSave, onClose }) {
       </fieldset>
       {draft.billingMode === 'platform' ? <><div className="tv-platform-info tv-platform-pricing-intro"><span className="tv-provider-monogram"><Cpu size={24} /></span><div><small>PLATFORM SERVICE</small><h3>平台积分服务</h3><p>{platformReady ? '平台服务已接入。登录后使用账户积分，按实际 Token 用量结算。' : service?.loadFailed ? '暂时无法读取价目，发送时会核对服务状态。' : service ? '平台对话服务待开放，接入后可使用账户积分。' : '正在读取平台服务状态。'}</p></div><span className="tv-status-label">{platformReady ? '可用' : service?.loadFailed ? '读取失败' : service ? '待开放' : '读取中'}</span></div>{service?.loadFailed ? <button type="button" className="tavern-button" onClick={onRetry}>重新读取价目</button> : service && <TavernPlatformPricing pricing={service.pricing} />}</> : <div className="tv-connection-fields">
         <Field label="对话接口地址" hint="填写支持 OpenAI 兼容对话格式的完整地址。"><input name="tavern-endpoint" type="url" required maxLength={1000} value={draft.endpoint} onChange={event => update({ endpoint: event.target.value })} placeholder="例如：https://api.example.com/v1/chat/completions" autoComplete="off" spellCheck={false} disabled={busy} /></Field>
-        <Field label="API Key" hint="仅用于当前浏览器会话，不写入角色或聊天记录。"><span className="tv-secret-input"><input name="tavern-key" type={showKey ? 'text' : 'password'} required maxLength={2048} value={draft.apiKey} onChange={event => update({ apiKey: event.target.value })} placeholder="粘贴你的 API Key" autoComplete="off" spellCheck={false} disabled={busy} /><button type="button" className="tv-icon-button" onClick={() => setShowKey(current => !current)} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'} aria-pressed={showKey}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></Field>
+        <Field label="API Key" hint="不写入角色或聊天记录。"><span className="tv-secret-input"><input name="tavern-key" type={showKey ? 'text' : 'password'} required maxLength={2048} value={draft.apiKey} onChange={event => update({ apiKey: event.target.value })} placeholder="粘贴你的 API Key" autoComplete="off" spellCheck={false} disabled={busy} /><button type="button" className="tv-icon-button" onClick={() => setShowKey(current => !current)} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'} aria-pressed={showKey}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></Field>
         <Field label="文字模型"><input name="tavern-model" required maxLength={120} value={draft.model} onChange={event => update({ model: event.target.value })} placeholder="例如：your-model-name" autoComplete="off" spellCheck={false} disabled={busy} /></Field>
+        <RememberService guest={guest} disabled={busy} checked={Boolean(draft.remember)} onChange={remember => update({remember})} />
+        <button type="button" className="tv-button tv-button-secondary" disabled={busy} onClick={() => {
+          onClear(); setShowKey(false); update({apiKey:'',endpoint:'',model:'',remember:false});
+        }}>清除配置</button>
         <p className="tv-service-note"><KeyRound size={15} />自带 Key 不扣网站积分，服务商按实际调用收费。</p>
       </div>}
       <section className="tv-language-note" aria-label="默认回复语言"><div><span>默认回复语言</span><strong>简体中文</strong></div><p>后续 AI 回复默认使用简体中文。导入的设定与开场白保留原文，可在编辑角色中修改。</p></section>

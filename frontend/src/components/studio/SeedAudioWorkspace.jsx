@@ -1,3 +1,4 @@
+import { patchProfile } from '../../lib/serviceProfiles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Download, ExternalLink, Headphones, RefreshCw } from 'lucide-react';
 import { saveBrowserFile } from '../../lib/browserSave.js';
@@ -50,7 +51,7 @@ function OwnerWorkspace(props) {
 function AudioSession({active=true,identity,options,onConnection,session,onLogin,onAccountRefresh,onTaskActivity,initialDraft,connectionOpen,setConnectionOpen,drafts,scope,initialId}) {
   const [config,setConfig]=useState(null),[readConfig,setReadConfig]=useState(0);
   const saved=drafts.current.get(scope);
-  const [values,setValues]=useState(()=>saved?.values||defaultSeedAudio()),[refs,setRefs]=useState(()=>saved?.refs||[]),[busy,setBusy]=useState(false),[mediaCount,setMediaCount]=useState(0);
+  const [values,setValues]=useState(()=>saved?.values||defaultSeedAudio('reference',getAudioModel(options.model)?.available ? options.model : DEFAULT_AUDIO_MODEL)),[refs,setRefs]=useState(()=>saved?.refs||[]),[busy,setBusy]=useState(false),[mediaCount,setMediaCount]=useState(0);
   const mediaBusy=mediaCount>0;
   const setMediaBusy=useCallback(started=>setMediaCount(n=>Math.max(0,n+(started?1:-1))),[]);
   const [jobs,setJobs]=useState([]),[selected,setSelected]=useState(''),[results,setResults]=useState({}),[refreshing,setRefreshing]=useState(false);
@@ -74,6 +75,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
     setValues({...defaultSeedAudio(mode,id),prompt:String(initialDraft.prompt||'')});setRefs(initialDraft.references||[]);setNotice('');
   },[initialDraft,identity,initialId]);
   function selectMode(mode,model=values.model??DEFAULT_AUDIO_MODEL) {
+    if (options.mode==='own_key' && options.key) patchProfile(identity,'audio',{model});
     const previous=JSON.stringify([values.model??DEFAULT_AUDIO_MODEL,values.mode]);
     const next=JSON.stringify([model,mode]);
     savedForms.current[previous]={values,refs};
@@ -184,7 +186,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
   const blocked=busy||mediaBusy||Boolean(!access.needsLogin && (validation||!access.ready||options.mode==='platform'&&(!config?.platform_configured||quote?.reserved_credits==null)));
   return <main className="seed-audio studio-page" aria-label="音频创作工作台"><header className="seed-title"><div><h1>音频创作</h1><p>为镜头制作声音、翻译对白，或从混音里提取独立声轨。</p></div></header>
     <div className="seed-layout"><section className="seed-console"><SeedAudioForm key={initialDraft?.id||'edit'} values={values} onChange={setValues} onModeChange={selectMode} references={pricing.references} onReferencesChange={setRefs} connection={{...options,config,needsLogin:access.needsLogin}} onBusyChange={setMediaBusy} disabled={busy}/>
-      <SeedAudioConnection connection={options} onChange={onConnection} identity={identity} config={config} expanded={connectionOpen} onExpandedChange={setConnectionOpen}/>
+      <SeedAudioConnection connection={{...options,model:values.model}} onChange={onConnection} identity={identity} config={config} expanded={connectionOpen} onExpandedChange={setConnectionOpen}/>
       <footer className="seed-submit">{configError&&<p className="seed-error" role="alert">{configError} <button type="button" onClick={()=>setReadConfig(n=>n+1)}>刷新配置</button></p>}
         {platform&&<div aria-live="polite" aria-atomic="true">{quote?<p>{seedQuoteLabel(quote)}，提交时预留 <strong>{quote.reserved_credits} 积分</strong>。{values.mode==='separate'?'完成后按各轨实际时长之和多退少补。':'完成后按实际时长多退少补。'}</p>:
           pricing.pending?<p>{pricing.measuring?'正在读取素材时长…':'正在估算积分…'}</p>:

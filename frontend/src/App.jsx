@@ -37,6 +37,8 @@ import ParameterPanel from "./components/ParameterPanel";
 import PromptEditor from "./components/PromptEditor";
 import PresetLibrary from "./components/PresetLibrary";
 import { companionFile } from "./lib/aiCompanions";
+import { useProfile } from "./components/useServiceProfile";
+import { clearProfile, needsProfileRestore, patchProfile, prepareProfiles, watchProfiles, writeProfile } from "./lib/serviceProfiles";
 import ProviderSettings from "./components/ProviderSettings";
 import Sidebar from "./components/Sidebar";
 import StudioNavigation from "./components/studio/StudioNavigation";
@@ -52,11 +54,10 @@ import {
   NANO_BANANA_3,
   providerOrigin,
   DEFAULT_PLATFORM_MODEL,
-  clearProviderConfig,
+  PROVIDER_STORAGE_KEY,
   getProviderDisplayName,
   isProviderConfigComplete,
   loadProviderConfig,
-  saveProviderConfig,
 } from "./lib/provider";
 import { CLIENT_HEADERS, clearImageUrlCache, downloadImage, recoverGeneration } from "./lib/client";
 import { captureImageTask, workParameters } from "./lib/localWorkMedia";
@@ -251,15 +252,18 @@ export default function App() {
   const [previewImage, setPreviewImage] = useState(null);
   const [selectedImages, setSelectedImages] = useState(new Set());
   const [stylesData, setStylesData] = useState(FALLBACK_STYLE_DATA);
-  const [providerConfig, setProviderConfig] = useState(loadProviderConfig);
   const [serverProvider, setServerProvider] = useState({ configured: false, platformConfigured: false, host: "", paymentEnabled: false, paymentChannels: [] });
   const [pendingCanvasImport, setPendingCanvasImport] = useState(null);
-  const [billingMode, setBillingMode] = useState("platform");
   const [session, setSession] = useState(null);
   const [account, setAccount] = useState(null);
   const [accountLoading, setAccountLoading] = useState(false);
   const [accountError, setAccountError] = useState("");
   const sessionRef = useRef(null);
+  const owner = session?.user?.id || 'guest';
+  const imageProfile = useProfile(owner, 'image');
+  const providerConfig = useMemo(() => loadProviderConfig(imageProfile), [imageProfile]);
+  const billingMode = imageProfile.mode;
+  const [readyOwner, setReadyOwner] = useState(null);
   const imageService = useMemo(() => ({billingMode, providerOrigin:providerOrigin(providerConfig.endpoint)}),[billingMode,providerConfig.endpoint]);
   const remixModel = useRef(null);
   const handleImageModelChange = useCallback((model) => {
@@ -267,10 +271,8 @@ export default function App() {
       setPlatformModel(model);
       return;
     }
-    const nextConfig = { ...providerConfig, model };
-    saveProviderConfig(nextConfig);
-    setProviderConfig(nextConfig);
-  }, [billingMode, providerConfig]);
+    patchProfile(owner, 'image', {model});
+  }, [billingMode, owner]);
   useEffect(() => {
     function remix({detail: post}) {
       if (!post?.id) return;
@@ -327,6 +329,17 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState("signIn");
   const [authReady, setAuthReady] = useState(!supabaseConfigured);
+  useEffect(() => {
+    if (!authReady) return;
+    // The former image key had no owner, so never adopt it into a signed-in profile.
+    try { sessionStorage.removeItem(PROVIDER_STORAGE_KEY); } catch { /* unavailable */ }
+    let live = true;
+    const warn = ({detail}) => { if (detail.owner === owner) setNotice(detail.message); };
+    window.addEventListener('posterflow:service-warning', warn);
+    const stopWatching = watchProfiles(owner);
+    prepareProfiles(owner).then(() => { if (live) setReadyOwner(owner); });
+    return () => { live = false; stopWatching(); window.removeEventListener('posterflow:service-warning', warn); };
+  }, [owner, authReady]);
   useEffect(() => {
     if (authReady) activateLocalWorksOwner(session?.user?.id || "guest");
   }, [authReady, session?.user?.id]);
@@ -1072,19 +1085,18 @@ export default function App() {
   }, [recoverableImageTaskIds, imageTaskStore, queryImageTask]);
 
   const handleSaveProvider = useCallback((nextConfig) => {
-    saveProviderConfig(nextConfig);
-    setProviderConfig(nextConfig);
+    if ((sessionRef.current?.user?.id || 'guest') !== owner) return;
+    writeProfile(owner, 'image', {...nextConfig, mode:'own_key'});
     setShowProviderSettings(false);
     setError(null);
-    setNotice("图片服务配置已保存到当前标签页");
-  }, []);
+    setNotice(nextConfig.remember ? "已应用图片服务配置，将在此浏览器记住" : "图片服务配置仅在当前标签页有效");
+  }, [owner]);
 
   const handleClearProvider = useCallback(() => {
-    clearProviderConfig();
-    setProviderConfig(loadProviderConfig());
+    clearProfile(owner, 'image');
     setError(null);
-    setNotice(serverProvider.configured ? "已切换为服务器默认配置" : "个人服务配置已清除");
-  }, [serverProvider.configured]);
+    setNotice("图片服务配置已清除");
+  }, [owner]);
 
   const handleCopyPrompt = useCallback(async () => {
     const text = currentPrompt || prompt;
@@ -1157,9 +1169,10 @@ export default function App() {
     const response = await fetch(API_BASE + "/account", { method: "DELETE", headers: authHeaders, credentials: "include" });
     const data = await response.json();
     if (!response.ok || data.error) throw new Error(data.detail || data.error || "删除账号失败");
+    for (const area of ['image','music','video','audio','tavern']) clearProfile(owner, area);
     await supabase?.auth.signOut({ scope: "local" }); sessionRef.current = null; accountRequestRef.current += 1;
     setSession(null); setAccount(null); setAccountLoading(false); setAccountOpen(false); setNotice("账号已删除");
-  }, [authHeaders]);
+  }, [authHeaders, owner]);
 
   useEffect(() => {
     const handler = (e) => {
@@ -1175,6 +1188,7 @@ export default function App() {
   const promptAssistantSession = useMemo(() => ({
     owner: session?.user?.id, authHeaders, refresh: refreshAccount, login: () => setAuthOpen(true),
   }), [session?.user?.id, authHeaders, refreshAccount]);
+  if (readyOwner !== owner && needsProfileRestore(owner)) return <div role="status" className="p-6 text-text-muted">正在打开创作空间…</div>;
   return (
     <PromptAssistSession.Provider value={promptAssistantSession}>
     <div className={`min-h-dvh bg-bg-primary text-text-primary lg:h-dvh lg:overflow-hidden ${classicWorkspace ? "subtle-grid" : "studio-app"}`}>
@@ -1457,7 +1471,7 @@ export default function App() {
         />
       )}
 
-      <ProviderSettings
+      <ProviderSettings key={owner}
         open={showProviderSettings}
         config={providerConfig}
         serverProviderConfigured={serverProvider.configured}
@@ -1465,7 +1479,7 @@ export default function App() {
         onSave={handleSaveProvider}
         onClear={handleClearProvider}
         billingMode={billingMode}
-        onBillingModeChange={setBillingMode}
+        onBillingModeChange={mode => patchProfile(owner, 'image', {mode})}
         platformModel={platformModel}
         onPlatformModelChange={setPlatformModel}
         platformReady={platformReady}

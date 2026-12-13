@@ -125,38 +125,24 @@ export const EMPTY_PROVIDER_CONFIG = {
   apiKey: "",
 };
 
-export function loadProviderConfig() {
+export function loadProviderConfig(profile) {
   try {
-    const stored = window.sessionStorage.getItem(PROVIDER_STORAGE_KEY);
-    if (!stored) return EMPTY_PROVIDER_CONFIG;
-    const parsed = JSON.parse(stored);
+    const parsed = profile ?? JSON.parse(window.sessionStorage.getItem(PROVIDER_STORAGE_KEY));
+    if (!parsed) return EMPTY_PROVIDER_CONFIG;
     const migrated = { ...EMPTY_PROVIDER_CONFIG, ...parsed };
     if (isRetiredImageModel(migrated.model)) migrated.model = "";
     if (migrated.preset === "openrouter") {
-      const oldEndpoint = migrated.endpoint;
-      const oldModel = migrated.model;
       if (migrated.endpoint === "https://openrouter.ai/api/v1/images/generations") {
         migrated.endpoint = PROVIDER_PRESETS.openrouter.endpoint;
       }
       if (migrated.model === "gpt-image-2.5-flare") {
         migrated.model = PROVIDER_PRESETS.openrouter.model;
       }
-      if (migrated.endpoint !== oldEndpoint || migrated.model !== oldModel) {
-        window.sessionStorage.setItem(PROVIDER_STORAGE_KEY, JSON.stringify(migrated));
-      }
     }
     return migrated;
   } catch {
     return EMPTY_PROVIDER_CONFIG;
   }
-}
-
-export function saveProviderConfig(config) {
-  window.sessionStorage.setItem(PROVIDER_STORAGE_KEY, JSON.stringify(config));
-}
-
-export function clearProviderConfig() {
-  window.sessionStorage.removeItem(PROVIDER_STORAGE_KEY);
 }
 
 export function isProviderConfigComplete(config) {

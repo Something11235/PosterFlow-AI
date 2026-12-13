@@ -1,3 +1,5 @@
+import { useProfile } from '../useServiceProfile';
+import { clearProfile, writeProfile } from '../../lib/serviceProfiles';
 import PromptAssistButton from "../PromptAssistButton";
 import CommunityPublishButton from '../community/CommunityPublishButton';
 import { communityBookDraft, communityCharacterDraft, importCommunityWork } from '../../lib/tavernCommunity';
@@ -66,7 +68,13 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
   const [exportSelection, setExportSelection] = useState(null);
   const [imagePrompt, setImagePrompt] = useState(null);
   const [billingOpen, setBillingOpen] = useState(false);
-  const [settings, setSettings] = useState({ ...DEFAULT_TAVERN_SETTINGS });
+  const profile = useProfile(identity, 'tavern');
+  const settings = {
+    ...DEFAULT_TAVERN_SETTINGS, ...profile, billingMode:profile.mode,
+    ownEndpoint:profile.endpoint || '', ownModel:profile.model || '',
+    model:profile.mode === 'platform' ? DEFAULT_TAVERN_SETTINGS.model : (profile.model || ''),
+    endpoint:profile.mode === 'platform' ? DEFAULT_TAVERN_SETTINGS.endpoint : (profile.endpoint || ''),
+  };
   const [service, setService] = useState(null);
   const [configRevision, setConfigRevision] = useState(0);
   const platformDisabled = service?.platform_configured === false || service?.pricing?.billing_enabled === false;
@@ -634,7 +642,17 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
     {bgmOpen && session && character && <TavernBgmDialog key={session.id} character={character} session={session} onClose={()=>setBgmOpen(false)} onGenerate={intent=>{setBgmOpen(false);onStartMusic?.(intent);}}/>}
     {imagePrompt && session && character && <TavernImagePromptDialog key={session.id} character={character} session={session} templates={state.imageTemplates} initialType={imagePrompt.type} message={imagePrompt.message} onSave={saveImageTemplates} onUse={useImagePrompt} onClose={() => setImagePrompt(null)} />}
     {appearanceOpen && <TavernAppearanceDialog value={state.appearance} backgrounds={state.backgrounds} onAdd={addBackground} onDelete={deleteBackground} onGenerate={session ? generateBackground : undefined} onTemplates={session ? () => { setAppearanceOpen(false); setImagePrompt({ type: 'background' }); } : undefined} onClose={() => setAppearanceOpen(false)} onSave={appearance => { if (!commitState(previous => ({ ...previous, appearance }))) throw new Error('外观未保存，请检查本地容量。'); setAppearanceOpen(false); setNotice('聊天外观已保存到此浏览器。'); }} />}
-    {settingsOpen && <TavernSettings value={settings} service={service} onRetry={() => { setService(null); setConfigRevision(revision => revision + 1); }} onSave={value => { setSettings(value); setSettingsOpen(false); setNotice(value.billingMode === 'own_key' ? '对话服务已保存到本页，刷新后需重新填写 Key。' : '已选择平台积分服务，实际计费请查看平台账单。'); }} onClose={() => setSettingsOpen(false)} />}
+    {settingsOpen && <TavernSettings key={profile.invalidated ? "reset" : "current"} value={settings} service={service} onRetry={() => { setService(null); setConfigRevision(revision => revision + 1); }}
+      guest={identity === 'guest'}
+      onClear={() => { clearProfile(identity, 'tavern'); setNotice('对话服务配置已清除。'); }}
+      onSave={value => {
+        const own = value.billingMode === 'own_key';
+        writeProfile(identity, 'tavern', {
+          ...(own ? value : profile), mode:value.billingMode, temperature:value.temperature, maxTokens:value.maxTokens,
+        });
+        setSettingsOpen(false);
+        setNotice(own ? '已应用自带 Key 对话服务。' : '已选择平台积分服务，实际计费请查看平台账单。');
+      }} onClose={() => setSettingsOpen(false)} />}
     {renaming && <RenameStory key={renaming.id} item={renaming} onClose={() => setRenaming(null)} onSave={title => { if (updateSession(renaming.id, { title, titleEdited: true })) { setRenaming(null); setNotice('故事名称已保存。'); } }} />}
     {confirmation && <ConfirmDelete item={confirmation} onClose={() => setConfirmation(null)} onConfirm={removeConfirmed} />}
   </section>;

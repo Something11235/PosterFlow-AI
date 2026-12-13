@@ -11,12 +11,13 @@ import "./home-feature-entries.css";
 import ModelBadge from "../ModelBadge";
 import CreativeMaterials from "./CreativeMaterials";
 import VideoWorkspace from "./VideoWorkspace";
-import { restoreCommunityVideo, restoreVideoHistory } from "../../lib/video";
+import { readProfile } from "../../lib/serviceProfiles";
+import { defaultVideoForModel, restoreCommunityVideo, restoreVideoHistory } from "../../lib/video";
 import { defaultSeedance25 } from "../../lib/seedance25";
 import MusicWorkspace from "./MusicWorkspace";
-import { defaultSuno } from "../../lib/music";
+import { defaultSuno, musicFromProfile } from "../../lib/music";
 import { restoreCommunityMusic, restoreMusicHistory } from "../../lib/musicHistory";
-import { defaultMusic, MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
+import { VIDEO_MODELS, MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
 import { requestPpt } from "../../lib/pptProject";
 
 const ICONS = { image: Image, video: Video, music: Music2, audio: AudioLines };
@@ -68,8 +69,12 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
   const [tavernVisited, setTavernVisited] = useState(area === "tavern");
   useEffect(() => { if (area === "tavern") setTavernVisited(true); }, [area]);
   const [ideaArea, setIdeaArea] = useState("image");
-  const [music, setMusic] = useState(defaultMusic);
-  const [video, setVideo] = useState(defaultSeedance25);
+  const [music, setMusic] = useState(() => musicFromProfile(readProfile(identity, 'music')));
+  const [video, setVideo] = useState(() => {
+    const saved = readProfile(identity, 'video');
+    return VIDEO_MODELS.some(item => item.available && item.id === saved.model)
+      ? defaultVideoForModel(saved.model) : defaultSeedance25();
+  });
   const [audioDraft, setAudioDraft] = useState(null);
   const [audioVisited, setAudioVisited] = useState(area === "audio");
   useEffect(() => { if (area === "audio") setAudioVisited(true); }, [area]);

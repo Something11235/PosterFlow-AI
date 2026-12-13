@@ -1,3 +1,4 @@
+import RememberService from "./RememberService";
 import React, { useEffect, useRef, useState } from "react";
 import ModelPicker from "./ModelPicker";
 import {
@@ -148,6 +149,7 @@ export default function ProviderSettings({
       model: draft.model.trim(),
       authType: draft.authType.trim(),
       apiKey: draft.apiKey.trim(),
+      remember: Boolean(draft.remember),
     });
   };
 
@@ -190,7 +192,7 @@ export default function ProviderSettings({
             <div>
               <p className="text-sm font-medium text-text-primary">密钥边界清晰可见</p>
               <p className="mt-1 text-xs leading-6 text-text-muted">
-                平台积分模式使用服务器密钥，永远不会发送到浏览器；自带 Key 模式只保存在当前标签页，不写入数据库、历史记录或服务器文件。
+                平台积分使用网站服务。自带 Key 由所选服务商计费，配置仅存于本机，不同步到云端。
               </p>
             </div>
           </div>
@@ -305,6 +307,7 @@ export default function ProviderSettings({
           </>
           )}
 
+          {billingMode === "own_key" && <RememberService checked={Boolean(draft.remember)} guest={!session} disabled={checking} onChange={remember => updateDraft({remember})} />}
           {billingMode === "own_key" && serverProviderConfigured && !hasBrowserConfig && (
             <div className="mt-4 rounded-lg border border-border-subtle bg-bg-tertiary p-3 text-xs leading-6 text-text-muted">
               当前服务器已配置 {serverProviderHost || "服务器图片服务"}。不填写个人 Key 时，生成任务会使用服务器配置。
@@ -326,9 +329,10 @@ export default function ProviderSettings({
 
         <div className="flex flex-col-reverse gap-2 border-t border-border-subtle bg-bg-primary/45 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
           <div>
-            {billingMode === "own_key" && hasBrowserConfig && (
+            {(hasBrowserConfig || config.apiKey || config.unreadable) && (
               <button
                 type="button"
+                disabled={checking}
                 onClick={() => {
                   onClear();
                   setDraft(EMPTY_PROVIDER_CONFIG);
@@ -336,7 +340,7 @@ export default function ProviderSettings({
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 text-sm text-text-muted transition hover:bg-error/10 hover:text-error"
               >
                 <Trash2 size={16} />
-                清除个人配置
+                清除配置
               </button>
             )}
           </div>

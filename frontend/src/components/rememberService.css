@@ -1,0 +1,33 @@
+.remember-service {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 3px;
+  text-align: left;
+  margin-block: 4px;
+}
+.remember-service > label.remember-service-choice {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+.remember-service > label > input[type=checkbox] {
+  appearance: auto;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: #508afa;
+  cursor: pointer;
+}
+.remember-service > small {
+  color: var(--studio-muted, #99abc4);
+  font-size: 12px;
+  line-height: 1.55;
+}

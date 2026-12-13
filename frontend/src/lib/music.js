@@ -12,6 +12,20 @@ export const musicLength = value => Array.from(String(value || "").trim()).lengt
 export const defaultSuno = () => ({ model: "suno", version: "v6", custom: false, instrumental: true, prompt: "", title: "", style: "", vocal_gender: "", audio_format: "", duration: "", negative_tags: "", variety: "", style_weight: "", weirdness_constraint: "", audio_weight: "", auto_lyrics: false });
 export const defaultFlow = () => ({ model: "flowmusic", version: "lyria-3-pro", operation: "generate", prompt: "", strength: "0.5", sound_prompt: "", lyrics: "", title: "", bpm: "", length: "", seed: "" });
 
+export function musicModelConfig({model, version, custom_model, custom_version, parameter_format}) {
+  return model === 'custom' ? {model, custom_model, custom_version, parameter_format} : {model, version};
+}
+
+export function musicFromProfile(profile) {
+  if (profile.mode !== 'own_key') return defaultSuno();
+  if (profile.model === 'custom') return {...defaultSuno(), ...defaultFlow(), ...musicModelConfig(profile)};
+  const flow = profile.model === 'flowmusic';
+  const form = flow ? defaultFlow() : defaultSuno();
+  const options = flow ? FLOW_VERSIONS.map(item => item.value) : SUNO_VERSIONS;
+  if (options.includes(profile.version)) form.version = profile.version;
+  return form;
+}
+
 function checkText(value, label, limit) {
   const result = String(value || "").trim();
   if (musicLength(result) > limit) throw new Error(`${label}不能超过 ${limit} 个字符。`);
