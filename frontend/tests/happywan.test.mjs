@@ -14,7 +14,7 @@ const prepare = (refs, patch={}) => videoReferenceInput(refs.map(r => ({
 })), 'unified', HAPPYWAN, {...defaultVideoForModel(HAPPYWAN), ...patch});
 
 test('HappyWan model order and settings survive drafts, history and community remixes', () => {
-  assert.deepEqual(VIDEO_MODELS.slice(0,2).map(m=>[m.name,m.id]), [['HappyWan Prime', HAPPYWAN_PRIME],['HappyWan Standard', HAPPYWAN]]);
+  assert.deepEqual(VIDEO_MODELS.slice(1,3).map(m=>[m.name,m.id]), [['HappyWan Prime', HAPPYWAN_PRIME],['HappyWan Standard', HAPPYWAN]]);
   assert.equal(defaultVideoForModel().model, 'seedance-2.0-mini');
   for (const model of [HAPPYWAN_PRIME, HAPPYWAN]) {
     assert.deepEqual(buildVideoParameters({model}), {model, prompt:'', resolution:'1080p', aspect_ratio:'adaptive', duration:5,

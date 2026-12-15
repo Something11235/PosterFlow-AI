@@ -15,8 +15,8 @@ const ownImage = (endpoint, model) => ({ ...context, billingMode: 'own_key', ima
 } });
 const idList = options => options.map(({ value }) => value);
 
-test('HappyWan models lead the list and canvas settings follow frame and reference task constraints', () => {
-  assert.deepEqual(canvasModelOptions('video').slice(0,2), [
+test('HappyWan models follow Kling and canvas settings follow frame and reference task constraints', () => {
+  assert.deepEqual(canvasModelOptions('video').slice(1,3), [
     {value:'happywan-prime',label:'HappyWan Prime',badge:'new'}, {value:'happywan',label:'HappyWan Standard',badge:'new'},
   ]);
   for (const model of ['happywan-prime','happywan']) {

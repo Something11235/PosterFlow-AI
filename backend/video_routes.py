@@ -15,14 +15,14 @@ try:
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from backend.video_provider import (MODEL, TASK_ID, ASSET_URL, VideoError, normalized_video_parameters,
         video_payload, video_fingerprint, video_price, video_request, normalize_video_task, submit_video, video_endpoints, API)
-    from backend import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3, happywan
+    from backend import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3, happywan, kling45
 except ModuleNotFoundError:
     from music_provider import MusicError
     from prompt_history import creation_result_metadata
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from video_provider import (MODEL, TASK_ID, ASSET_URL, VideoError, normalized_video_parameters,
         video_payload, video_fingerprint, video_price, video_request, normalize_video_task, submit_video, video_endpoints, API)
-    import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3, happywan
+    import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3, happywan, kling45
 
 FIELDS = ('request_id','billing_mode','operation','model','provider_task_id','status','billing_status',
           'resolution','requested_duration','reference_duration_ms','unit_credit_cost','estimated_credits',
@@ -97,6 +97,10 @@ class VideoStore:
 
     def apply_wan(self,owner,request_id,event,task_id=None,error_code=None,assets=None,cost=None,tokens=None):
         return self.rpc('apply_wan30_job',{'p_owner':owner,'p_request_id':request_id,'p_event':event,
+            'p_task_id':task_id,'p_error_code':error_code,'p_assets':assets or [],'p_cost_usd':str(cost) if cost is not None else None,'p_tokens':tokens})
+
+    def apply_kling45(self,owner,request_id,event,task_id=None,error_code=None,assets=None,cost=None,tokens=None):
+        return self.rpc('apply_kling45_job',{'p_owner':owner,'p_request_id':request_id,'p_event':event,
             'p_task_id':task_id,'p_error_code':error_code,'p_assets':assets or [],'p_cost_usd':str(cost) if cost is not None else None,'p_tokens':tokens})
 
     def apply_happywan(self,owner,request_id,event,task_id=None,error_code=None,assets=None,cost=None,tokens=None):
@@ -183,11 +187,11 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
 
     def model_header():
         model=request.headers.get('X-Video-Model',MODEL)
-        if model not in {MODEL,*seedance25.MODELS,*seedance20.MODELS,omni_flash.MODEL,*minimax_h3.MODELS,wan30.MODEL,flux3.MODEL,*happywan.MODELS}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {MODEL,*seedance25.MODELS,*seedance20.MODELS,omni_flash.MODEL,*minimax_h3.MODELS,wan30.MODEL,flux3.MODEL,kling45.MODEL,*happywan.MODELS}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         return model
 
     def references(raw,owner,store,model=MODEL):
-        max_references=sum(happywan.COUNTS.values()) if model in happywan.MODELS else {seedance25.MODEL:50,seedance25.FLASH_MODEL:20,wan30.MODEL:21}.get(model,15)
+        max_references=sum(happywan.COUNTS.values()) if model in happywan.MODELS else {seedance25.MODEL:50,seedance25.FLASH_MODEL:20,wan30.MODEL:21,kling45.MODEL:2}.get(model,15)
         if not isinstance(raw,list) or len(raw)>max_references:raise VideoError('VIDEO_REFERENCE_COUNT','参考素材数量超出当前模型限制。')
         approved=None;result=[]
         for item in raw:
@@ -195,8 +199,9 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
                 raise VideoError('VIDEO_REFERENCE_INVALID','请使用本人上传或审核通过的素材。')
             if 'receipt' in item:
                 value=reference_service.verify(item['receipt'],owner,allow_expired=True)
-                if model in {wan30.MODEL,flux3.MODEL} and value.get('model')!=model:value=reference_service.revalidate(value,model)
+                if model in {wan30.MODEL,flux3.MODEL,kling45.MODEL} and value.get('model')!=model:value=reference_service.revalidate(value,model)
             else:
+                if model==kling45.MODEL:raise VideoError('VIDEO_REFERENCE_TYPE','Kling 请上传或导入帧图。')
                 if model in happywan.MODELS:
                     raise VideoError('VIDEO_REFERENCE_TYPE','HappyWan 请使用上传或链接导入的素材。')
                 if approved is None:approved={a['asset_url']:a for a in store.assets(owner)}
@@ -235,7 +240,9 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         wan=model==wan30.MODEL
         flux=model==flux3.MODEL
         happy=model in happywan.MODELS
-        cost_based=newer or standard or omni or h3 or wan or flux or happy
+        kling=model==kling45.MODEL
+        if kling and operation=='asset_review':raise VideoError('VIDEO_OPERATION_UNSUPPORTED','Kling 不支持素材预审核。')
+        cost_based=kling or newer or standard or omni or h3 or wan or flux or happy
         if happy and operation=='asset_review':raise VideoError('VIDEO_OPERATION_UNSUPPORTED','HappyWan 不需要素材预审核，请直接上传或链接导入。')
         if flux and operation=='asset_review':raise VideoError('VIDEO_OPERATION_UNSUPPORTED','FLUX 不支持 Seedance 素材审核。')
         if wan and operation=='asset_review':raise VideoError('VIDEO_OPERATION_UNSUPPORTED','Wan 不支持 Seedance 素材审核。')
@@ -254,7 +261,7 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
             return jsonify(success=True,job=public_job(existing[0]),idempotent=True)
         # Older workflows accept smaller files and fewer image formats. Verify
         # shared uploads against the destination model before creating a new job.
-        if model not in {wan30.MODEL,flux3.MODEL}:
+        if model not in {wan30.MODEL,flux3.MODEL,kling45.MODEL}:
             for i,value in enumerate(values):
                 other_model=value.get('model')
                 between_happywan_versions=happy and other_model in happywan.MODELS
@@ -291,11 +298,14 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         reservation_params=params if operation=='generate' or not cost_based else {'model':model}
         begin_rpc='begin_flux3_job' if flux else 'begin_wan30_job' if wan else 'begin_minimax_h3_max_job' if model==minimax_h3.MAX_MODEL else 'begin_minimax_h3_job' if h3 else 'begin_omni_flash_job' if omni else 'begin_seedance25_job_v2' if newer else 'begin_seedance20_fast_job' if model==seedance20.FAST_MODEL else 'begin_seedance20_job' if standard else 'begin_video_job'
         if flash:begin_rpc='begin_seedance25_flash_job'
+        elif kling:begin_rpc='begin_kling45_job'
         elif happy:begin_rpc='begin_happywan_job'
         g.video_submission_phase='reservation'
         reserved=store.rpc(begin_rpc,{'p_owner':owner,'p_user_id':user_id,'p_request_id':rid,'p_mode':mode,
             'p_operation':operation,'p_fingerprint':fingerprint,'p_parameters':reservation_params,'p_references':metadata(values,model)})
-        if happy:
+        if kling:
+            apply=store.apply_kling45
+        elif happy:
             apply=store.apply_happywan
         else:
             apply=store.apply_flux if flux else store.apply_wan if wan else store.apply_h3_max if model==minimax_h3.MAX_MODEL else store.apply_h3 if h3 else store.apply_omni if omni else store.apply25 if newer else partial(store.apply20,model=model) if standard else store.apply
@@ -325,7 +335,7 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         return jsonify(success=True,model=MODEL,platform_configured=bool(os.getenv('APIMART_VIDEO_API_KEY','').strip()) and is_supabase_configured(),
             database_configured=is_supabase_configured(),references_configured=reference_service.available,
             prices={'480p':'0.5','720p':'1'},billable_references=['video'],reference_retention_hours=12,media_retention_hours=72,
-            models=[*happywan.MODELS,MODEL,*seedance25.MODELS,seedance20.MODEL,seedance20.FAST_MODEL,omni_flash.MODEL,minimax_h3.MODEL,minimax_h3.MAX_MODEL,wan30.MODEL,flux3.MODEL],seedance25_pricing=seedance25.PROFILE,seedance25_flash_pricing=seedance25.FLASH_PROFILE,seedance20_pricing=seedance20.PROFILE,seedance20_fast_pricing=seedance20.FAST_PROFILE,omni_flash_pricing=omni_flash.PROFILE,minimax_h3_pricing=minimax_h3.PROFILE,minimax_h3_max_pricing=minimax_h3.MAX_PROFILE,wan30_pricing=wan30.PROFILE,flux3_pricing=flux3.PROFILE,happywan_pricing=happywan.PROFILE)
+            kling45_pricing=kling45.PROFILE,models=[kling45.MODEL,*happywan.MODELS,MODEL,*seedance25.MODELS,seedance20.MODEL,seedance20.FAST_MODEL,omni_flash.MODEL,minimax_h3.MODEL,minimax_h3.MAX_MODEL,wan30.MODEL,flux3.MODEL],seedance25_pricing=seedance25.PROFILE,seedance25_flash_pricing=seedance25.FLASH_PROFILE,seedance20_pricing=seedance20.PROFILE,seedance20_fast_pricing=seedance20.FAST_PROFILE,omni_flash_pricing=omni_flash.PROFILE,minimax_h3_pricing=minimax_h3.PROFILE,minimax_h3_max_pricing=minimax_h3.MAX_PROFILE,wan30_pricing=wan30.PROFILE,flux3_pricing=flux3.PROFILE,happywan_pricing=happywan.PROFILE)
 
     @bp.post('/references/uploads')
     def upload():
@@ -384,11 +394,13 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         if status=='completed' and (not assets if job['operation']=='asset_review' else not result['videos']):
             return jsonify(success=True,job=public_job(job),videos=[],warning='任务已完成，暂未取得可用结果，请保留原任务编号后刷新。',progress=result['progress'])
         event=status if status in {'completed','failed','unknown'} else 'processing'
-        if job.get('model') in {*seedance25.MODELS,*seedance20.MODELS,omni_flash.MODEL,*minimax_h3.MODELS,wan30.MODEL,flux3.MODEL,*happywan.MODELS}:
+        if job.get('model') in {*seedance25.MODELS,*seedance20.MODELS,omni_flash.MODEL,*minimax_h3.MODELS,wan30.MODEL,flux3.MODEL,kling45.MODEL,*happywan.MODELS}:
             usage=payload['data'].get('usage')
             tokens=usage.get('completion_tokens') if isinstance(usage,dict) else None
             tokens=tokens if type(tokens) is int and 0<=tokens<=1000000000 else None
-            if job['model'] in happywan.MODELS:
+            if job['model']==kling45.MODEL:
+                apply_cost=store.apply_kling45
+            elif job['model'] in happywan.MODELS:
                 apply_cost=store.apply_happywan
             else:
                 apply_cost=store.apply_flux if job['model']==flux3.MODEL else store.apply_wan if job['model']==wan30.MODEL else store.apply_h3_max if job['model']==minimax_h3.MAX_MODEL else store.apply_h3 if job['model']==minimax_h3.MODEL else store.apply_omni if job['model']==omni_flash.MODEL else store.apply25 if job['model'] in seedance25.MODELS else partial(store.apply20,model=job['model'])

@@ -8,6 +8,7 @@ import { FLUX3 } from './flux3.js';
 import { isHappyWan } from './happywan.js';
 import { BADGE_LABELS, DEFAULT_MODEL_BADGES } from './modelBadges.js';
 import { OMNI_FLASH } from './omniFlash.js';
+import { KLING45 } from './kling45.js';
 import { WAN30 } from './wan30.js';
 import { isMinimaxH3 } from './minimaxH3.js';
 import { VIDEO_MODELS } from './studioCatalog.js';
@@ -102,7 +103,7 @@ function imageRoles(settings, refs) {
   const images = refs.filter(ref => inputKind(ref) === 'image');
   const mode = settings.params.imageMode;
   const mixed = images.length !== refs.length;
-  const frames = mode === 'frames' || (mode === 'auto' && !mixed && images.length === 1);
+  const frames = settings.model === KLING45 || mode === 'frames' || (mode === 'auto' && !mixed && images.length === 1);
   return refs.map(ref => {
     if (inputKind(ref) !== 'image' || settings.model === FLUX3) return undefined;
     if (ref.role) return ref.role;
@@ -155,10 +156,11 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
   } else if (![FLUX3, OMNI_FLASH].includes(model) && (durationOf('video') >= 15200 || durationOf('audio') > 15000)) {
     throw new Error('2.0 系列参考视频总时长需小于 15.2 秒，参考音频合计最多 15 秒。');
   }
+  if (model === KLING45 && frames.length !== refs.length) throw new Error('Kling 仅支持首帧和尾帧图片。');
   if (partial) return;
   if (params.imageMode === 'frames' && !counts.image) throw new Error('请连接一张首帧图片。');
   if (params.imageMode === 'last_frame' && !counts.image) throw new Error('请连接一张尾帧图片。');
-  if (frames.includes('last_frame') && !frames.includes('first_frame') && (model === OMNI_FLASH || model === WAN30 || model === SEEDANCE25_FLASH)) throw new Error('尾帧须搭配首帧使用。');
+  if (frames.includes('last_frame') && !frames.includes('first_frame') && (model === KLING45 || model === OMNI_FLASH || model === WAN30 || model === SEEDANCE25_FLASH)) throw new Error('尾帧须搭配首帧使用。');
   if (['edit','extend'].includes(params.task || params.omni_reference_task_type) && !counts.video) throw new Error('此创作方式至少需要一段视频。');
   if (['reference_to_video','image_to_video'].includes(params.task) && !counts.image) throw new Error('此创作方式至少需要一张图片。');
   if ((model === SEEDANCE25_FLASH || isHappyWan(model)) && params.omni_reference_task_type === 'reference' && !refs.length) throw new Error('参考素材创作至少需要一份素材。');
@@ -187,6 +189,9 @@ export function canvasEffectiveControls(settings, referenceInfo = []) {
   if (kind !== 'video') return controls.map(c => ({...c, effectiveValue:params[c.key], disabled:c.options?.length === 1}));
   const {values,locked} = videoSettingsForInputs(settings,referenceInfo);
   return controls.map(control => {
+    if (model === KLING45 && referenceInfo.length && control.key === 'size') {
+      return {...control, disabled:true, effectiveValue:params.size, options:[{value:params.size,label:'跟随首帧'}]};
+    }
     const value = values[control.key];
     const disabled = control.options?.length === 1 || locked.has(control.key);
     return {...control, effectiveValue:value, disabled, ...(disabled && control.options ? {options:control.options.filter(o=>o.value === value)} : {})};
@@ -361,6 +366,7 @@ async function submitImage({ context, settings, prompt, requestId, references, s
 async function submitVideo({ context, settings, prompt, requestId, references, signal, beforeDispatch, expectedCredits, expectedReservedCredits }) {
   validateCanvasInputs(settings,references);
   if (!references.length && !prompt && !settings.params.link_url) return failed('请连接提示词或添加参考素材后再生成。');
+  if (settings.model === KLING45 && !prompt?.trim()) return failed('Kling 图生视频也需要连接提示词。');
   const fallback = !isHappyWan(settings.model) && references.length && references.every(ref => inputKind(ref) === 'image')
     ? '延续参考图的画面内容和风格，生成自然连贯的镜头。' : '';
   const parameters = videoParameters(settings, prompt || fallback, references);

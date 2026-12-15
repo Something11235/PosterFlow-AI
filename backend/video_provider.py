@@ -14,6 +14,7 @@ except ModuleNotFoundError:
     from music_provider import safe_media_url, custom_endpoints, pinned_custom_response, MusicError
 
 MODEL = 'seedance-2.0-mini'
+KLING45 = 'kling-v4.5-preview'
 HAPPYWAN_MODELS = ('happywan-prime', 'happywan')
 SEEDANCE25_FLASH_MODEL = 'seedance-2-5-flash'
 SEEDANCE25_MODELS = ('seedance-2.5', SEEDANCE25_FLASH_MODEL)
@@ -44,6 +45,10 @@ def video_text(value, label, maximum):
 
 
 def normalized_video_parameters(data):
+    if isinstance(data,dict) and data.get('model') ==KLING45:
+        try:from backend.kling45 import normalized_parameters
+        except ModuleNotFoundError:from kling45 import normalized_parameters
+        return normalized_parameters(data)
     if isinstance(data,dict) and data.get('model') in HAPPYWAN_MODELS:
         try:from backend.happywan import normalized_parameters
         except ModuleNotFoundError:from happywan import normalized_parameters
@@ -97,6 +102,10 @@ def normalized_video_parameters(data):
 
 
 def validate_video_references(references,parameters=None):
+    if isinstance(parameters,dict) and parameters.get('model') ==KLING45:
+        try:from backend.kling45 import validate_references
+        except ModuleNotFoundError:from kling45 import validate_references
+        return validate_references(references,parameters)
     if isinstance(parameters,dict) and parameters.get('model') in HAPPYWAN_MODELS:
         try:from backend.happywan import validate_references
         except ModuleNotFoundError:from happywan import validate_references
@@ -157,6 +166,10 @@ def validate_video_references(references,parameters=None):
 
 
 def video_price(body, references):
+    if body.get('model') ==KLING45:
+        try:from backend.kling45 import estimate
+        except ModuleNotFoundError:from kling45 import estimate
+        return estimate(body,references)['reserved']
     if body.get('model') in HAPPYWAN_MODELS:
         try:from backend.happywan import estimate
         except ModuleNotFoundError:from happywan import estimate
@@ -191,6 +204,10 @@ def video_price(body, references):
 
 
 def video_payload(body, references, urls):
+    if body.get('model') ==KLING45:
+        try:from backend.kling45 import payload
+        except ModuleNotFoundError:from kling45 import payload
+        return payload(body,references,urls)
     if body.get('model') in HAPPYWAN_MODELS:
         try:from backend.happywan import payload
         except ModuleNotFoundError:from happywan import payload

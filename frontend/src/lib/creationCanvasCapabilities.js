@@ -1,3 +1,4 @@
+import { KLING45, KLING_RATIOS, KLING_RESOLUTIONS } from './kling45.js';
 import { FLUX3, FLUX_RATIOS } from './flux3.js';
 import { isHappyWan } from './happywan.js';
 import { isMinimaxH3, MINIMAX_H3_MAX } from './minimaxH3.js';
@@ -38,6 +39,14 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   const source = defaultVideoForModel(model);
   const defaults = { ...source, imageMode: flux ? 'keyframes' : 'auto' };
   for (const key of ['model', 'prompt', 'draft_request_id', 'continue_request_id']) delete defaults[key];
+  if (model === KLING45) {
+    const seconds = Array.from({length:43}, (_,i) => i+3);
+    return {defaults, maxImages:2, maxVideos:0, maxAudios:0, maxDocuments:0, controls:[
+      select('resolution','清晰度',KLING_RESOLUTIONS),
+      select('duration','生成时长',seconds,Object.fromEntries(seconds.map(s=>[s,s+' 秒']))),
+      select('size','画幅',KLING_RATIOS), toggle('nsfw_check','内容预检查')
+    ]};
+  }
   if (Object.hasOwn(defaults, 'size')) defaults.size = 'adaptive';
   if (Object.hasOwn(defaults, 'return_last_frame')) defaults.return_last_frame = true;
   const controls = [];

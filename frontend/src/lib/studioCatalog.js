@@ -29,6 +29,7 @@ export const MUSIC_MODELS = [
   { id: "flowmusic", name: "flowmusic", maker: "Flowmusic", summary: "标准版 · Lyria 3.5 · 文字成曲与音频改编", draftReady: true },
 ];
 export const VIDEO_MODELS = [
+  { id: "kling-v4.5-preview", name: "（可灵）Kling 4.5 Preview", maker: "快手", available: true, summary: "480P / 1080P · 3–45 秒 · 文生、首帧与首尾帧 · 原生同步音频" },
   { id: "happywan-prime", name: "HappyWan Prime", maker: "HappyWan", available: true, summary: "优速版 · 最长 45 秒 · 文生、首尾帧、多模态参考、编辑与延长" },
   { id: "happywan", name: "HappyWan Standard", maker: "HappyWan", available: true, summary: "标准版 · 最长 45 秒 · 文生、首尾帧、多模态参考、编辑与延长" },
   { id: "seedance-2.5", name: "Seedance 2.5", maker: "Seedance", available: true, summary: "30 秒 · 多模态参考 · 视频编辑与延长" },

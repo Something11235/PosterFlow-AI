@@ -1,3 +1,4 @@
+import {KLING45, buildKling45, defaultKling45, klingReferences, klingQuote} from './kling45.js';
 import {FLUX3,defaultFlux3,buildFlux3,flux3Quote,validateFluxReferences} from './flux3.js';
 import {isHappyWan, defaultHappyWan, buildHappyWan, happyWanQuote, validateHappyWanDimensions, validateHappyWanReferences} from './happywan.js';
 import {WAN30,WAN_DOCUMENTS,defaultWan30,buildWan30,wan30Quote,validateWanReferences,validateWanDimensions} from './wan30.js';
@@ -13,6 +14,7 @@ export const defaultVideo = () => ({ model: VIDEO_MODEL, prompt: '', resolution:
 export const videoStatus = { submitting:'正在提交', submitted:'已受理', pending:'等待生成', processing:'生成中', completed:'已完成', failed:'生成失败', not_submitted:'提交未受理', unknown:'状态待确认', submission_unknown:'提交结果待确认' };
 
 export function buildVideoParameters(values) {
+  if (values.model===KLING45) return buildKling45(values);
   if (isHappyWan(values.model)) return buildHappyWan(values);
   if(values.model===FLUX3)return buildFlux3(values);
   if(values.model===WAN30)return buildWan30(values);
@@ -36,6 +38,7 @@ export function buildVideoParameters(values) {
 }
 
 export function defaultVideoForModel(model){
+  if (model===KLING45) return defaultKling45();
   if (isHappyWan(model)) return defaultHappyWan(model);
   if(isSeedance25(model))return defaultSeedance25(model);
   if(isSeedance20(model))return defaultSeedance20(model);
@@ -48,6 +51,7 @@ export function defaultVideoForModel(model){
 
 export function cleanVideoHistory(parameters) {
   try {
+    if (parameters?.model===KLING45) return buildKling45(parameters);
     if (isHappyWan(parameters?.model)) return buildHappyWan(parameters);
     return buildVideoParameters({...defaultVideoForModel(parameters?.model),...parameters,workflow:parameters?.draft_request_id?'final':parameters?.draft?'draft':'generate',web_search:parameters?.tools?.some(t=>t?.type==='web_search')});
   }
@@ -55,6 +59,7 @@ export function cleanVideoHistory(parameters) {
 }
 export function restoreVideoHistory(entry) {
   const body=cleanVideoHistory(entry?.parameters);
+  if (body.model===KLING45) return {...defaultKling45(), prompt:body.prompt, size:body.aspect_ratio, resolution:body.resolution, duration:body.duration, nsfw_check:body.nsfw_check};
   if (isHappyWan(body.model)) {
     const {aspect_ratio, ...settings} = body;
     return {...defaultHappyWan(body.model), ...settings, size: aspect_ratio, prompt: body.prompt || entry?.prompt || ''};
@@ -71,7 +76,7 @@ export function restoreCommunityVideo(entry) {
     if (Object.hasOwn(values,key) && ['number','string','boolean'].includes(typeof parameters[key])) values[key] = parameters[key];
   }
   values.prompt = parameters.prompt || entry?.prompt || '';
-  if (isHappyWan(values.model) && typeof parameters.aspect_ratio === 'string') values.size = parameters.aspect_ratio;
+  if ((values.model===KLING45 || isHappyWan(values.model)) && typeof parameters.aspect_ratio === 'string') values.size = parameters.aspect_ratio;
   if (parameters.draft && Object.hasOwn(values,'workflow')) values.workflow = 'draft';
   return values;
 }
@@ -99,6 +104,7 @@ export function videoReferenceInput(items,imageMode,model=VIDEO_MODEL,parameters
     return { ...r, ...(r.kind==='image' && imageMode==='unified' ? {role:item.role || undefined} : r.kind==='image' && imageMode==='frames' ? {role:item.role || (newer?'reference_image':'first_frame')} : r.kind==='image' && imageMode==='portrait' ? {role:'reference_image'} : {}) };
   });
   const images=refs.filter(r=>r.kind==='image'),videos=refs.filter(r=>r.kind==='video'),audios=refs.filter(r=>r.kind==='audio');
+  if (model===KLING45) return klingReferences(refs);
   if (isHappyWan(model)) {
     validateHappyWanReferences(refs, {...parameters, model});
     return refs.map(r => r.kind === 'image' ? {receipt:r.receipt, role:r.role || 'reference_image'} : {receipt:r.receipt});
@@ -140,6 +146,7 @@ export function videoReferenceInput(items,imageMode,model=VIDEO_MODEL,parameters
 }
 
 export function videoQuote(values,references=[],source,{verified=true}={}) {
+  if (values.model===KLING45) return klingQuote(values);
   if (isHappyWan(values.model)) return happyWanQuote(values,references,verified);
   if(values.model===FLUX3)return flux3Quote(values,references,source,verified);
   if(values.model===WAN30)return wan30Quote(values,references,verified);
@@ -156,6 +163,7 @@ export function videoQuote(values,references=[],source,{verified=true}={}) {
 
 export function videoFile(file,model=VIDEO_MODEL) {
   const ext=String(file?.name || '').split('.').at(-1).toLowerCase();
+  if(model===KLING45 && !['png','jpg','jpeg','webp'].includes(ext))throw new Error('Kling 仅支持 JPG、PNG 或 WebP 帧图。');
   if(model===SEEDANCE25_FLASH || isHappyWan(model)){
     const kind=['png','jpg','jpeg','webp','bmp','tif','tiff','gif','heic','heif'].includes(ext)?'image':['mp4','mov'].includes(ext)?'video':['mp3','wav'].includes(ext)?'audio':'';
     const limit={image:30,video:200,audio:15}[kind]*1024*1024;

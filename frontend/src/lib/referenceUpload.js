@@ -69,6 +69,32 @@ function retryableStatus(status) {
   return status === 408 || status >= 500;
 }
 
+async function requestReferenceAddress(entry, headers, model, report) {
+  // Signing allocates a fresh temporary path. No bytes or generation request have been sent.
+  const request = {
+    method: "POST", credentials: "same-origin",
+    headers: { ...headers, "Content-Type": "application/json", ...(model === NANO_BANANA_3 ? { "X-Image-Model": model } : {}) },
+    body: JSON.stringify({ content_type: entry.contentType, size: entry.blob.size }),
+  };
+  const sign = async () => {
+    const {response, payload} = await uploadRequest(`${API_BASE}/reference-upload-url`, request, 30000,
+      "未能取得参考图上传地址，请稍后重新上传。");
+    if (!response.ok || payload?.error || !payload?.signed_url || !payload?.path) {
+      throw responseError(payload, "参考图上传地址获取失败", response);
+    }
+    return payload;
+  };
+  try {
+    return await sign();
+  } catch (error) {
+    if (!referenceNetworkInterrupted(error.diagnostic) || error.diagnostic === "BROWSER_OFFLINE"
+        || globalThis.navigator?.onLine === false) throw error;
+    report("signing", "获取上传地址暂时中断，正在自动重试（1/1）");
+    await new Promise(resolve => setTimeout(resolve, 600));
+    return sign();
+  }
+}
+
 async function postRelayPart(url, headers, body, timeoutMs, detail, onRetry) {
   const send = () => uploadRequest(url, { method: "POST", credentials: "same-origin", headers, body }, timeoutMs, detail);
   // Both writing a numbered part and completing its signed upload are idempotent.
@@ -237,16 +263,7 @@ export async function uploadReferenceBlobs(entries, { model, headers = {}, onPro
       onProgress?.(index, normalizedEntries.length);
       const report = (stage, label, data) => notify(index + 1, original.filename, entry.blob.size, stage, label, data);
       report("signing", "正在获取上传地址");
-      const { response: urlResponse, payload: urlPayload } = await uploadRequest(`${API_BASE}/reference-upload-url`, {
-        method: "POST",
-        headers: { ...siteHeaders, "Content-Type": "application/json", ...(model === NANO_BANANA_3 ? { "X-Image-Model": model } : {}) },
-        credentials: "same-origin",
-        body: JSON.stringify({ content_type: entry.contentType, size: entry.blob.size }),
-      }, 30000, "未能取得参考图上传地址，请刷新页面后重试。");
-      if (!urlResponse.ok || urlPayload?.error || !urlPayload?.signed_url || !urlPayload?.path) {
-        throw responseError(urlPayload, "参考图上传地址获取失败", urlResponse);
-      }
-
+      const urlPayload = await requestReferenceAddress(entry, siteHeaders, model, report);
       signedPaths.push(urlPayload.path);
       await uploadSignedReference(urlPayload, entry, siteHeaders, report);
       const receipt = { loadedBytes: entry.blob.size, fraction: 1 };

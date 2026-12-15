@@ -332,3 +332,28 @@ test("chunk progress reflects acknowledged bytes once across retries and stays i
   assert.deepEqual(events.map(e => e.stage), ["validating","preparing","signing","direct","hashing","chunk","chunk","chunk","confirming"]);
   assert.ok(events.every(e => e.fraction !== 1));
 });
+
+test("a lost signing response retries only the address, then uploads once", async () => {
+  const routes = [], events = [];
+  mock.method(globalThis, "fetch", async (url) => {
+    routes.push(url);
+    if (routes.length === 1) throw new DOMException("timeout", "AbortError");
+    return url === signUrl ? signed() : Response.json({});
+  });
+  assert.deepEqual(await uploadReferenceBlobs([mask], {onUploadProgress:e=>events.push(e)}), [path]);
+  assert.deepEqual(routes, [signUrl, signUrl, directUrl]);
+  assert.equal(events.filter(e => e.stage==="signing").length, 2);
+});
+
+test("address retries stop at two attempts and skip definitive rejection", async () => {
+  for (const status of [401, 413, 429, 503]) {
+    const routes = [];
+    const fetchMock = mock.method(globalThis, "fetch", async url => {
+      routes.push(url);
+      return Response.json({}, {status});
+    });
+    await assert.rejects(uploadReferenceBlobs([mask]), {phase:"reference_upload"});
+    assert.deepEqual(routes, status===503 ? [signUrl,signUrl] : [signUrl]);
+    fetchMock.mock.restore();
+  }
+});

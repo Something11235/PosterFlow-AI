@@ -16,12 +16,12 @@ from tinytag import TinyTag
 try:
     from backend.music_provider import pinned_custom_response, safe_media_url
     from backend.music_references import MusicReferences
-    from backend.video_provider import VideoError, validate_image_dimensions
+    from backend.video_provider import KLING45, VideoError, validate_image_dimensions
     from backend import happywan, seedance25
 except ModuleNotFoundError:
     from music_provider import pinned_custom_response, safe_media_url
     from music_references import MusicReferences
-    from video_provider import VideoError, validate_image_dimensions
+    from video_provider import KLING45, VideoError, validate_image_dimensions
     import happywan, seedance25
 
 LIMITS={'image':16*1024*1024,'audio':20*1024*1024,'video':50*1024*1024}
@@ -267,11 +267,12 @@ class VideoReferences(MusicReferences):
         return value
 
     def issue(self,owner,filename,size,content_type='',model='seedance-2.0-mini'):
-        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,KLING45,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         if not isinstance(filename,str):raise VideoError('VIDEO_REFERENCE_TYPE','请选择有效文件。')
         name=re.sub(r'[\x00-\x1f\x7f]','',re.split(r'[\\/]',filename)[-1])[:120];ext=name.rsplit('.',1)[-1].lower()
         if ext not in TYPES:raise VideoError('VIDEO_REFERENCE_TYPE','支持 PNG/JPG/WebP、MP4/MOV、MP3/WAV。')
         kind,mime=TYPES[ext]
+        if model==KLING45 and kind!='image':raise VideoError('VIDEO_REFERENCE_TYPE','Kling 仅支持首尾帧图片。')
         if kind=='image' and ext not in image_formats(model):raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持该图片格式。')
         if model=='flux-3-video' and (kind=='audio' or kind=='video' and ext!='mp4'):raise VideoError('VIDEO_REFERENCE_TYPE','FLUX 仅支持图片或 MP4。')
         if model!='wan3.0-video' and kind=='document':raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持该素材格式。')
@@ -321,10 +322,11 @@ class VideoReferences(MusicReferences):
         return self._verified(value,b''.join(chunks))
 
     def import_url(self,owner,url,filename,model='seedance-2.0-mini'):
-        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,KLING45,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         if not safe_media_url(url):raise VideoError('VIDEO_REFERENCE_URL','请填写可公开读取的 HTTPS 素材链接。')
         ext=filename.rsplit('.',1)[-1].lower() if isinstance(filename,str) else ''
         if ext not in TYPES:raise VideoError('VIDEO_REFERENCE_TYPE','链接需要对应支持的素材文件名。')
+        if model==KLING45 and TYPES[ext][0]!='image':raise VideoError('VIDEO_REFERENCE_TYPE','Kling 仅支持首尾帧图片。')
         if TYPES[ext][0]=='image' and ext not in image_formats(model):raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持该图片格式。')
         if model=='flux-3-video' and (TYPES[ext][0]=='audio' or TYPES[ext][0]=='video' and ext!='mp4'):raise VideoError('VIDEO_REFERENCE_TYPE','FLUX 仅支持图片或 MP4。')
         if model!='wan3.0-video' and TYPES[ext][0]=='document':raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持该素材格式。')

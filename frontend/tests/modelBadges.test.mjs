@@ -15,7 +15,7 @@ function currentSnapshot() {
 
 test('default badges mark the configured hot and new models', () => {
   assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'hot').map(([id]) => id), ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash']);
-  assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'new').map(([id]) => id), ['gemini-nano-banana-3', 'seedream-5-5', 'seedream-5-0-pro', 'seedream-5-0-flash','happywan-prime','happywan','seed-audio-1.5']);
+  assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'new').map(([id]) => id), ['gemini-nano-banana-3', 'seedream-5-5', 'seedream-5-0-pro', 'seedream-5-0-flash','kling-v4.5-preview','happywan-prime','happywan','seed-audio-1.5']);
 });
 test('parser permits explicit removal, fills newly added models, and strips private fields', () => {
   const result = parseModelBadges({revision: 2, badges: {'seedream-5-0-pro': ''}, updated_by: 'private'});
@@ -26,10 +26,10 @@ test('parser permits explicit removal, fills newly added models, and strips priv
 });
 
 test('active image, music, video and audio models have unique editable badge slots',()=>{
-  assert.deepEqual(MODEL_BADGE_GROUPS.map(group=>[group.value,group.options.length]),[['image',11],['music',2],['video',12],['audio',1]]);
-  assert.equal(new Set(MODEL_BADGE_OPTIONS.map(option=>option.value)).size,26);
+  assert.deepEqual(MODEL_BADGE_GROUPS.map(group=>[group.value,group.options.length]),[['image',11],['music',2],['video',13],['audio',1]]);
+  assert.equal(new Set(MODEL_BADGE_OPTIONS.map(option=>option.value)).size,27);
   const models=[...MUSIC_MODELS,...VIDEO_MODELS.filter(model=>model.available)];
-  for(const model of models)assert.equal(DEFAULT_MODEL_BADGES[model.id],model.id==='seedance-2-5-flash'?'hot':model.id.startsWith('happywan')?'new':'');
+  for(const model of models)assert.equal(DEFAULT_MODEL_BADGES[model.id],model.id==='seedance-2-5-flash'?'hot':model.id==='kling-v4.5-preview'||model.id.startsWith('happywan')?'new':'');
   const result=parseModelBadges({revision:5,badges:{'suno':'hot','flowmusic':'new','seedance-2.5':'hot','MiniMax-H3-Max':'new','seedream-5-0-pro':''}});
   assert.equal(result.badges.suno,'hot');assert.equal(result.badges.flowmusic,'new');
   assert.equal(result.badges['seedance-2.5'],'hot');assert.equal(result.badges['MiniMax-H3-Max'],'new');
