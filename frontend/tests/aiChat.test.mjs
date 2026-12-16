@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { unzipSync, strFromU8 } from "fflate";
-import { contextFor, makeFile } from "../src/lib/aiChat.js";
+import { contextFor, makeFile, replyParts } from "../src/lib/aiChat.js";
 import { ASSIST_MODEL_NAME, canvasTextReceipt } from "../src/lib/creationCanvasText.js";
 
 test("assistant displays primary and actual models separately", () => {
@@ -23,4 +23,23 @@ test("Word output is a real package with escaped content", async () => {
   assert.match(strFromU8(parts["word/document.xml"]),/A &amp; &lt;B&gt;/);
   assert.ok(parts["_rels/.rels"]);
   assert.equal(await makeFile(turn,"md").text(),turn.reply);
+});
+
+test("HTML file contains the page alone, from old answers and explicit HTML output", async () => {
+  const page = '<!DOCTYPE html>\n<html><body><h1>这是一个大标题</h1></body></html>';
+  const fence = "\x60\x60\x60";
+  for (const reply of [page, ["说明",fence+"html",page,fence,"保存为 index.html"].join("\n"), "示例\n"+page+"\n说明"]) {
+    const file = makeFile({text:"标题",reply},"html");
+    assert.equal(file.name,"index.html");
+    assert.equal(await file.text(),page);
+    assert.match(file.type,/^text\/html/);
+  }
+  assert.match(contextFor([], {text:"做网页",format:"html"})[0].content,/HTML/);
+  assert.throws(()=>makeFile({reply:"普通文字"},"html"));
+});
+
+test("each code block keeps indentation and internal shorter fences", () => {
+  const f = "\x60\x60\x60";
+  const reply = ["intro",f+"\x60md","  first",f,"second",f+"\x60","~~~python","    print(1)","~~~"].join("\r\n");
+  assert.deepEqual(replyParts(reply).filter(p=>p.code).map(p=>p.text),["  first\n"+f+"\nsecond","    print(1)"]);
 });

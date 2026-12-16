@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Check, Copy, Download, FileText, History, MessageCircle, Paperclip, Plus, Trash2, X } from "lucide-react";
-import { chatRequest, contextFor, formats, makeFile } from "../lib/aiChat";
+import { chatRequest, contextFor, formats, htmlFile, makeFile, replyParts } from "../lib/aiChat";
 import "./chat-workspace.css";
 
 const effortLabels = { none:"关闭", low:"低", medium:"中", auto:"模型默认", high:"高", xhigh:"超高", max:"最高" };
@@ -12,33 +12,67 @@ function loadThreads(key) {
   } catch { return []; }
 }
 
-function Answer({turn}) {
-  const [copied, setCopied] = useState(false);
-  const [format, setFormat] = useState(turn.format === "chat" ? "docx" : turn.format);
-  function download() {
-    const file = makeFile(turn, format);
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(file);
-    link.download = file.name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+function CopyButton({text, code = false}) {
+  const [state, setState] = useState("");
+  const timer = useRef();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("已复制");
+    } catch {
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.style.cssText = "position:fixed;left:-9999px;top:0";
+      document.body.append(field);
+      field.select();
+      try { setState(document.execCommand("copy") ? "已复制" : "请手动复制"); }
+      catch { setState("请手动复制"); }
+      finally { field.remove(); }
+    }
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState(""), 2000);
   }
+  return <button type="button" onClick={copy} aria-live="polite">
+    {state === "已复制" ? <Check/> : <Copy/>}{state || (code ? "复制代码" : "复制全文")}
+  </button>;
+}
+
+function download(file) {
+  const link = document.createElement("a");
+  const url = URL.createObjectURL(file);
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function Answer({turn}) {
+  const parts = replyParts(turn.reply);
+  const html = parts.filter(part => part.language === "html").length === 1;
+  const [format, setFormat] = useState(html ? "html" : ["txt","md"].includes(turn.format) ? turn.format : "docx");
   return <>
-    <div className="chat-prose">{turn.reply.split(/^\x60\x60\x60.*$/m).map((part, index) => index % 2
-      ? <pre key={index}>{part.trim()}</pre>
-      : part.split("\n").map((line, n) => /^#{1,6} /.test(line)
+    <div className="chat-prose">{parts.map(({code, text, language}, index) => code
+      ? <div className="chat-code" key={index}>
+          <div className="chat-code-head">
+            <span>{language || "代码"}</span>
+            {language === "html" && <button type="button" onClick={() => download(htmlFile(text))}>
+              <Download/>下载 HTML
+            </button>}
+            <CopyButton text={text} code/>
+          </div>
+          <pre><code>{text}</code></pre>
+        </div>
+      : text.split("\n").map((line, n) => /^#{1,6} /.test(line)
         ? <strong key={n}>{line.replace(/^#+ /,"")}</strong>
-        : <p key={n}>{line.split(/\*\*(.+?)\*\*/g).map((s,i) => i%2 ? <b key={i}>{s}</b> : s) || null}</p>))}</div>
+        : <p key={n}>{line.split(/\*\*(.+?)\*\*/g).map((s,i) => i%2 ? <b key={i}>{s}</b> : s)}</p>))}</div>
     <div className="chat-actions">
-      <button onClick={async () => {
-        try { await navigator.clipboard.writeText(turn.reply); setCopied(true); }
-        catch { setCopied("failed"); }
-        setTimeout(() => setCopied(false), 2000);
-      }}>{copied === true ? <Check/> : <Copy/>}{copied === "failed" ? "请手动复制" : copied ? "已复制" : "复制"}</button>
+      <CopyButton text={turn.reply}/>
       <select aria-label="下载格式" value={format} onChange={e => setFormat(e.target.value)}>
+        {html && <option value="html">HTML</option>}
         {["docx","md","txt"].map(k => <option key={k} value={k}>{k.toUpperCase()}</option>)}
       </select>
-      <button onClick={download}><Download/>下载文件</button>
+      <button onClick={() => download(makeFile(turn, format))}><Download/>下载文件</button>
       {turn.charge != null && <small>{Number(turn.charge)} 积分</small>}
     </div>
   </>;

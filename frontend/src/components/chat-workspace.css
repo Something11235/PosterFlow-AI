@@ -50,7 +50,11 @@
 .chat-prose { margin: 10px 0; font-size: 16px; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-wrap; }
 .chat-prose p:empty { height: .7em; }
 .chat-prose strong { display: block; margin-top: 14px; font-size: 1.12em; }
-.chat-prose pre { overflow-x: auto; background: #060c14; padding: 14px; border-radius: 10px; font-size: 14px; }
+.chat-code { margin: 12px 0; border: 1px solid var(--chat-line); border-radius: 12px; overflow: hidden; }
+.chat-code-head { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 14px; background: #172337; }
+.chat-code-head span { margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #adbfda; font: 12px monospace; }
+.chat-code-head button { flex-shrink: 0; }
+.chat-code pre { margin: 0; overflow-x: auto; white-space: pre; background: #060c14; padding: 14px; border-radius: 10px; font-size: 14px; }
 .chat-composer { padding: 12px; background: #131f30; border-radius: 19px; border: 1px solid #384f70; box-shadow: 0 12px 32px #02071330; }
 .chat-composer:focus-within { border-color: #729edb; }
 .chat-composer textarea:focus-visible { box-shadow: none; outline: none; }

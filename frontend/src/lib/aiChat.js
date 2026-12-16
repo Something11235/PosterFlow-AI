@@ -3,6 +3,7 @@ import { strToU8, zipSync } from "fflate";
 export const formats = {
   chat: ["普通对话", ""],
   docx: ["Word 文档", "按 Word 文稿撰写，用 # 和 ## 标示标题，段落间换行。"],
+  html: ["HTML 网页", "请输出一份完整可独立打开的 UTF-8 HTML 文件，从 <!doctype html> 到 </html>，样式和脚本内嵌，不要附加 Markdown 围栏或说明。"],
   md: ["Markdown", "按 Markdown 文档撰写。"],
   txt: ["纯文本", "按纯文本格式撰写，不使用 Markdown。"],
 };
@@ -42,7 +43,50 @@ function wordDocument(text) {
   });
 }
 
+// Keep source separate from commentary. Never render generated markup in the app.
+export function replyParts(reply) {
+  const parts = [];
+  let lines = [], fence = "", language = "";
+  function flush() {
+    const text = lines.join("\n");
+    lines = [];
+    if (!text.trim()) return;
+    const document = !fence && text.match(/^[ \t]*(?:<!doctype\s+html\b|<html(?:\s|>))[\s\S]*?<\/html\s*>/im);
+    if (document) {
+      const before = text.slice(0, document.index), after = text.slice(document.index + document[0].length);
+      if (before.trim()) parts.push({text:before});
+      parts.push({code:true, language:"html", text:document[0]});
+      if (after.trim()) parts.push({text:after});
+    } else if (fence) {
+      const html = /^(?:html5?|htm|text\/html)$/i.test(language) || (!language && /^\s*(<!doctype\s+html\b|<html\b)/i.test(text));
+      parts.push({code:true, language:html ? "html" : language, text});
+    } else parts.push({text});
+  }
+  for (const line of reply.split(/\r\n?|\n/)) {
+    const marker = line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/);
+    if (marker && !fence) {
+      flush();
+      fence = marker[1];
+      language = marker[2].trim().split(/\s+/)[0].slice(0,32);
+    } else if (marker && marker[1].startsWith(fence) && !marker[2].trim()) {
+      flush();
+      fence = language = "";
+    } else lines.push(line);
+  }
+  flush();
+  return parts;
+}
+
+export function htmlFile(source) {
+  return new File([source], "index.html", {type:"text/html;charset=utf-8"});
+}
+
 export function makeFile(turn, format) {
+  if (format === "html") {
+    const source = replyParts(turn.reply).find(part => part.language === "html")?.text;
+    if (!source) throw new Error("未找到 HTML 代码。");
+    return htmlFile(source);
+  }
   const name = (turn.text.replace(/[\\/:*?"<>|\s]+/g, " ").trim().slice(0, 36) || "AI 对话") + "." + format;
   return format === "docx"
     ? new File([wordDocument(turn.reply)], name, {type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"})
