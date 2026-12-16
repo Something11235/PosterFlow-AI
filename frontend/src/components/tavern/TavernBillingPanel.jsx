@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, LoaderCircle, ReceiptText, RefreshCw } from 'lucide-react';
 import { fetchTavernRequest, fetchTavernRequests } from '../../lib/tavernClient';
-import { displayCredits } from '../../lib/credits';
+import { userCredits } from '../../lib/credits';
 import { TavernDialog } from './TavernDialogs';
 import './tavern-billing.css';
 
@@ -11,8 +11,8 @@ export function TavernBillingSummary({ billing }) {
   const final = ['settled', 'refunded'].includes(billing.status);
   return <div className={`tv-billing-summary is-${billing.status}`}>
     <strong>{billingLabels[billing.status] || '账单状态待确认'}</strong>
-    <span>预留 {displayCredits(billing.reserved_credits, '未返回')} 积分</span>
-    <span>{final ? `实际扣费 ${displayCredits(billing.charged_credits, '待确认')} 积分` : '实际扣费待确认'}</span>
+    <span>预留 {userCredits(billing.reserved_credits, false, '未返回')} 积分</span>
+    <span>{final ? `实际扣费 ${userCredits(billing.charged_credits, false, '待确认')} 积分` : '实际扣费待确认'}</span>
   </div>;
 }
 

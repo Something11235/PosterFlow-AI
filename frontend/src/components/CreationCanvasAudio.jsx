@@ -1,3 +1,4 @@
+import { userCredits } from "../lib/credits";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Link2, X } from "lucide-react";
 import { canvasAudioInputs, canvasAudioModelName, canvasAudioRecoveryMessage, canvasAudioValues, probeCanvasAudioDuration } from "../lib/creationCanvasAudio";
@@ -151,7 +152,7 @@ export default function CreationCanvasAudio({ project, node, scope, user, authHe
     </fieldset>
     {configError && <p role="alert">{configError} <button onClick={() => setRetry(n => n + 1)}>重读配置</button></p>}
     {run && <div className="cc-audio-receipt" role="status"><strong>{({ completed: "已完成", pending: "待确认", failed: "未完成" })[run.status]}</strong>
-      {(recoveryMessage || run.message) && <p>{recoveryMessage || run.message}</p>}{run.billingMode === "platform" && Number.isFinite(run.chargedCredits) && <p>实际结算 {run.chargedCredits} 积分</p>}
+      {(recoveryMessage || run.message) && <p>{recoveryMessage || run.message}</p>}{run.billingMode === "platform" && Number.isFinite(run.chargedCredits) && <p>实际结算 {userCredits(run.chargedCredits)} 积分</p>}
       {run.model && <small>任务模型 {canvasAudioModelName(run.model)}</small>}<small>请求编号 {run.requestId}</small></div>}
     {outputs.length > 0 && <section className="cc-audio-outputs" aria-label="音频任务结果">
       {outputs.map(item => <Output key={run.requestId + "-" + item.id} item={item} scope={scope}/>)}

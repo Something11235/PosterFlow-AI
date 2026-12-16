@@ -1,3 +1,4 @@
+import { userCredits } from "../lib/credits";
 import RememberService from "./RememberService";
 import React, { useEffect, useRef, useState } from "react";
 import ModelPicker from "./ModelPicker";
@@ -207,7 +208,7 @@ export default function ProviderSettings({
               <p className="text-sm font-semibold text-text-primary">平台积分生图</p>
               <label htmlFor="platform-image-model" className="text-sm font-medium text-text-secondary">模型</label>
               <ModelPicker id="platform-image-model" value={platformModel} onChange={onPlatformModelChange} options={IMAGE_MODEL_OPTIONS}/>
-              <div className="grid grid-cols-2 gap-3"><div className="rounded-lg border border-border-subtle bg-bg-primary/50 p-3"><p className="text-xs text-text-muted">当前积分</p><p className="mt-1 text-xl font-semibold text-accent">{platformCredits}</p></div><div className="rounded-lg border border-border-subtle bg-bg-primary/50 p-3"><p className="text-xs text-text-muted">平台图片服务</p><p className="mt-1 truncate text-sm font-medium text-text-primary">{IMAGE_MODEL_OPTIONS.find(option => option.value === platformModel)?.label || platformModel}</p></div></div>
+              <div className="grid grid-cols-2 gap-3"><div className="rounded-lg border border-border-subtle bg-bg-primary/50 p-3"><p className="text-xs text-text-muted">当前积分</p><p className="mt-1 text-xl font-semibold text-accent">{userCredits(platformCredits, account?.is_admin)}</p></div><div className="rounded-lg border border-border-subtle bg-bg-primary/50 p-3"><p className="text-xs text-text-muted">平台图片服务</p><p className="mt-1 truncate text-sm font-medium text-text-primary">{IMAGE_MODEL_OPTIONS.find(option => option.value === platformModel)?.label || platformModel}</p></div></div>
               {!session && <p className="rounded-md border border-gold/30 bg-gold/10 px-3 py-2 text-sm text-gold">请先登录。完成邮箱验证后会自动获得注册赠送积分。</p>}
               {session && !platformReady && <p className="rounded-md border border-gold/30 bg-gold/10 px-3 py-2 text-sm text-gold">平台积分服务尚未完成配置，请切换到自带 Key 模式。</p>}
             </div>

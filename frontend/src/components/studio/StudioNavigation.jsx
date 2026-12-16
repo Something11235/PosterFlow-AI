@@ -1,4 +1,4 @@
-import { displayCredits } from "../../lib/credits";
+import { userCredits } from "../../lib/credits";
 import React, {useEffect,useLayoutEffect,useRef,useState} from "react";
 import PromptReferences from "../PromptReferences";
 import { Aperture, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, Download, ExternalLink, FileText, Gift, AudioLines, Globe2, Grid2X2, History, House, Image, Layers3, LayoutGrid, LibraryBig, ListChecks, MessageCircle, MessagesSquare, Music2, PanelLeftClose, PanelLeftOpen, Presentation, UserRound, Users, Video, Workflow, X } from "lucide-react";
@@ -101,7 +101,7 @@ function MobileDock({ area, onAreaChange, accountName, session, account, account
         <header><h2 id="studio-phone-sheet-title">{MOBILE_TABS.find(tab => tab.id === sheet)?.label}</h2>
           <button type="button" aria-label="关闭菜单" onClick={() => dialog.current.close()}><X size={20} /></button></header>
         {sheet === "mine" && <button type="button" className="studio-phone-profile" onClick={() => run(session ? onOpenAccount : onOpenAuth)}>
-          <UserRound size={22} /><span><strong>{accountName}</strong>{session && <small>平台积分 · {accountLoading ? "同步中…" : displayCredits(account?.credits?.balance)}</small>}</span><ChevronRight size={17} />
+          <UserRound size={22} /><span><strong>{accountName}</strong>{session && <small>平台积分 · {accountLoading ? "同步中…" : userCredits(account?.credits?.balance, account?.is_admin)}</small>}</span><ChevronRight size={17} />
         </button>}
         <div className="studio-phone-links">{destinations.map(item => <button type="button" key={item.label} onClick={() => run(item.action)}>
           <item.icon size={19} aria-hidden="true" />{item.label}</button>)}</div>
@@ -196,7 +196,7 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
         <button type="button" title="购买积分" aria-label="购买积分" className="studio-mobile-tool" onClick={onOpenRecharge}><ArrowUpRight size={18} />购买积分</button>
       </nav>
       <div className="studio-nav-bottom">
-        <div className="studio-credit-card"><span>平台积分 <Aperture size={14} /></span><strong>{session ? (accountLoading ? "同步中…" : displayCredits(account?.credits?.balance)) : "从灵感开始"}</strong><button type="button" onClick={onOpenRecharge}>购买积分 <ArrowUpRight size={15} /></button></div>
+        <div className="studio-credit-card"><span>平台积分 <Aperture size={14} /></span><strong>{session ? (accountLoading ? "同步中…" : userCredits(account?.credits?.balance, account?.is_admin)) : "从灵感开始"}</strong><button type="button" onClick={onOpenRecharge}>购买积分 <ArrowUpRight size={15} /></button></div>
         {session && account?.is_admin && <button type="button" title="管理员控制台" aria-label="管理员控制台" className="studio-admin-link" onClick={onOpenMetrics}><ChartNoAxesCombined size={17} />管理员控制台<ChevronRight size={14} /></button>}
         <button type="button" className="studio-account-link" onClick={session ? onOpenAccount : onOpenAuth} aria-label={session ? "账户中心" : "登录或注册"}><span className="studio-avatar">{session ? accountName.slice(0, 1).toUpperCase() : <UserRound size={16} />}</span><span>{accountName}<small>{session ? "管理你的账户" : "继续你的创作"}</small></span><ChevronRight size={15} /></button>
       </div>

@@ -1,4 +1,4 @@
-import { displayCredits } from "../lib/credits";
+import { userCredits } from "../lib/credits";
 import { PROMPT_RESOURCES } from "../lib/promptResources";
 import React from "react";
 import { BarChart3, BookOpen, CodeXml, CreditCard, ExternalLink, Gift, History, KeyRound, Settings2, Sparkles, UserRound, Users } from "lucide-react";
@@ -124,7 +124,7 @@ export default function Sidebar({
       </nav>
 
       <div className="mt-auto hidden space-y-3 pt-6 lg:block">
-        <button type="button" onClick={session ? onOpenAccount : onOpenAuth} className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary px-3 text-left text-sm text-text-secondary transition hover:bg-bg-elevated hover:text-text-primary"><UserRound size={16} /><span className="min-w-0 flex-1 truncate">{accountLabel}</span>{session && <span className={`text-xs ${accountLoading ? "animate-pulse text-text-muted" : "text-accent"}`}>{accountLoading ? "积分同步中…" : `${displayCredits(account?.credits?.balance, "--")} 积分`}</span>}</button>
+        <button type="button" onClick={session ? onOpenAccount : onOpenAuth} className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary px-3 text-left text-sm text-text-secondary transition hover:bg-bg-elevated hover:text-text-primary"><UserRound size={16} /><span className="min-w-0 flex-1 truncate">{accountLabel}</span>{session && <span className={`text-xs ${accountLoading ? "animate-pulse text-text-muted" : "text-accent"}`}>{accountLoading ? "积分同步中…" : `${userCredits(account?.credits?.balance, account?.is_admin, "--")} 积分`}</span>}</button>
         {session && isAdmin && <button type="button" onClick={onOpenMetrics} className="flex min-h-11 w-full items-center gap-2 rounded-lg border border-accent/25 bg-accent/8 px-3 text-sm text-accent transition hover:bg-accent/12"><BarChart3 size={16} />管理员控制台</button>}
         <button
           type="button"

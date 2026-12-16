@@ -4,7 +4,7 @@
 
 **AI 全功能创作工作台**
 
-画一张角色设定图，写一首歌，把一段故事拍成短片，或把手边的资料做成演示稿。
+把一段故事拍成有声短片，或把手边的资料整理成报告、网页和演示稿。
 
 [在线体验](https://www.posterflow-ai.xyz/) · [观看介绍视频](https://www.bilibili.com/video/BV1iDWk6rE3d/) · [浏览作品广场](https://www.posterflow-ai.xyz/?area=community) · [查看模型与价格](https://www.posterflow-ai.xyz/?area=models)
 
@@ -12,12 +12,12 @@
 
 ## 创作总览
 
-PosterFlow AI 把图像、音乐、视频、配音、角色对话和 PPT 放在同一个工作台里。每个创作空间都能独立使用，作品也能接着往下做。比如，把酒馆里的一段对话画成分镜，用分镜图生成视频，再为镜头配上对白和音乐。
+PosterFlow AI 把图像、音乐、视频、配音、AI 对话、角色扮演和 PPT 放在同一个工作台里。每个创作空间都能独立使用，作品也能接着往下做。比如，把酒馆里的一段对话画成分镜，用分镜图生成视频，再为镜头配上对白和音乐。
 
-[创作画布](#ai-创作画布) · [图像创作](#图像创作) · [无限画布](#无限画布) · [音乐创作](#音乐创作) · [视频创作](#视频创作) · [音频创作](#音频创作) · [AI 酒馆](#ai-酒馆) · [一键 PPT](#一键-ppt) · [作品广场](#作品广场) · [资料与工具](#资料与工具)
+[创作画布](#ai-创作画布) · [图像创作](#图像创作) · [无限画布](#无限画布) · [音乐创作](#音乐创作) · [视频创作](#视频创作) · [音频创作](#音频创作) · [AI 对话](#ai-对话) · [AI 酒馆](#ai-酒馆) · [一键 PPT](#一键-ppt) · [作品广场](#作品广场) · [资料与工具](#资料与工具)
 
 <p align="center">
-  <img src="docs/screenshots/showcase/overview.png" width="720" alt="PosterFlow AI 创作总览，展示创作画布、图像、音乐、视频、音频、AI 酒馆、一键 PPT 和作品广场">
+  <img src="docs/screenshots/showcase/overview.png" width="720" alt="PosterFlow AI 创作总览，展示创作画布、图像、音乐、视频、音频、AI 对话、AI 酒馆、一键 PPT 和作品广场">
 </p>
 
 ## AI 创作画布
@@ -48,9 +48,9 @@ PosterFlow AI 把图像、音乐、视频、配音、角色对话和 PPT 放在�
 
 ## 图像创作
 
-[图像创作](https://www.posterflow-ai.xyz/?area=image)支持文字生图、多图参考、批量生成和局部重绘。做一张短片海报时，可以用一张图确定主角造型，另一张图提供场景和配色，再从多版构图里挑选喜欢的方案。
+[图像创作](https://www.posterflow-ai.xyz/?area=image)支持文字生图、多图参考、批量生成和局部重绘。做一张短片海报时，可以用一张图确定主角造型，另一张图提供场景和配色，再从多版构图里挑选喜欢的方案。用 **Nano Banana 3** 还可以生成分层 SVG，方便在矢量编辑器里单独调整图形和配色。
 
-![图像创作工作区，左侧设置模型、提示词和参考素材，右侧查看作品](docs/screenshots/showcase/image-workspace.png)
+![使用 Nano Banana 3 为《追光旅行》设计分层 SVG 徽标](docs/screenshots/showcase/image-workspace.png)
 
 ### 无限画布
 
@@ -66,15 +66,23 @@ PosterFlow AI 把图像、音乐、视频、配音、角色对话和 PPT 放在�
 
 ## 视频创作
 
-[视频创作](https://www.posterflow-ai.xyz/?area=video)可以从一句描述、一张分镜图或一组参考素材开始。根据所选模型，还能指定首尾帧、编辑已有视频或延长镜头。生成的片段可以直接带到音频创作里配声。
+[视频创作](https://www.posterflow-ai.xyz/?area=video)可以从一句描述、一张分镜图或一组参考素材开始。根据所选模型，还能指定首尾帧、编辑已有视频或延长镜头。**（可灵）Kling 4.5 Preview** 支持用文字或首尾帧生成 3–45 秒的有声视频。生成的片段也可以直接带到音频创作里配声。
 
-![视频创作工作区，设置视频模型，描述白帆船驶向港湾的镜头](docs/screenshots/showcase/video-workspace.png)
+![视频创作工作区，选择可灵 Kling 4.5 Preview，描述白帆船驶向港湾的镜头](docs/screenshots/showcase/video-workspace.png)
 
 ## 音频创作
 
 [音频创作](https://www.posterflow-ai.xyz/?area=audio)提供 Seed Audio 1.5，支持**视频配声、文字配音、视频翻配和音轨分离**。同一段海上航行的画面，可以只配风声、浪声和海鸥鸣叫，也可以加入旁白，或为已有对白制作其他语言的版本。
 
 ![视频配声界面，可添加参考素材、填写声音说明并选择音频格式](docs/screenshots/showcase/audio-workspace.png)
+
+## AI 对话
+
+[AI 对话](https://www.posterflow-ai.xyz/?area=chat)可以一起阅读多份 PDF、Word 和表格资料，整理要点、撰写文稿或编写代码。比如，把《追光旅行》的梗概交给助手，一次生成 **PDF 分镜提案和 HTML 展示页**，单独下载或打包带走。也支持生成 Python 脚本、Word、Markdown 和纯文本文件。
+
+![AI 对话工作区，准备将短片梗概整理成分镜提案和展示网页](docs/screenshots/showcase/chat-workspace.png)
+
+可选 GPT-6.3 Astra、GPT-6.2 Sol 和 DeepSeek 4.1 Flash，也能接入自己的中转站。长对话会自动整理早期内容，原文仍可查看。历史记录支持按需勾选或全部导出为 Markdown 和 JSON。
 
 ## AI 酒馆
 
@@ -113,7 +121,7 @@ PosterFlow AI 把图像、音乐、视频、配音、角色对话和 PPT 放在�
 ## 使用与交流
 
 - **积分与自带 Key**　平台模式使用网站积分。支持自定义服务的功能也可以使用自己的 API Key，费用由所选服务收取。勾选「记住我的配置」后，可在同一浏览器恢复服务设置和计费方式。
-- **作品保存**　画布项目、个人素材、酒馆聊天和 PPT 草稿保存在当前浏览器。换设备或清理浏览器数据前，请先导出重要内容。
+- **作品保存**　画布项目、个人素材、AI 对话、酒馆聊天和 PPT 草稿保存在当前浏览器。换设备或清理浏览器数据前，请先导出重要内容。
 - **邀请与反馈**　好友通过邀请码注册后，每次成功兑换积分，你可获得兑换额度 10% 的奖励积分。欢迎通过侧栏的 QQ 交流群或 [GitHub Issues](https://github.com/Something11235/PosterFlow-AI/issues) 交流创作经验和反馈问题。
 
 [本地运行与部署](docs/self-hosting.md) · [安全说明](SECURITY.md)

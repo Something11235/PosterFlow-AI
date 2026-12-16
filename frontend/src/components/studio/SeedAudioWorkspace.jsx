@@ -1,3 +1,4 @@
+import { userCredits } from "../../lib/credits";
 import { patchProfile } from '../../lib/serviceProfiles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Download, ExternalLink, Headphones, RefreshCw } from 'lucide-react';
@@ -202,7 +203,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
         <small className="seed-job-id">任务 {selected}</small>{(job.failure_reason||job.error_code)&&<p className="seed-error">{job.failure_reason||job.error_code}</p>}
         {!terminal(job)&&Number.isFinite(job.progress)&&<progress aria-label="音频生成进度" max={100} value={job.progress}/>}
         {job.billing_status==='awaiting_balance'&&<p className="seed-note">成品已生成，请补足积分后查询原任务。</p>}
-        {job.billing_status==='settled'&&job.charged_credits!=null&&<p className="seed-note">实际使用 {job.charged_credits} 积分{result?.duration_ms>0?' · 计费时长 '+Number((result.duration_ms/1000).toFixed(3))+' 秒':''}</p>}
+        {job.billing_status==='settled'&&job.charged_credits!=null&&<p className="seed-note">实际使用 {userCredits(job.charged_credits)} 积分{result?.duration_ms>0?' · 计费时长 '+Number((result.duration_ms/1000).toFixed(3))+' 秒':''}</p>}
         {outputs.map((item,index)=><article className="seed-track" key={item.url+index}><strong>{item.label}</strong>
           {item.kind==='audio'&&item.format!=='pcm'&&<audio controls preload="none" src={item.url}/>}
           {item.kind==='video'&&<video controls playsInline preload="metadata" src={item.url}/>}

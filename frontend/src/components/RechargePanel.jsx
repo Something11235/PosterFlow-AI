@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,CheckCircle2,CreditCard,Loader2,RefreshCw,Ticket,X} from 'lucide-react';
 import {CREDIT_PACKAGES,creditCodeApi,normalizeCreditCode} from '../lib/creditCodes';
-import {creditText} from '../lib/credits';
+import {userCredits} from '../lib/credits';
 
 export default function RechargePanel({open,onClose,session,account,authHeaders,onLogin,onAccountRefresh}){
   const [config,setConfig]=useState(null),[code,setCode]=useState(''),[entries,setEntries]=useState([]),[message,setMessage]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -26,7 +26,7 @@ export default function RechargePanel({open,onClose,session,account,authHeaders,
     try{
       const result=await creditCodeApi('/redeem',{authHeaders,body:{code:clean},signal:c.signal});
       if(c.signal.aborted||scope.current!==version)return;
-      setCode('');setMessage(result.idempotent?`该兑换码此前已到账 ${creditText(result.credits)} 积分，本次未重复充值。`:`兑换成功，${creditText(result.credits)} 积分已到账。`);
+      setCode('');setMessage(result.idempotent?`该兑换码此前已到账 ${userCredits(result.credits)} 积分，本次未重复充值。`:`兑换成功，${userCredits(result.credits)} 积分已到账。`);
       await onAccountRefresh?.();
       if(c.signal.aborted||scope.current!==version)return;
       const history=await creditCodeApi('/history',{authHeaders,signal:c.signal});if(!c.signal.aborted)setEntries(history.entries);
@@ -49,7 +49,7 @@ export default function RechargePanel({open,onClose,session,account,authHeaders,
           {loggedIn&&!verified&&<p className="text-xs text-gold">请先完成邮箱验证。</p>}{loggedIn&&verified&&!active&&<p className="text-xs text-gold">当前账户状态不可用，请刷新账户后核对。</p>}{config&&!config.ready&&<p className="text-xs text-gold">兑换服务尚未就绪，请稍后再试。</p>}</form>
           {message&&<p role="status" className="mt-3 text-sm leading-6 text-mint">{message}</p>}{error&&<p role="alert" className="mt-3 text-sm leading-6 text-error">{error}</p>}
         </section>
-        {loggedIn&&<section><div className="flex items-center justify-between"><h3 className="text-sm font-semibold text-text-primary">最近兑换记录</h3><button type="button" aria-label="刷新兑换记录" disabled={busy} className="min-h-11 min-w-11 text-accent" onClick={async()=>{const version=scope.current;try{const d=await creditCodeApi('/history',{authHeaders});if(scope.current===version)setEntries(d.entries);}catch(e){if(scope.current===version)setError(e.message);}}}><RefreshCw size={15}/></button></div><div className="divide-y divide-border-subtle rounded-lg border border-border-subtle">{entries.length?entries.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-sm"><div><span className="text-text-secondary">兑换码尾号 {r.suffix}</span><p className="mt-1 text-xs text-text-muted">{new Date(r.redeemed_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}</p></div><strong className="text-mint">+{creditText(r.credits)} 积分</strong></div>):<p className="px-3 py-4 text-sm text-text-muted">暂无兑换记录</p>}</div></section>}
+        {loggedIn&&<section><div className="flex items-center justify-between"><h3 className="text-sm font-semibold text-text-primary">最近兑换记录</h3><button type="button" aria-label="刷新兑换记录" disabled={busy} className="min-h-11 min-w-11 text-accent" onClick={async()=>{const version=scope.current;try{const d=await creditCodeApi('/history',{authHeaders});if(scope.current===version)setEntries(d.entries);}catch(e){if(scope.current===version)setError(e.message);}}}><RefreshCw size={15}/></button></div><div className="divide-y divide-border-subtle rounded-lg border border-border-subtle">{entries.length?entries.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-sm"><div><span className="text-text-secondary">兑换码尾号 {r.suffix}</span><p className="mt-1 text-xs text-text-muted">{new Date(r.redeemed_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}</p></div><strong className="text-mint">+{userCredits(r.credits)} 积分</strong></div>):<p className="px-3 py-4 text-sm text-text-muted">暂无兑换记录</p>}</div></section>}
         <section className="flex items-center justify-between gap-4 rounded-lg border border-border-subtle bg-bg-tertiary p-4" aria-label="PosterFlow-AI交流群"><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold text-text-primary">PosterFlow-AI交流群</h3><p className="mt-2 text-xs leading-5 text-text-muted">扫码加入交流群，交流创作经验。</p></div><img src="/posterflow-community-qr.png" alt="PosterFlow-AI交流群二维码" className="w-40 shrink-0 rounded-md border border-border-subtle bg-white object-contain sm:w-48"/></section>
       </div>
     </div>

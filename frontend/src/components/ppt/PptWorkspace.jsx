@@ -2,7 +2,7 @@ import PromptAssistButton from "../PromptAssistButton";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, FileUp, Layers, LoaderCircle, MessageSquare, MousePointer2, Paperclip, Presentation, RefreshCw, Sparkles, X } from "lucide-react";
 import { saveBrowserFile } from "../../lib/browserSave";
-import { displayCredits } from "../../lib/credits";
+import { userCredits } from "../../lib/credits";
 import { accessPptProject, continueGuestOriginal, createPptPresentation, deletePptPresentation, finishPptRequest, getPptChat, isPptPreflightError, LEGACY_PPT_PROJECT_ID, newPptChatSession, newPptProject, openPptLibrary, pptChatContext, PPT_MODEL_NAMES, requestPpt, selectPptPresentation, setPptChatDraft } from "../../lib/pptProject";
 import PptChat from "./PptChat";
 import PptSlide from "./PptSlide";
@@ -50,7 +50,7 @@ function BillingNote({ task }) {
   const { billing } = task;
   const success = { chat: "回复已保存", edit: "修改已保存", generate: "演示稿已保存", regenerate: "指定页面已更新", motion: "动效编排已保存", partial: "处理已结束，已完成的内容已保存" };
   return <div className="ppt-receipt" role="status">{task.status === "failed" ? task.error || "任务未完成。" : success[task.action]}
-    {billing?.status === "settled" && <> · 本次扣除 {displayCredits(billing.charged_credits)} 积分</>}
+    {billing?.status === "settled" && <> · 本次扣除 {userCredits(billing.charged_credits)} 积分</>}
     {billing?.status === "refunded" && <> · 预留积分已退还</>}
     {task.note && <> · {task.note}</>}
   </div>;

@@ -209,7 +209,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
 
       {(area === "chat" || chatVisited) && authReady && <div hidden={area !== "chat"}>
         <Suspense fallback={<div className="studio-page" role="status">正在打开 AI 对话…</div>}>
-          <ChatWorkspace key={identity} owner={identity} signedIn={Boolean(session?.user?.id)} authHeaders={authHeaders}
+          <ChatWorkspace admin={account?.is_admin} key={identity} owner={identity} signedIn={Boolean(session?.user?.id)} authHeaders={authHeaders}
             onLogin={onLogin} onAccountRefresh={onAccountRefresh} />
         </Suspense>
       </div>}

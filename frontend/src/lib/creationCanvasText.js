@@ -1,4 +1,4 @@
-import { displayCredits } from "./credits.js";
+import { userCredits } from "./credits.js";
 import { PPT_MODEL_NAMES } from "./pptProject.js";
 
 export const ASSIST_MODEL_NAME = PPT_MODEL_NAMES["gpt-6.3-astra"];
@@ -8,7 +8,7 @@ const modelName = id => PPT_MODEL_NAMES[id] ?? id;
 export function canvasTextReceipt({ model, requested_model, billing }) {
   const switched = requested_model && requested_model !== model;
   const label = model ? `回复模型 ${modelName(model)}${switched ? `（由 ${modelName(requested_model)} 自动切换）` : ""}` : "";
-  const charged = displayCredits(billing?.charged_credits, "");
+  const charged = userCredits(billing?.charged_credits, false, "");
   const cost = billing?.status === "refunded" ? "预留积分已退回" : charged && `实扣 ${charged} 积分`;
   return [label, cost].filter(Boolean).join(" · ");
 }

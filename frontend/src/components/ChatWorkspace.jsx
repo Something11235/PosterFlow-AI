@@ -1,3 +1,4 @@
+import { userCredits } from "../lib/credits";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, Check, Copy, Download, FileText, History, MessageCircle, Paperclip, Plus, Settings2, Trash2, X } from "lucide-react";
 import { attachmentMB, buildChatFile, chatArchive, chatBudget, chatFiles, chatConnection, chatRequest, historyArchive, fitAttachments, formats, historyReserve, htmlFile, makeFile, prepareContext, replyParts, requestedFiles } from "../lib/aiChat";
@@ -52,7 +53,7 @@ function download(file) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function FileAnswer({items, turn}) {
+function FileAnswer({items, turn, admin}) {
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [expanded,setExpanded] = useState(-1);
@@ -90,19 +91,19 @@ function FileAnswer({items, turn}) {
     <div className="chat-actions">
       {items.length>1 && <button disabled={busy} onClick={()=>save(items)}><Download/>全部下载 ZIP</button>}
       {busy && <small role="status">正在打包…</small>}
-      {turn.charge != null && <small>{Number(turn.charge)} 积分</small>}
+      {turn.charge != null && <small>{userCredits(turn.charge, admin)} 积分</small>}
     </div>
     {missing.length>0 && <p role="status">{missing.join("、").toUpperCase()} 文件内容不完整，请让助手补充。</p>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
 
-const Answer = React.memo(function Answer({turn}) {
+const Answer = React.memo(function Answer({turn, admin}) {
   const items = useMemo(()=>chatFiles(turn),[turn]);
-  return items.length ? <FileAnswer items={items} turn={turn}/> : <TextAnswer turn={turn}/>;
+  return items.length ? <FileAnswer admin={admin} items={items} turn={turn}/> : <TextAnswer admin={admin} turn={turn}/>;
 });
 
-function TextAnswer({turn}) {
+function TextAnswer({turn, admin}) {
   const parts = replyParts(turn.reply);
   const html = parts.filter(part => part.language === "html").length === 1;
   const [format, setFormat] = useState(html ? "html" : ["txt","md"].includes(turn.format) ? turn.format : "docx");
@@ -129,7 +130,7 @@ function TextAnswer({turn}) {
         {["docx","md","txt"].map(k => <option key={k} value={k}>{k.toUpperCase()}</option>)}
       </select>
       <button onClick={() => download(makeFile(turn, format))}><Download/>下载文件</button>
-      {turn.charge != null && <small>{Number(turn.charge)} 积分</small>}
+      {turn.charge != null && <small>{userCredits(turn.charge, admin)} 积分</small>}
     </div>
   </>;
 }
@@ -234,7 +235,7 @@ function ChatHistory({threads,onClose,onOpen,onDelete}) {
   </aside>;
 }
 
-export default function ChatWorkspace({owner, signedIn, authHeaders, onLogin, onAccountRefresh}) {
+export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLogin, onAccountRefresh}) {
   const key = "posterflow.chat.v1:" + owner;
   const profile = useProfile(owner,"chat");
   const custom = profile.mode === "own_key";
@@ -392,7 +393,7 @@ export default function ChatWorkspace({owner, signedIn, authHeaders, onLogin, on
           {t.pending ? <div className="chat-prose">{busy && requestedFiles(t).length ? "正在生成文件…" : partial || (busy ? "正在思考…" : "等待确认回复")}</div>
             : t.error ? <p>{t.error} <button disabled={disabled || pending} onClick={() => {
               setDraft(t.text); setFiles(t.files); setFormat(t.format || "chat"); if (!t.custom) {setModel(t.model); setEffort(t.effort || "high");} if (Boolean(t.custom)!==custom) setSettings(true); input.current?.focus();
-            }}>恢复输入</button></p> : <Answer turn={t}/>}
+            }}>恢复输入</button></p> : <Answer admin={admin} turn={t}/>}
         </article>)}
       </div>}
       <div className="chat-composer">

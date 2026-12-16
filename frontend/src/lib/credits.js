@@ -18,3 +18,14 @@ export function displayCredits(value, empty = '—') {
   if (value == null) return empty;
   try { return creditText(value); } catch { return empty; }
 }
+
+// Presentation only. Ledger amounts and administrator reports retain all four places.
+export function userCredits(value, admin = false, empty = "—") {
+  if (admin) return displayCredits(value, empty);
+  try {
+    const units = creditUnits(value);
+    const tenths = Math.round(Math.abs(units) / (CREDIT_SCALE / 10));
+    if (units && !tenths) return units < 0 ? "−<0.1" : "<0.1";
+    return (units < 0 ? "-" : "") + Math.floor(tenths / 10) + "." + (tenths % 10);
+  } catch { return empty; }
+}
