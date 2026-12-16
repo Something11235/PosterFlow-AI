@@ -56,7 +56,7 @@ PosterFlow AI 把图像、音乐、视频、配音、AI 对话、角色扮演和
 
 把本地图片和生成结果并排放在一张画布上，用箭头、文字或画笔标出修改位置。支持选区编辑的模型可以只重绘圈出的部分，完成后可导出选区或整张画布。
 
-![在无限画布中并排比较海面与山谷两种场景的色彩和构图](docs/screenshots/showcase/infinite-canvas.png)
+![无限画布标注重绘示例，左侧为带箭头和文字标注的原图，右侧为局部重绘结果](docs/screenshots/showcase/infinite-canvas.png)
 
 ## 音乐创作
 
