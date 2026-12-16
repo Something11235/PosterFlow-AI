@@ -44,14 +44,14 @@ function browser(t) {
 }
 const config = {mode:'own_key', endpoint:'https://fixture.invalid/v1', model:'fixture-model', key:'test-only-secret', apiKey:'test-only-secret', prompt:'private prompt', authHeaders:{Authorization:'private token'}};
 
-test('all five modules are tab-only by default, scoped by identity and do not store creative inputs',async t => {
+test('all six modules are tab-only by default, scoped by identity and do not store creative inputs',async t => {
   const {sessionStorage, localStorage} = browser(t);
   const api = await reload();
-  for (const area of ['image','video','music','tavern','audio']) await api.writeProfile('a',area,config);
+  for (const area of ['image','video','music','tavern','audio','chat']) await api.writeProfile('a',area,config);
   assert.equal(localStorage.data.size,0);
-  assert.equal(sessionStorage.data.size,5);
+  assert.equal(sessionStorage.data.size,6);
   const refreshed = await reload();
-  for (const area of ['image','video','music','tavern','audio']) {
+  for (const area of ['image','video','music','tavern','audio','chat']) {
     const value = refreshed.readProfile('a',area);
     assert.equal(value.apiKey || value.key,config.key);
     assert.equal(value.mode,'own_key');

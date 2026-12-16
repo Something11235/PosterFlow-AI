@@ -148,12 +148,12 @@ export function pptSlideStyles(office, slides) {
   }
 }
 
-function pptParts(office, includeTemplate) {
+function pptParts(office, includeTemplate, limit) {
   const presentation = office.xml('ppt/presentation.xml')
   const slides = pptSlideOrder(office)
   let text = ''
   for (const name of slides) {
-    if (text.length >= TEXT_LIMIT) break
+    if (text.length >= limit) break
     text += paragraphs(office.xml(name)).join('\n') + '\n'
   }
   if (!includeTemplate) return { text }
@@ -209,7 +209,7 @@ function pptParts(office, includeTemplate) {
   return { template, text }
 }
 
-function workbookText(office) {
+function workbookText(office, limit) {
   if (!office.xml('xl/workbook.xml')) throw new Error('文件中没有找到电子表格。')
   const shared = nodes(office.xml('xl/sharedStrings.xml'), 'si').map(si => nodes(si, 't').map(t=>t.textContent).join(''))
   const sheets = office.names.filter(n => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))
@@ -224,13 +224,13 @@ function workbookText(office) {
         return value
       })
       text += values.join('\t') + '\n'
-      if (text.length >= TEXT_LIMIT) return text
+      if (text.length >= limit) return text
     }
   }
   return text
 }
 
-async function pdfText(data) {
+async function pdfText(data, limit, pages) {
   // Both the page and its worker need PDF.js's compatibility build on older browsers.
   const [{ getDocument, GlobalWorkerOptions }, worker] = await Promise.all([
     import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
@@ -240,7 +240,7 @@ async function pdfText(data) {
   try {
     const pdf = await loading.promise
     let text = ''
-    for (let i = 1; i <= Math.min(pdf.numPages, 100) && text.length < TEXT_LIMIT; i++) {
+    for (let i = 1; i <= Math.min(pdf.numPages, pages) && text.length < limit; i++) {
       const page = await pdf.getPage(i)
       const content = await page.getTextContent()
       text += content.items.map(t => t.str || '').join(' ') + '\n'
@@ -250,30 +250,34 @@ async function pdfText(data) {
   } finally { await loading.destroy() }
 }
 
-export async function importPptFile(file, kind = 'reference') {
-  if (!file || !file.size || file.size > 24 * MIB) throw new Error('请选择 24 MB 以内的非空文件。')
+export async function importPptFile(file, kind = 'reference', {limit = TEXT_LIMIT, maxMB = 24, pages = 100} = {}) {
+  if (!file || !file.size || file.size > maxMB * MIB) throw new Error('请选择 ' + maxMB + ' MB 以内的非空文件。')
   const ext = file.name.split('.').pop().toLowerCase()
   if (kind === 'template' && ext !== 'pptx') throw new Error('请选择 .pptx 格式的模板。')
   let text, template
-  const bytes = new Uint8Array(await file.arrayBuffer())
+  const plain = ['txt','md','csv'].includes(ext) || (kind === 'chat' && ['py','html','htm'].includes(ext))
+  if (kind === 'chat' && !plain && !['pdf','docx','pptx','xlsx'].includes(ext)) throw new Error('请选择支持的文档、HTML 或 Python 文件。')
+  const input = plain && kind === 'chat' ? file.slice(0, 4 * limit + 4) : file
+  const bytes = new Uint8Array(await input.arrayBuffer())
   if (ext === 'pptx') {
-    const parsed = pptParts(readOffice(bytes), kind === 'template')
+    const parsed = pptParts(readOffice(bytes), kind === 'template', limit)
     text = parsed.text
     if (kind === 'template') template = parsed.template
   } else if (ext === 'docx') {
     text = paragraphs(readOffice(bytes).xml('word/document.xml')).join('\n')
   } else if (ext === 'xlsx') {
-    text = workbookText(readOffice(bytes))
+    text = workbookText(readOffice(bytes), limit)
   } else if (ext === 'pdf') {
-    text = await pdfText(bytes)
-  } else if (['txt','md','csv'].includes(ext)) {
+    text = await pdfText(bytes, limit, pages)
+  } else if (plain) {
     const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le'
       : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8'
     text = new TextDecoder(encoding).decode(bytes)
   } else throw new Error('支持 PPTX、PDF、DOCX、XLSX、TXT、Markdown 和 CSV。')
+  if (kind === 'chat') text = text.replace(/[^\P{Cc}\n\r\t]/gu, ' ')
   text = text.trim()
   if (!text && !template) throw new Error('未提取到可读文本。扫描版 PDF 可先转为可选中文字的文档。')
-  return { source: { name: file.name, text: text.slice(0, TEXT_LIMIT) }, ...(template ? {template} : {}) }
+  return { source: { name: file.name, text: text.slice(0, limit), ...(kind === 'chat' && (text.length >= limit || input.size < file.size) ? {partial:true} : {}) }, ...(template ? {template} : {}) }
 }
 
 export async function exportPptFile(deck, savedTemplate, motionEnabled = false) {

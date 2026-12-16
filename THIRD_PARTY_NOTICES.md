@@ -13,6 +13,8 @@
 | `@vercel/analytics` | 2.0.1 | MIT |
 | `fabric` | 7.4.0 | MIT |
 | `fflate` | 0.8.3 | MIT |
+| `pdf-lib`、`@pdf-lib/fontkit` | 1.17.1、1.1.1 | MIT |
+| `@fontsource/noto-sans-sc` | 5.3.2 | [SIL OFL 1.1](frontend/public/licenses/chat-noto-sans-sc.txt) |
 | `libheif-js` | 1.23.5 | LGPL-3.0。HEIC/HEIF 的浏览器备用解码器按需独立加载，含 libheif 1.23.5 与 libde265 1.0.15。[许可证、源码和构建说明](frontend/public/licenses/heif-decoder.txt) |
 | `lucide-react` | 1.29.0 | ISC；Feather 派生部分另含 MIT 声明 |
 | `qrcode.react` | 4.2.0 | ISC；内嵌 Project Nayuki `qrcodegen` 为 MIT |

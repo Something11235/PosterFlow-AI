@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Copy, Download, FileText, History, MessageCircle, Paperclip, Plus, Trash2, X } from "lucide-react";
-import { chatRequest, contextFor, formats, htmlFile, makeFile, replyParts } from "../lib/aiChat";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUp, Check, Copy, Download, FileText, History, MessageCircle, Paperclip, Plus, Settings2, Trash2, X } from "lucide-react";
+import { attachmentMB, buildChatFile, chatArchive, chatBudget, chatFiles, chatConnection, chatRequest, historyArchive, fitAttachments, formats, historyReserve, htmlFile, makeFile, prepareContext, replyParts, requestedFiles } from "../lib/aiChat";
+import {useProfile} from "./useServiceProfile";
+import {clearProfile, writeProfile} from "../lib/serviceProfiles";
+import RememberService from "./RememberService";
 import "./chat-workspace.css";
 
 const effortLabels = { none:"关闭", low:"低", medium:"中", auto:"模型默认", high:"高", xhigh:"超高", max:"最高" };
@@ -8,7 +11,9 @@ const effortLabels = { none:"关闭", low:"低", medium:"中", auto:"模型默�
 function loadThreads(key) {
   try {
     const rows = JSON.parse(localStorage.getItem(key));
-    return Array.isArray(rows) ? rows.filter(row => row?.id && Array.isArray(row.turns)) : [];
+    return Array.isArray(rows) ? rows.filter(row => row?.id && Array.isArray(row.turns)).map(row=>({...row,turns:row.turns.map(turn=>
+      turn.pending && turn.custom ? {...turn,pending:false,error:"自定义服务的回复已中断，请核对中转站记录。"} : turn
+    )})) : [];
   } catch { return []; }
 }
 
@@ -47,11 +52,62 @@ function download(file) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-function Answer({turn}) {
+function FileAnswer({items, turn}) {
+  const [error,setError] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [expanded,setExpanded] = useState(-1);
+  const built = useRef(new Map());
+  async function save(selected) {
+    setBusy(true);
+    setError("");
+    try {
+      const files = [];
+      for (const item of selected) {
+        if (!built.current.has(item)) built.current.set(item,await buildChatFile(item));
+        files.push(built.current.get(item));
+      }
+      download(files.length > 1 ? await chatArchive(files) : files[0]);
+    } catch {
+      setError("文件打包失败，请重试下载，或展开内容复制原文。");
+    } finally { setBusy(false); }
+  }
+  const missing = requestedFiles(turn).filter(ext=>!items.some(item=>item.ext===ext));
+  return <div className="chat-files">
+    {items.map((item,i)=><div key={item.name}>
+      <div className="chat-file">
+        <span className={"chat-file-icon type-"+item.ext}><FileText/></span>
+        <button type="button" aria-expanded={expanded===i} onClick={()=>setExpanded(expanded===i?-1:i)}>
+          <span title={item.name}>{item.name}</span>
+          <small>{formats[item.ext][0]} · {expanded===i?"收起":"查看内容"}</small>
+        </button>
+        <button type="button" disabled={busy} onClick={()=>save([item])} aria-label={"下载 "+item.name}><Download/>下载</button>
+      </div>
+      {expanded===i && <div className="chat-code">
+        <div className="chat-code-head"><span>{item.ext}</span><CopyButton text={item.source} code={["py","html"].includes(item.ext)}/></div>
+        <pre><code>{item.source}</code></pre>
+      </div>}
+    </div>)}
+    <div className="chat-actions">
+      {items.length>1 && <button disabled={busy} onClick={()=>save(items)}><Download/>全部下载 ZIP</button>}
+      {busy && <small role="status">正在打包…</small>}
+      {turn.charge != null && <small>{Number(turn.charge)} 积分</small>}
+    </div>
+    {missing.length>0 && <p role="status">{missing.join("、").toUpperCase()} 文件内容不完整，请让助手补充。</p>}
+    {error && <p role="alert">{error}</p>}
+  </div>;
+}
+
+const Answer = React.memo(function Answer({turn}) {
+  const items = useMemo(()=>chatFiles(turn),[turn]);
+  return items.length ? <FileAnswer items={items} turn={turn}/> : <TextAnswer turn={turn}/>;
+});
+
+function TextAnswer({turn}) {
   const parts = replyParts(turn.reply);
   const html = parts.filter(part => part.language === "html").length === 1;
   const [format, setFormat] = useState(html ? "html" : ["txt","md"].includes(turn.format) ? turn.format : "docx");
   return <>
+    {requestedFiles(turn).length>0 && <p role="status">未识别到完整文件，以下是原始回复。</p>}
     <div className="chat-prose">{parts.map(({code, text, language}, index) => code
       ? <div className="chat-code" key={index}>
           <div className="chat-code-head">
@@ -78,8 +134,111 @@ function Answer({turn}) {
   </>;
 }
 
+function ChatService({owner, profile, signedIn, onLogin, onClose}) {
+  const dialog = useRef();
+  const [draft,setDraft] = useState(profile);
+  const [error,setError] = useState("");
+  const own = draft.mode === "own_key";
+  useEffect(()=>{
+    const node = dialog.current;
+    node.showModal();
+    return ()=>node.close();
+  },[]);
+  function update(field,value) {
+    setError("");
+    setDraft(prev=>({...prev,[field]:value}));
+  }
+  function apply(event) {
+    event.preventDefault();
+    if (own && !signedIn) { onClose(); onLogin(); return; }
+    try {
+      const fields = own ? chatConnection(draft) : profile;
+      writeProfile(owner,"chat",{...fields,mode:draft.mode,remember:own ? draft.remember : profile.remember});
+      onClose();
+    } catch (err) { setError(err.message); }
+  }
+  return <dialog className="chat-service" ref={dialog} aria-label="对话服务" onCancel={onClose}>
+    <form onSubmit={apply} autoComplete="off">
+      <div className="chat-actions"><h2>对话服务</h2>
+        <button type="button" aria-label="关闭服务设置" onClick={onClose}><X/></button>
+      </div>
+      <div className="chat-service-modes">
+        <button type="button" aria-pressed={!own} onClick={()=>update("mode","platform")}>平台积分</button>
+        <button type="button" aria-pressed={own} onClick={()=>update("mode","own_key")}>自定义 API</button>
+      </div>
+      {own ? <>
+        <label>中转站地址
+          <input type="url" value={draft.endpoint||""} onChange={e=>update("endpoint",e.target.value)}
+            placeholder="https://api.example.com/v1" spellCheck={false} required/>
+        </label>
+        <small>支持兼容 OpenAI Chat Completions 的 HTTPS 服务，可填写基础地址或完整接口地址。</small>
+        <label>API Key
+          <input type="password" autoComplete="new-password" placeholder="输入你的 API Key" value={draft.apiKey||""}
+            onChange={e=>update("apiKey",e.target.value)} required/>
+        </label>
+        <label>模型 ID
+          <input value={draft.model||""} onChange={e=>update("model",e.target.value)}
+            placeholder="填写中转站提供的模型 ID" spellCheck={false} maxLength={200} required/>
+        </label>
+        <small>消息、对话上下文及附件摘录将经本站转发到你填写的中转站。费用由中转站收取，不扣平台积分。</small>
+        <RememberService checked={Boolean(draft.remember)} onChange={v=>update("remember",v)} guest={!signedIn}/>
+      </> : <small>使用平台提供的模型，按实际用量结算积分。</small>}
+      {error && <p role="alert">{error}</p>}
+      <div className="chat-actions">
+        {(profile.apiKey || profile.invalidated || profile.unreadable) && <button type="button" onClick={()=>{
+          clearProfile(owner,"chat"); onClose();
+        }}>清除配置</button>}
+        <button className="chat-primary" type="submit">{own && !signedIn ? "登录后设置" : "保存设置"}</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+function ChatHistory({threads,onClose,onOpen,onDelete}) {
+  const [exporting,setExporting] = useState(false);
+  const [checked,setChecked] = useState([]);
+  const [error,setError] = useState("");
+  function save(rows) {
+    try {
+      download(historyArchive(rows));
+      setError(""); setExporting(false); setChecked([]);
+    } catch { setError("导出失败，请减少所选对话后重试。"); }
+  }
+  return <aside aria-label="对话历史记录">
+    <div className="chat-history-title">
+      <b>{exporting?"选择对话":"历史记录"}</b>
+      <button disabled={!threads.length} onClick={()=>{setChecked([]);setError("");setExporting(!exporting);}}>
+        {exporting ? "返回" : <><Download/>导出</>}
+      </button>
+      <button aria-label="关闭记录" onClick={onClose}><X/></button>
+    </div>
+    {!threads.length && <p>本机还没有对话记录</p>}
+    {exporting && <small>可选本机最近 30 段对话。ZIP 包含 Markdown、JSON 和附件摘录。</small>}
+    {threads.map((t,i)=>{
+      const title = t.turns[0]?.text || "未命名对话";
+      return exporting ? <label className="chat-history-option" key={t.id}>
+        <input type="checkbox" checked={checked.includes(t.id)}
+          onChange={e=>setChecked(e.target.checked ? [...checked,t.id] : checked.filter(id=>id!==t.id))}/>
+        <span title={title}>{title}</span><small>{t.turns.length} 轮</small>
+      </label> : <div key={t.id}>
+        <button onClick={()=>onOpen(t.id)}><span>{title}</span></button>
+        <button aria-label={"删除第 "+(i+1)+" 段对话"} onClick={()=>onDelete(t.id)}><Trash2/></button>
+      </div>;
+    })}
+    {exporting && <div className="chat-export-actions">
+      <button disabled={!checked.length} onClick={()=>setChecked([])}>全部取消</button>
+      <button onClick={()=>save(threads)}>全部导出</button>
+      <button className="chat-primary" disabled={!checked.length} onClick={()=>save(threads.filter(t=>checked.includes(t.id)))}>导出所选 ({checked.length})</button>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+  </aside>;
+}
+
 export default function ChatWorkspace({owner, signedIn, authHeaders, onLogin, onAccountRefresh}) {
   const key = "posterflow.chat.v1:" + owner;
+  const profile = useProfile(owner,"chat");
+  const custom = profile.mode === "own_key";
+  const [settings,setSettings] = useState(false);
   const [threads, setThreads] = useState(() => signedIn ? loadThreads(key) : []);
   const [selected, select] = useState(threads[0]?.id);
   const [models, setModels] = useState([]);
@@ -96,20 +255,24 @@ export default function ChatWorkspace({owner, signedIn, authHeaders, onLogin, on
   const [unsaved, setUnsaved] = useState(false);
   const input = useRef(), upload = useRef(), log = useRef(), lock = useRef(false);
   const thread = threads.find(t => t.id === selected);
-  const turns = thread?.turns || [];
+  const turns = useMemo(()=>thread?.turns || [],[thread]);
   const pending = turns.at(-1)?.pending;
   const selectedModel = models.find(m => m.id === model);
-  const rates = selectedModel?.credits_per_million;
+  const ready = custom || Boolean(selectedModel?.credits_per_million);
   const disabled = busy || reading;
+  const hasHistory = turns.some(t=>t.reply);
+  const available = chatBudget - (hasHistory ? historyReserve : 0);
+  const attached = useMemo(()=>fitAttachments({text:draft.trim(),format,files},available),[draft,format,files,available]);
 
   useEffect(() => {
+    if (custom) return;
     const controller = new AbortController();
     fetch("/api/chat/config", {signal:controller.signal}).then(r => r.json()).then(data => {
       if (!Array.isArray(data?.models)) throw new Error();
       setModels(data.models); setModel(data.default_model);
     }).catch(() => { if (!controller.signal.aborted) setNotice("读取模型列表失败，请刷新页面重试。"); });
     return () => controller.abort();
-  }, []);
+  }, [custom]);
   useEffect(() => {
     if (!signedIn) return;
     try {
@@ -128,25 +291,46 @@ export default function ChatWorkspace({owner, signedIn, authHeaders, onLogin, on
     input.current?.focus();
   }
   async function attach(event) {
-    const file = event.target.files?.[0];
+    const selectedFiles = Array.from(event.target.files || []);
     event.target.value = "";
-    if (!file) return;
+    if (!selectedFiles.length || disabled) return;
     setReading(true); setNotice("");
     try {
       const {importPptFile} = await import("../lib/pptFiles");
-      const {source} = await importPptFile(file);
-      setFiles(prev => [...prev, source]);
-      if (source.text.length >= 12000) setNotice("该文件已读取前 12,000 个字符。");
+      let loaded = files.slice(), size = loaded.reduce((a,f)=>a+f.text.length,0);
+      const failures = [];
+      for (const [i,file] of selectedFiles.entries()) {
+        setNotice("正在读取附件 "+(i+1)+" / "+selectedFiles.length);
+        try {
+          const {source} = await importPptFile(file,"chat",{limit:chatBudget+1,maxMB:attachmentMB,pages:Infinity});
+          loaded.push(source);
+          size += source.text.length;
+          if (size > chatBudget*8) {
+            const reduced = fitAttachments({files:loaded},chatBudget*4);
+            if (!reduced) throw new Error("文件名与数量已超过消息容量，请分批添加。");
+            loaded = reduced;
+            size = loaded.reduce((a,f)=>a+f.text.length,0);
+          }
+        } catch(err) { failures.push(file.name+" · "+err.message); }
+        if (i%8===7) await new Promise(resolve=>setTimeout(resolve,0));
+      }
+      setFiles(loaded);
+      setNotice(failures.length ? failures.length+" 个附件未加入。"+failures.slice(0,2).join("，") : "");
     } catch (err) { setNotice(err.message); }
     finally { setReading(false); }
   }
   async function send(recover = false) {
     if (!signedIn) { onLogin(); return; }
-    if (lock.current || disabled || (!recover && (!draft.trim() || pending || !rates))) return;
+    if (lock.current || disabled || (!recover && (!draft.trim() || pending || !ready))) return;
+    if (custom && !recover) {
+      try { chatConnection(profile); } catch { setSettings(true); return; }
+    }
+    const prepared = recover ? null : prepareContext(turns,{text:draft.trim(),format,files});
+    if (!recover && !prepared) { setNotice("附件超过消息容量，请减少文件再试。"); return; }
     lock.current = true;
     setBusy(true); setNotice("");
     const id = selected || crypto.randomUUID();
-    const turn = recover ? turns.at(-1) : {rid:crypto.randomUUID(), text:draft.trim(), files, format, model, effort, pending:true};
+    const turn = recover ? turns.at(-1) : {rid:crypto.randomUUID(), text:draft.trim(), files:prepared.files, format, custom, model:custom ? profile.model : model, effort:custom ? undefined : effort, pending:true, compressed:prepared.compressed, summary:prepared.summary};
     const prior = recover ? turns.slice(0,-1) : turns;
     function save(last) {
       const updated = {id, turns:[...prior, last]};
@@ -157,88 +341,97 @@ export default function ChatWorkspace({owner, signedIn, authHeaders, onLogin, on
     }
     try {
       const result = await chatRequest(authHeaders, turn.rid, recover ? null : {
-        model, messages:contextFor(turns, turn), reasoning_effort:effort
-      }, setPartial);
+        model, messages:prepared.messages, reasoning_effort:effort
+      }, setPartial, !recover && custom ? profile : undefined);
+      if (turn.custom && (result.status !== "succeeded" || !result.reply)) throw new Error();
       if (result.status === "succeeded" && result.reply) {
         save({...turn, pending:false, reply:result.reply, charge:result.billing?.charged_credits});
       } else if (result.status === "failed" || result.status === "succeeded") {
         save({...turn, pending:false, error: result.status === "failed" ? "生成失败，已释放预留积分。" : "回复已过期，无法恢复。"});
       } else setNotice("仍在生成，稍后可查询原消息。");
     } catch (err) {
-      if (err.rejected && !recover) {
+      if (turn.custom) {
+        save({...turn,pending:false,error:err.rejected?err.message:"自定义服务响应中断，请先核对中转站记录。"});
+      } else if (err.rejected && !recover) {
         save({...turn, pending:false, error:err.message});
       } else setNotice("暂未确认结果，请查询原消息以免重复扣费。");
     } finally {
-      lock.current = false; setBusy(false); setPartial(""); Promise.resolve(onAccountRefresh?.()).catch(() => {});
+      lock.current = false; setBusy(false); setPartial(""); if (!turn.custom) Promise.resolve(onAccountRefresh?.()).catch(() => {});
     }
   }
   return <section className="ai-chat">
     <header><h1><MessageCircle/>AI 对话</h1>
+      <button className="chat-service-toggle" aria-label="对话服务" title="对话服务" disabled={disabled} onClick={()=>{setHistory(false);setSettings(true);}}>
+        <Settings2/><span>{custom?"自定义 API":"对话服务"}</span>
+      </button>
       <button disabled={disabled} onClick={() => setHistory(!history)} aria-expanded={history}><History/>历史记录</button>
       <button disabled={disabled} onClick={() => open()}><Plus/>新对话</button>
     </header>
-    {history && <aside>
-      <div><b>最近 30 个对话</b><button aria-label="关闭记录" onClick={() => setHistory(false)}><X/></button></div>
-      {!threads.length && <p>本机还没有对话记录</p>}
-      {threads.map(t => <div key={t.id}>
-        <button onClick={() => open(t.id)}><span>{t.turns[0]?.text}</span></button>
-        <button aria-label="删除本机记录" onClick={() => {
-          if (!window.confirm("删除本机的这段对话？")) return;
-          setThreads(prev => prev.filter(item => item.id !== t.id));
-          if (selected === t.id) open();
-        }}><Trash2/></button>
-      </div>)}
-    </aside>}
+    {settings && <ChatService owner={owner} profile={profile} signedIn={signedIn} onLogin={onLogin}
+      onClose={()=>{setSettings(false);setNotice("");}}/>}
+    {history && <ChatHistory threads={threads} onClose={()=>setHistory(false)} onOpen={open} onDelete={id=>{
+      if (!window.confirm("删除本机的这段对话？")) return;
+      setThreads(prev => prev.filter(item => item.id !== id));
+      if (selected === id) open();
+    }}/>}
     <div className={"chat-body" + (turns.length ? "" : " empty")}>
       {!turns.length ? <div className="chat-welcome">
         <div className="chat-symbol"><MessageCircle/><i/></div>
         <h2>今天想聊点什么？</h2>
-        <p>从一个问题开始，或上传资料一起分析。</p>
+        <p>上传资料一起分析，或直接让我生成 PDF、网页和 Python 脚本。</p>
       </div> : <div className="chat-log" ref={log}>
         {turns.map(t => <article key={t.rid}>
-          <div className="chat-question">{t.files?.map(f => <small key={f.name}>{f.name} · </small>)}{t.text}</div>
-          <small>{models.find(m => m.id === t.model)?.label || t.model}{t.effort && " · 思考强度 " + effortLabels[t.effort]}</small>
-          {t.pending ? <div className="chat-prose">{partial || (busy ? "正在思考…" : "等待确认回复")}</div>
+          <div className="chat-question">{t.files?.length>3 ? <details><summary>{t.files.length} 个附件{t.files.some(f=>f.partial)?" · 包含摘录":""}</summary>
+              {t.files.map((f,i)=><p key={i}>{f.name}{f.partial?"（部分）":""}</p>)}</details> :
+              t.files?.map((f,i) => <small key={i}>{f.name}{f.partial?"（部分）":""} · </small>)}{t.text}</div>
+          {t.summary && <details className="chat-summary">
+            <summary>已自动压缩前 {t.compressed} 轮对话 · 查看摘要</summary>
+            <p>{t.summary}</p>
+          </details>}
+          <small>{t.custom ? "自定义 API · "+t.model : models.find(m => m.id === t.model)?.label || t.model}{t.effort && " · 思考强度 " + effortLabels[t.effort]}</small>
+          {t.pending ? <div className="chat-prose">{busy && requestedFiles(t).length ? "正在生成文件…" : partial || (busy ? "正在思考…" : "等待确认回复")}</div>
             : t.error ? <p>{t.error} <button disabled={disabled || pending} onClick={() => {
-              setDraft(t.text); setFiles(t.files); setFormat(t.format); setModel(t.model); setEffort(t.effort || "high"); input.current?.focus();
+              setDraft(t.text); setFiles(t.files); setFormat(t.format || "chat"); if (!t.custom) {setModel(t.model); setEffort(t.effort || "high");} if (Boolean(t.custom)!==custom) setSettings(true); input.current?.focus();
             }}>恢复输入</button></p> : <Answer turn={t}/>}
         </article>)}
       </div>}
       <div className="chat-composer">
-        {files.map((f,i) => <button key={i} title={f.text.slice(0,160)} disabled={disabled} onClick={() => setFiles(files.filter((_,n) => i !== n))}>
-          <FileText/><span>{f.name} · {f.text.length} 字符</span><X/></button>)}
+        {files.length>0 && <div className="chat-attachments">
+          <div className="chat-actions"><small>{files.length} 个附件</small>
+            <button disabled={disabled} onClick={()=>setFiles([])}>全部移除</button></div>
+          <div className="chat-attachment-list">{(attached||files).map((f,i) => <button key={i} title={f.text.slice(0,160)} disabled={disabled} onClick={() => setFiles(files.filter((_,n) => i !== n))}>
+          <FileText/><span>{f.name} · {f.text.length} 字符{f.partial?" · 部分":""}</span><X/></button>)}</div>
+          {!attached ? <p role="alert">超出本轮容量，请移除部分附件。</p>
+            : attached.some(f=>f.partial) && <p role="status">标有「部分」的附件仅发送开头摘录。移除其他附件可增加可读篇幅。</p>}
+        </div>}
         <textarea aria-label="输入消息" ref={input} maxLength={12000} rows={3} value={draft}
           placeholder="输入消息，Shift + Enter 换行" onChange={e => setDraft(e.target.value)}
           onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !pending) { e.preventDefault(); send(); }
           }}/>
         <div className="chat-actions">
-          <input hidden type="file" ref={upload} onChange={attach} accept=".txt,.md,.csv,.pdf,.docx,.pptx,.xlsx"/>
-          <button disabled={disabled || files.length >= 3 || pending} aria-label="上传附件" title="最多 3 份文档，每份 24 MB，提取前 12000 个字符" onClick={() => upload.current.click()}><Paperclip/></button>
-          <select className="chat-model" aria-label="对话模型" disabled={disabled || pending} value={model} onChange={e => { setModel(e.target.value); setEffort("high"); }}>
+          <input hidden type="file" multiple ref={upload} onChange={attach} accept=".txt,.md,.csv,.pdf,.docx,.pptx,.xlsx,.html,.htm,.py"/>
+          <button disabled={disabled || pending} aria-label="上传附件" title={"支持混合多选，每份最多 "+attachmentMB+" MB，按消息剩余容量提取文字"} onClick={() => upload.current.click()}><Paperclip/></button>
+          {custom ? <button className="chat-model chat-own-model" disabled={disabled || pending} onClick={()=>setSettings(true)}>
+            <span>自定义 API · {profile.model || "请配置"}</span>
+          </button> : <select className="chat-model" aria-label="对话模型" disabled={disabled || pending} value={model} onChange={e => { setModel(e.target.value); setEffort("high"); }}>
             {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-          {selectedModel?.efforts?.length > 0 && <select className="chat-effort" aria-label="思考强度" title="思考强度越高，回复可能越慢，消耗的积分也可能越多。"
+          </select>}
+          {!custom && selectedModel?.efforts?.length > 0 && <select className="chat-effort" aria-label="思考强度" title="思考强度越高，回复可能越慢，消耗的积分也可能越多。"
             disabled={disabled || pending} value={effort} onChange={e => setEffort(e.target.value)}>
             <option value="auto">模型默认</option>
             {selectedModel.efforts.map(id => <option key={id} value={id}>思考 · {effortLabels[id]}</option>)}
           </select>}
-          <select aria-label="输出形式" disabled={disabled || pending} value={format} onChange={e => setFormat(e.target.value)}>
+          <select className={custom?"chat-own-format":undefined} aria-label="输出形式" disabled={disabled || pending} value={format} onChange={e => setFormat(e.target.value)}>
             {Object.entries(formats).map(([id,[label]]) => <option key={id} value={id}>{label}</option>)}
           </select>
-          <button className="chat-submit" disabled={disabled || (signedIn && !pending && (!draft.trim() || !rates))} onClick={() => send(Boolean(pending))} aria-label={!signedIn ? "登录" : pending ? "查询原消息" : "发送消息"}>
+          <button className="chat-submit" disabled={disabled || (signedIn && !pending && (!draft.trim() || !ready || !attached))} onClick={() => send(Boolean(pending))} aria-label={!signedIn ? "登录" : pending ? "查询原消息" : "发送消息"}>
             {reading ? "读取中" : busy ? "生成中" : pending ? "查询原消息" : !signedIn ? "登录" : <ArrowUp/>}
           </button>
         </div>
       </div>
       {unsaved && <p role="alert">本机存储空间不足，最新对话未保存。</p>}
       {notice && <p role="status">{notice}</p>}
-      <details><summary>{rates ? "每百万 Token 输入 " + rates.input + " / 输出 " + rates.output + " 积分" : "对话说明"} · 按实际用量结算</summary>
-        <p>思考强度默认为高。选择「模型默认」可沿用模型自身设置。提高强度可能延长等待时间，并增加输出 Token 消耗。</p>
-        <p>缓存读取 {rates?.cache_read} 积分 / 百万 Token{rates?.cache_write ? "，缓存写入 " + rates.cache_write + " 积分 / 百万 Token" : ""}。先预留，完成后退回差额。</p>
-        <p>附件支持 PDF、DOCX、PPTX、XLSX、TXT、MD、CSV。每次最多 3 份，每份 24 MB，最多提取前 12,000 个字符。随消息发送提取的文字及最近最多 15 轮上下文。</p>
-        <p>对话和附件文字保存在当前浏览器。服务端暂存回复用于断线恢复，请勿上传敏感资料。</p>
-      </details>
     </div>
   </section>;
 }

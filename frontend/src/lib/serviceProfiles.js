@@ -4,6 +4,7 @@ const fields = {
   music: ['key', 'endpoint', 'queryTemplate', 'authType', 'model', 'version', 'custom_model', 'custom_version', 'parameter_format'],
   video: ['key', 'endpoint', 'queryTemplate', 'model'],
   audio: ['key', 'endpoint', 'queryTemplate', 'authType', 'legacy', 'model'],
+  chat: ['apiKey', 'endpoint', 'model'],
   tavern: ['apiKey', 'endpoint', 'model', 'temperature', 'maxTokens'],
 };
 const cache = new Map();

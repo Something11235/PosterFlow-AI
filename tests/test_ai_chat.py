@@ -44,6 +44,44 @@ class ChatTests(unittest.TestCase):
             with self.assertRaises(chat.ChatError):
                 chat.prepare({**data,"reasoning_effort":bad})
 
+    def test_custom_is_independent_of_platform_and_credentials_are_not_forwarded_in_messages(self):
+        endpoint = "https://example.com/v1/chat/completions"
+        payload = {**self.payload, "billing_mode":"own_key", "model":"vendor/chat-test", "endpoint":endpoint}
+        headers = {"X-Chat-Api-Key":"private-test-key", "Accept":"application/x-ndjson"}
+        def invoke(*args, **kwargs):
+            yield "回答"
+            return {"content":"回答"}
+        self.provider.side_effect = invoke
+        response = self.client.post("/api/chat/custom", json=payload, headers=headers)
+        packets = [json.loads(line) for line in response.data.splitlines()]
+        self.assertEqual(packets[-1], {"type":"done","status":"succeeded","reply":"回答","billing_mode":"own_key"})
+        url,key,body,_ = self.provider.call_args.args
+        self.assertEqual((url,key), (endpoint,headers["X-Chat-Api-Key"]))
+        self.assertEqual(set(body), {"model","messages","stream"})
+        self.assertEqual(body["model"], payload["model"])
+        self.assertNotIn(key, str(body))
+        self.assertNotIn(key, response.get_data(as_text=True))
+        self.server.require_authenticated_user.assert_called_once()
+        self.rpc.assert_not_called()
+        chat.models.model_settings.assert_not_called()
+
+    def test_custom_invalid_config_and_rejections_cannot_use_platform(self):
+        payload = {**self.payload,"billing_mode":"own_key","endpoint":"https://example.com/v1/chat/completions",
+                   "model":"gpt-6.3-astra"}
+        headers = {"X-Chat-Api-Key":"example-only"}
+        for updates in ({"endpoint":"http://example.com/chat/completions"},{"endpoint":"https://localhost/chat/completions"},
+                        {"endpoint":""},{"model":""},{"billing_mode":"platform"}):
+            self.assertEqual(self.client.post("/api/chat/custom",json={**payload,**updates},headers=headers).status_code,400)
+        self.assertEqual(self.client.post("/api/chat/custom",json=payload).status_code,400)
+        self.assertEqual(self.client.post("/api/chat/messages",json=payload,headers=headers).status_code,400)
+        self.assertEqual(self.client.post("/api/chat/messages",json=self.payload,headers=headers).status_code,400)
+        self.provider.assert_not_called()
+        self.provider.side_effect=chat.models.TavernError("TAVERN_REQUEST_REJECTED","服务拒绝",502)
+        self.assertEqual(self.client.post("/api/chat/custom",json=payload,headers=headers).status_code,502)
+        self.provider.assert_called_once()
+        self.rpc.assert_not_called()
+        chat.models.model_settings.assert_not_called()
+
     def test_validation_before_billing(self):
         for params in ({"model":"other"}, {"messages":[{"role":"system","content":"x"}]},
                        {"messages":[{"role":"user","content":"字"*85000}]}, {"messages":[]}):
