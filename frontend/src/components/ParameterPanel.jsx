@@ -41,6 +41,7 @@ export default function ParameterPanel({
   const customSizeActive = size === "custom";
   const priceResolution = customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec?.value)
     ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : resolution;
+  const svgMode = apimartSpec?.outputFormats?.includes("svg") && outputFormat === "svg";
   const gifMode = apimartSpec?.outputFormats?.includes("gif") && outputFormat === "gif";
 
   const updateCustomDimension = (dimension, value) => {
@@ -60,7 +61,11 @@ export default function ParameterPanel({
         </span>
       </div>
 
-      {apimartSpec?.outputFormats?.length > 1 && <label className="mb-4 block text-xs text-text-secondary">输出格式<select aria-label="图片输出格式" value={outputFormat} onChange={event => onOutputFormatChange?.(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary"><option value="png">PNG 静态图</option><option value="gif" disabled={mode === "iterative"}>GIF 动图</option></select>{gifMode && <span className="mt-2 block leading-5 text-text-muted">GIF 支持文字及参考图生成，不支持蒙版局部重绘；尺寸自动决定，可选 1–4 个。请在提示词中描述动作和循环方式。</span>}</label>}
+      {apimartSpec?.outputFormats?.length > 1 && <label className="mb-4 block text-xs text-text-secondary">输出格式<select aria-label="图片输出格式" value={outputFormat} onChange={event => onOutputFormatChange?.(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary"><option value="png">PNG 静态图</option>{apimartSpec.outputFormats.includes("svg")
+        ? <option value="svg" disabled={mode === "iterative"}>SVG 分层矢量图</option>
+        : <option value="gif" disabled={mode === "iterative"}>GIF 动图</option>}</select>
+        {svgMode && <span className="mt-2 block leading-5 text-text-muted">每次生成一份可编辑的 SVG 和一张 PNG 预览。分辨率仅影响内嵌位图。上传参考图后可留空提示词。</span>}
+        {gifMode && <span className="mt-2 block leading-5 text-text-muted">GIF 支持文字及参考图生成，不支持蒙版局部重绘；尺寸自动决定，可选 1–4 个。请在提示词中描述动作和循环方式。</span>}</label>}
       <fieldset className="mb-4 disabled:opacity-50" disabled={gifMode}>
         <legend className="mb-2 flex items-center gap-2 text-sm font-medium text-text-secondary">
           <LayoutTemplate size={16} />
@@ -165,7 +170,7 @@ export default function ParameterPanel({
       <fieldset className="mb-4">
         <legend className="mb-2 text-sm font-medium text-text-secondary">批量生成</legend>
         <div className="grid grid-cols-4 gap-2">
-          {[1, 2, 3, 4].filter(value => !apimartSpec || value <= apimartSpec.maxCount).map((value) => (
+          {[1, 2, 3, 4].filter(value => !apimartSpec || value <= (svgMode ? 1 : apimartSpec.maxCount)).map((value) => (
             <button
               key={value}
               type="button"
@@ -184,8 +189,8 @@ export default function ParameterPanel({
       </fieldset>
 
       {apimartSpec && <div className="mb-4 space-y-3 rounded-lg border border-accent/25 bg-accent/5 p-3">
-        {!apimartSpec.automaticResolution && apimartSpec.resolutions.length > 1 && <label className="block text-xs text-text-secondary">分辨率<select aria-label="图片清晰度" value={resolution} disabled={customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec.value)} onChange={event => onResolutionChange(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary disabled:opacity-50">{apimartSpec.resolutions.map(value => <option key={value} value={value}>{value === "quality" ? "质量模式" : value}</option>)}</select>{customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec.value) && <span className="mt-2 block leading-5 text-text-muted">自定义尺寸按总像素计档：当前按 {priceResolution} 计费。</span>}</label>}
-        <p className="text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "own_key" ? "自带 API Key 不扣网站积分" : `${imageSelectedPricingLabel(apimartSpec.value, referenceCount, priceResolution)}${count > 1 ? `，${count} 张共 ${count * imageCreditCost(apimartSpec.value, referenceCount, priceResolution)} 积分` : ""}`}</p>
+        {!apimartSpec.automaticResolution && apimartSpec.resolutions.length > 1 && <label className="block text-xs text-text-secondary">分辨率<select aria-label="图片清晰度" value={resolution} disabled={customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec.value)} onChange={event => onResolutionChange(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary disabled:opacity-50">{apimartSpec.resolutions.filter(value => !svgMode || value !== "4K").map(value => <option key={value} value={value}>{value === "quality" ? "质量模式" : value}</option>)}</select>{customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec.value) && <span className="mt-2 block leading-5 text-text-muted">自定义尺寸按总像素计档：当前按 {priceResolution} 计费。</span>}</label>}
+        <p className="text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "own_key" ? "自带 API Key 不扣网站积分" : `${imageSelectedPricingLabel(apimartSpec.value, referenceCount, priceResolution, outputFormat)}${count > 1 ? `，${count} 张共 ${count * imageCreditCost(apimartSpec.value, referenceCount, priceResolution, outputFormat)} 积分` : ""}`}</p>
       </div>}
 
       <div className="rounded-lg border border-border-subtle bg-bg-primary/55 p-3">

@@ -161,7 +161,8 @@ class ImageTierStore(ImageStore):
             width, height = body['size'].split('x')
             data.update(size='custom', custom_width=width, custom_height=height)
         resolution = tiers.resolution(model, data)
-        return self.rpc('begin_image_tier_job', {'p_owner': owner, 'p_user': user, 'p_request': request_id,
+        rpc_name = 'begin_nano3_svg_job' if body.get('task') == 'svg' else 'begin_image_tier_job'
+        return self.rpc(rpc_name, {'p_owner': owner, 'p_user': user, 'p_request': request_id,
             'p_mode': mode, 'p_model': model, 'p_count': body['n'], 'p_fingerprint': fingerprint,
             'p_prompt': prompt, 'p_reference_count': len(body.get('image_urls') or []), 'p_resolution': resolution})
 
@@ -262,7 +263,10 @@ def create_image_blueprint(server):
             applied = store.apply(owner, request_id, "unknown" if remote["status"] == "unknown" else "processing")
             return result(applied["job"], applied.get("balance"))
         urls = remote["urls"]
-        if not urls or len(urls) > job["requested_count"]:
+        vector = job.get("is_svg", False)
+        if vector and len(urls) == 2:
+            svg_url, urls = urls[0], urls[1:]
+        elif vector or not urls or len(urls) > job["requested_count"]:
             raise provider.ImageTaskError("APIMART_RESULT_UNCERTAIN", "上游已完成，结果数量暂未确认；请查询原任务。", 503)
         token = str(uuid.uuid4())
         claim = store.apply(owner, request_id, "claim", p_token=token)
@@ -275,6 +279,9 @@ def create_image_blueprint(server):
                 data = provider.download_image(url)
                 extension = "gif" if data[:6] in (b"GIF87a", b"GIF89a") else "png"
                 name = f"{prefix}_{job['id'].replace('-', '')[:12]}_{i + 1}.{extension}"
+                if vector:
+                    name = name.rsplit(".", 1)[0] + "_svg.png"
+                    server.store_generated_image(name[:-4] + ".svg", provider.download_image(svg_url, svg=True))
                 server.store_generated_image(name, data)
                 names.append(name)
             applied = store.apply(owner, request_id, "completed", p_images=names, p_token=token)

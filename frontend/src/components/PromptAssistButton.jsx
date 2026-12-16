@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
-import { canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
+import { ASSIST_MODEL_NAME, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
 import { PromptAssistSession, promptSkillNames } from "../lib/promptAssistSession";
 import "./promptAssist.css";
 
@@ -78,17 +78,16 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
   const tooLong = maxLength && replacement.length > maxLength;
   function reset() {setTask(null); setResult(null); setMessage(""); setSelection(null);}
   return <>
-    <button type="button" className="pf-assist-trigger" disabled={disabled} title={skills.join(" · ")}
-      aria-label={`${fieldLabel || "提示词"}：AI 助写、润色、补全`} onClick={event => {
+    <button type="button" className="pf-assist-trigger" disabled={disabled} title={[ASSIST_MODEL_NAME, ...skills].join(" · ")}
+      aria-label={`${fieldLabel || "提示词"}：AI 助写、润色、补全 · ${ASSIST_MODEL_NAME}`} onClick={event => {
         event.preventDefault(); event.stopPropagation();
         if (!task) {setMode(source.trim() ? "polish" : "draft"); setSelection(null); setMessage("");}
         setOpen(true);
-      }}><Sparkles size={13}/>AI 助写 <small><span className="pf-skill-wide">Prompt </span>Patterns{skills.length > 1 ? " + ZenStory" : ""}</small></button>
+      }}><Sparkles size={13}/>AI 助写 <small>{ASSIST_MODEL_NAME}</small></button>
     {open && <AssistDialog close={() => setOpen(false)} title={fieldLabel ? fieldLabel + " · 提示词助手" : "提示词助手"}>
-      <small className="pf-skill-line">技能 · {skills.join(" · ")}</small>
+      <small className="pf-skill-line" title={skills.join(" · ")}>{result ? canvasTextReceipt(result) : ASSIST_MODEL_NAME}</small>
       {!session.owner ? <p>请先登录账户后使用提示词助手。{!document.querySelector('dialog[open]:not(.pf-prompt-dialog)') && session.login && <button type="button" onClick={() => {setOpen(false); session.login();}}>登录</button>}</p> : result ? <>
         <label>AI 建议<textarea rows={6} readOnly value={result.prompt}/></label>
-        <small>{canvasTextReceipt(result)}</small>
         {(stale || tooLong) && <p role="status">{stale ? "原字段已变化，可以复制建议。" : "建议超过当前字段字数，可以复制后调整。"}</p>}
         <footer><button type="button" onClick={reset}>放弃建议</button><button type="button" className="pf-primary" disabled={stale || tooLong}
           onClick={() => {onApply(replacement); reset(); setContext(""); setOpen(false);}}>采用建议</button></footer>

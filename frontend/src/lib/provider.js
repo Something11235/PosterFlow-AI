@@ -11,7 +11,7 @@ export const isRetiredImageModel = model => model === "gpt-image-2" || RETIRED_I
 
 export const APIMART_IMAGE_MODELS = [
   ...GPT26_IMAGE_MODELS,
-  { value: NANO_BANANA_3, label: "Nano Banana 3", creditCost: 1, maxCount: 4, maxReferences: 14, maxReferenceBytes: 20 * 1024 * 1024, maxTotalReferenceBytes: 64 * 1024 * 1024, resolutions: ["1K", "2K", "4K"], customSize: false },
+  { value: NANO_BANANA_3, label: "Nano Banana 3", outputFormats: ["png", "svg"], creditCost: 1, maxCount: 4, maxReferences: 14, maxReferenceBytes: 20 * 1024 * 1024, maxTotalReferenceBytes: 64 * 1024 * 1024, resolutions: ["1K", "2K", "4K"], customSize: false },
   { value: "gemini-nano-banana-2.1", label: "Nano Banana 2.1", creditCost: 1, resolutionCreditCosts: { "4K": 2 }, maxCount: 1, maxReferences: 8, resolutions: ["1K", "2K", "4K"] },
   { value: "grok-imagine-image-2.0", label: "Grok Imagine Image 2.0", creditCost: 1, referenceCreditCost: 2, maxCount: 4, maxReferences: 3, resolutions: ["1K", "2K"] },
   { value: "grok-imagine-2.0-ext", label: "Grok Imagine 2.0 Ext", creditCost: 1, maxCount: 4, maxReferences: 0, automaticResolution: true, resolutions: ["quality"] },
@@ -54,14 +54,15 @@ export const IMAGE_MODEL_OPTIONS = [
 
 export const imageResolutionSpec = model => IMAGE_MODEL_OPTIONS.find(item => item.value === model) || RETIRED_IMAGE_MODELS.find(item => item.value === model);
 export const IMAGE_TIER_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", NANO_BANANA_3, "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-0-pro", "seedream-5-5"]);
-export function imageCreditCost(model, referenceCount = 0, resolution = "") {
+export function imageCreditCost(model, referenceCount = 0, resolution = "", outputFormat = "png") {
   const spec = imageResolutionSpec(model);
   const resolutionCost = spec?.resolutionCreditCosts?.[String(resolution).trim().toUpperCase()];
   if (IMAGE_TIER_MODELS.has(model)) {
     const tier = String(resolution || spec.resolutions[0]).toUpperCase();
     const index = Math.max(0, spec.resolutions.indexOf(tier));
     const rank = model.startsWith("seedream-") ? tier === "2K" ? 1 : 0 : index;
-    return (referenceCount > 0 ? spec.referenceCreditCost ?? spec.creditCost : spec.creditCost) + rank * 0.5;
+    const svgExtra = model === NANO_BANANA_3 && outputFormat === "svg" ? 0.5 : 0;
+    return (referenceCount > 0 ? spec.referenceCreditCost ?? spec.creditCost : spec.creditCost) + rank * 0.5 + svgExtra;
   }
   if (resolutionCost != null) return resolutionCost;
   return referenceCount > 0 ? spec?.referenceCreditCost ?? spec?.creditCost ?? 1 : spec?.creditCost ?? 1;
@@ -74,9 +75,10 @@ export function imagePricingLabel(model) {
   return `${imageCreditCost(model)} 积分 / 张${spec?.referenceCreditCost ? `，使用参考图 ${imageCreditCost(model, 1)} 积分 / 张` : ""}`;
 }
 
-export function imageSelectedPricingLabel(model, referenceCount = 0, resolution = "") {
+export function imageSelectedPricingLabel(model, referenceCount = 0, resolution = "", outputFormat = "png") {
   const spec = imageResolutionSpec(model);
   const tier = spec?.resolutions.includes(resolution) ? resolution : spec?.resolutions[0];
+  if (model === NANO_BANANA_3 && outputFormat === "svg") return `SVG · ${tier} · ${imageCreditCost(model, referenceCount, tier, outputFormat)} 积分 / 份`;
   return `${tier && !spec.automaticResolution ? `${tier} · ` : ""}${imageCreditCost(model, referenceCount, tier)} 积分 / 张`;
 }
 

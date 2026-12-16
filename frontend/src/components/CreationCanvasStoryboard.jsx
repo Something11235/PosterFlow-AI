@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Clapperboard, FileText, Film, Image as ImageIcon, ListChecks, Plus, RotateCcw, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
 import { displayCredits } from "../lib/credits";
-import { canvasTextReceipt } from "../lib/creationCanvasText";
+import { ASSIST_MODEL_NAME, canvasTextReceipt } from "../lib/creationCanvasText";
 import {
   addStoryboardShots, canvasNodePrompt, getShotNodes, getShotQuote, getStoryboard, moveStoryboardShot, removeStoryboardShot, repairStoryboardShot,
   setShotModel, setShotParam, setShotPrompt, setShotReference, setStoryboardScript, storyboardPlan, updateStoryboardShot,
@@ -143,7 +143,7 @@ function ShortFilmFlow({ project, shots, busy, aiBusy, hasProposal, onAI, onDraf
       <p>先把故事拆成六镜。草案可以逐镜编辑，确认生成清单后才提交图片或视频任务。</p>
       <div><button type="button" disabled={busy || hasProposal || !getStoryboard(project).script.trim()} onClick={onDraft}>使用六镜结构草稿</button>
         <button type="button" className="cs-accent" disabled={aiBusy || !getStoryboard(project).script.trim()} onClick={onAI}><Sparkles size={15}/>AI 拆成六镜</button></div>
-      <small>AI 拆镜按文本用量计费。六镜结构草稿可直接编辑。</small>
+      <small>{ASSIST_MODEL_NAME} · AI 拆镜按文本用量计费。六镜结构草稿可直接编辑。</small>
     </div> : <div className="cs-stages">
       {[["image", image, "分镜图"], ["video", film, "视频镜头"]].map(([kind, stage, title]) => <div key={kind}>
         <div><strong>{title}</strong><small>{stage.completed}/{shots.length} 已完成{stage.pending ? ` · ${stage.pending} 处理中` : ""}{stage.failed ? ` · ${stage.failed} 失败` : ""}</small></div>
@@ -194,7 +194,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
             placeholder={kind === "image" ? "描述主体、构图、光线与风格…" : "描述人物动作、镜头运动与节奏…"}/>
           <div className="cs-assist-actions">{Object.entries(assistLabels).map(([action,label]) => <button type="button" key={action}
             disabled={pending || aiBusy || (action !== "draft" && !promptNode.text?.trim())}
-            onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">Prompt Patterns + ZenStory</span> · 按 Token 计费</small></div>
+            onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">{ASSIST_MODEL_NAME}</span> · 按 Token 计费</small></div>
         </div>
         <div className="cs-setup"><div className="cs-field"><span>{modes[kind]}模型</span>
           <ModelPicker aria-label={modes[kind] + "模型"} value={quote.model || ""} options={quote.options || []}
@@ -302,7 +302,7 @@ export default function CreationCanvasStoryboard({
         {scriptOpen && <div className="cs-script-body">
           <DraftField purpose="text" multiline label="剧本内容" maxLength={16000} value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
             rows={3} placeholder="粘贴一段剧本或故事梗概，AI 可以把它拆成逐镜可编辑的草案。"/>
-          {(!shortFilm || shots.length > 0) && <div className="cs-script-foot"><small><span title="short-drama-storyboard">技能 · ZenStory</span> · 按 Token 计费</small>
+          {(!shortFilm || shots.length > 0) && <div className="cs-script-foot"><small><span title="short-drama-storyboard">{ASSIST_MODEL_NAME}</span> · 按 Token 计费</small>
             <div className="cs-split-settings"><label>镜头数<select aria-label="拆分镜头数" value={shotCount} onChange={event => setShotCount(event.target.value)}>
               <option value="">自动</option>{Array.from({length:16},(_,i) => <option key={i+1} value={i+1}>{i+1} 镜</option>)}
             </select></label><button type="button" className="cs-accent" disabled={aiBusy || !script.trim()}

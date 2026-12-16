@@ -2,7 +2,7 @@ import React, { useId } from "react";
 import { IMAGE_MODEL_OPTIONS, imageSelectedPricingLabel } from "../lib/provider";
 import ModelPicker from "./ModelPicker";
 
-export default function ImageModelSelect({ model = "", billingMode = "platform", onModelChange, onOpenProvider, disabled = false, referenceCount = 0, resolution = "" }) {
+export default function ImageModelSelect({ model = "", billingMode = "platform", onModelChange, onOpenProvider, disabled = false, referenceCount = 0, resolution = "", outputFormat = "png" }) {
   const id = useId();
   const customModel = model && !IMAGE_MODEL_OPTIONS.some(option => option.value === model);
   return <div className="mb-4 rounded-lg border border-border-subtle bg-bg-primary/40 p-3">
@@ -16,6 +16,6 @@ export default function ImageModelSelect({ model = "", billingMode = "platform",
       ...IMAGE_MODEL_OPTIONS,
     ]}/>
     <p className="mt-2 text-xs text-text-muted">{billingMode === "platform" ? "平台积分" : "自带 API Key"}</p>
-    {model && <p className="mt-2 text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "platform" ? imageSelectedPricingLabel(model, referenceCount, resolution) : "自带 API Key 不扣网站积分。"}</p>}
+    {model && <p className="mt-2 text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "platform" ? imageSelectedPricingLabel(model, referenceCount, resolution, outputFormat) : "自带 API Key 不扣网站积分。"}</p>}
   </div>;
 }

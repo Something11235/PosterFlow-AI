@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Sparkles, X } from "lucide-react";
-import { canvasTextReceipt } from "../lib/creationCanvasText";
+import { ASSIST_MODEL_NAME, canvasTextReceipt } from "../lib/creationCanvasText";
 import { promptSkillNames } from "../lib/promptAssistSession";
 
 const modes = { draft: "助写", polish: "润色", complete: "补全" };
@@ -37,7 +37,7 @@ export default function CanvasPromptWriter({ nodeId, project, quote, configured,
         <label>处理方式<select value={action} onChange={e => setAction(e.target.value)}>{Object.entries(modes).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
       {text && <label>当前提示词<textarea readOnly value={text} rows={3}/></label>}
       <label>创作要求<textarea rows={3} maxLength={6000} value={context} onChange={e => setContext(e.target.value)} placeholder="例如，保留人物的红围巾，补全夜雨中的灯光和运镜"/></label>
-      <small title={promptSkillNames(kind).join(" · ")}>Prompt Patterns + ZenStory · 按 Token 计费</small>
+      <small title={promptSkillNames(kind).join(" · ")}>{ASSIST_MODEL_NAME} · 按 Token 计费</small>
       <p role="status">{project.textRequest ? "AI 正在处理，刷新后可继续查看。" : project.textProposal ? "请先处理项目中已有的 AI 建议。" : configured === false ? "AI 文字服务等待开通。" : project.textError}</p>
       <footer><button onClick={onClose}>关闭</button><button className="cc-primary" disabled={!node || configured === false || busy || !(text.trim() || (action === "draft" && context.trim()))}
         onClick={() => onStart({ action, kind, text, context, nodeId, target_model: target ? quote(target).model : "" })}><Sparkles size={14}/>生成建议</button></footer>

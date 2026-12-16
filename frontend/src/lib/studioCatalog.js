@@ -1,7 +1,7 @@
 import { buildVideoParameters } from "./video.js";
 import { buildMusicParameters, defaultSuno } from "./music.js";
 import { buildAudioOperationParameters, musicOperations } from "./musicReferences.js";
-import { NANO_BANANA_3, imagePricingLabel } from "./provider.js";
+import { NANO_BANANA_3, imagePricingLabel, imageSelectedPricingLabel } from "./provider.js";
 import { AUDIO_MODELS } from "./audioModels.js";
 // Connected models are selectable; remaining entries preserve the integration roadmap.
 export const STUDIO_AREAS = [
@@ -16,7 +16,7 @@ export const IMAGE_MODELS = [
   { id: "gpt-image-2.6-sunburst", name: "GPT Image 2.6 Sunburst", maker: "GPT Image", summary: "1K / 2K / 4K · 批量创作与画布选区编辑", capability: "文生图 · 参考图编辑 · 蒙版重绘 · 无限画布", available: true, provider: "buytoken" },
   { id: "gpt-image-2.5-flare", name: "GPT Image 2.5 Flare", maker: "GPT Image", summary: "海报设计与创意画面 · 支持多图参考", capability: "文生图 · 参考图编辑", available: true },
   { id: "gpt-image-2.5-sunburst", name: "GPT Image 2.5 Sunburst", maker: "GPT Image", summary: "场景构图与图片改写 · 支持多图参考", capability: "文生图 · 参考图编辑", available: true },
-  { id: NANO_BANANA_3, name: "Nano Banana 3", maker: "Nano Banana", summary: "最多 14 张参考图 · 单次生成 1–4 张 · 最高 4K", capability: "文生图 · 参考图编辑", available: true, provider: "apimart" },
+  { id: NANO_BANANA_3, name: "Nano Banana 3", maker: "Nano Banana", summary: "最多 14 张参考图 · 普通图片最高 4K · 分层 SVG 支持 1K / 2K", capability: "文生图 · 参考图编辑 · 分层 SVG", available: true, provider: "apimart" },
   { id: "nano-banana-2.1", name: "Nano Banana 2.1", maker: "Nano Banana", summary: "多图参考与细节编辑 · 支持最高 4K", capability: "文生图 · 参考图编辑", available: true, provider: "apimart" },
   { id: "grok-imagine-image-2.0", name: "Grok Imagine Image 2.0", maker: "Grok", summary: "最多 3 张参考图 · 支持 1K / 2K", capability: "文生图 · 参考图编辑", available: true, provider: "apimart" },
   { id: "grok-imagine-2.0-ext", name: "Grok Imagine 2.0 Ext", maker: "Grok", summary: "文字创作与画布单图选区修改", capability: "文生图 · 画布选区编辑", available: true, provider: "apimart" },
@@ -46,7 +46,9 @@ export const VIDEO_MODELS = [
 export const MODEL_CATALOG = [
   ...IMAGE_MODELS.map(model => {
     const providerModel = model.id === "nano-banana-2.1" ? "gemini-nano-banana-2.1" : model.id;
-    const pricing = imagePricingLabel(providerModel);
+    const pricing = providerModel === NANO_BANANA_3
+      ? [imagePricingLabel(providerModel), ...["1K", "2K"].map(tier => imageSelectedPricingLabel(providerModel, 0, tier, "svg"))].join("；")
+      : imagePricingLabel(providerModel);
     return { ...model, area: "image", pricing };
   }),
   ...MUSIC_MODELS.map(model => ({ ...model, area: "music" })),

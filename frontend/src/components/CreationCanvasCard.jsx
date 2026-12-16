@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ASSIST_MODEL_NAME } from "../lib/creationCanvasText";
 import { createPortal } from "react-dom";
 import { Aperture, ArrowRight, AudioLines, CircleAlert, Film, LoaderCircle, MoreHorizontal, Play,
   Plus, ScanLine, Sparkles, X } from "lucide-react";
@@ -107,7 +108,7 @@ export default function CreationCanvasCard({
     {isGeneration && quote && <CanvasNodeParameters title={node.title} quote={quote} disabled={isPending || working}
       onModelChange={model => onModelChange(node.id, model)} onChange={(key, value) => onParamChange(node.id, quote.model, key, value)} />}
     <footer className="cc-node-footer">
-      {node.type === "prompt" ? <><button type="button" title="Prompt Engineering Patterns · ZenStory" onClick={() => onAssist(node.id)}><Sparkles size={13}/>AI 助写 <small>Patterns + ZenStory</small></button><span>{draft.length} / 6000</span></>
+      {node.type === "prompt" ? <><button type="button" title="Prompt Engineering Patterns · ZenStory" onClick={() => onAssist(node.id)}><Sparkles size={13}/>AI 助写 <small>{ASSIST_MODEL_NAME}</small></button><span>{draft.length} / 6000</span></>
       : node.type === "reference" ? <><span title={node.filename}>{node.filename || "参考素材"}</span><button onClick={() => uploader.current?.click()}>{hasMedia ? "替换" : "选择"}</button></>
       : node.type === "audio" ? <><span>{inputs.length} 个连接输入</span><button className="cc-run" onClick={() => onOpenAudio(node.id)}><AudioLines size={13}/>{node.run ? "查看任务" : "打开音频参数"}</button></>
       : isGeneration ? <>{node.type === "video" && node.run?.status === "completed" && <button type="button" title="连接音频节点为视频配声" onClick={() => onVideoAudio(node)}><AudioLines size={13}/>配声</button>}<span title={quote?.error || [cost, reservation, quote?.model].filter(Boolean).join(" · ")}>{quote?.error || reservation || cost || (quote?.needsDuration ? "待核对报价" : stateText)}</span>{isPreparing ? <button className="cc-run"

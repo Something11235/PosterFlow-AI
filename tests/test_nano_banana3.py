@@ -34,6 +34,44 @@ class NanoBanana3Tests(unittest.TestCase):
         data = {'platform_model': MODEL, 'request_id': RID, 'prompt': '调整试片构图', 'pricing_version': 3, **fields}
         return self.client.post('/api/apimart-images/generations', json=data, headers=HEADERS)
 
+    def test_svg_requests_and_unsupported_combinations(self):
+        for fields in ({"resolution":"4K"}, {"count":2}, {"prompt":""}):
+            self.assertEqual(self.post(output_format="svg", **fields).status_code, 400)
+        self.store.begin.assert_not_called()
+        self.assertEqual(self.post(output_format="svg", resolution="2K").status_code, 202)
+        self.assertEqual(self.submit.call_args.args[1], {
+            "model": MODEL, "n": 1, "resolution": "2K", "size":"auto", "task":"svg", "prompt":"调整试片构图"})
+        body = provider.build_request(MODEL, {"output_format":"svg"}, ["ref"])
+        self.assertNotIn("prompt",body)
+        self.assertEqual(body["image_urls"],["ref"])
+
+    def test_svg_private_pair_counts_as_one_image(self):
+        job = {**self.job, "is_svg":True}
+        self.legacy.jobs.return_value = [job]
+        def apply(_owner, _rid, event, **params):
+            if event == "claim":
+                return {"claimed":True,"job":job}
+            self.assertEqual(event, "completed")
+            self.assertEqual(len(params["p_images"]), 1)
+            return {"job":{**job,"status":"completed","image_keys":params["p_images"]}}
+        self.store.apply.side_effect=apply
+        with patch.object(provider,"query",return_value={"status":"completed","urls":["source","preview"]}), \
+             patch.object(provider,"download_image",side_effect=[b"png",b"<svg/>"]) as download, \
+             patch.object(server,"store_generated_image") as save:
+            result = self.client.get("/api/apimart-images/tasks/"+RID, headers=HEADERS)
+            self.assertEqual(result.status_code,200,result.json)
+            name=result.json["images"][0]["filename"]
+            self.assertTrue(name.endswith("_svg.png"))
+            download.assert_called_with("source",svg=True)
+            self.assertEqual(save.call_args_list[0].args,(name[:-4]+".svg",b"<svg/>"))
+            self.assertEqual(save.call_args_list[1].args,(name,b"png"))
+
+    def test_validate_svg(self):
+        provider.validate_svg(b'<svg xmlns="http://www.w3.org/2000/svg"><g><text>hello</text></g></svg>')
+        for data in (b"not xml",b"<html/>",b"<svg onload='x'/>",b"<svg><script/></svg>",b"<!DOCTYPE svg><svg/>"):
+            with self.assertRaises(ValueError):
+                provider.validate_svg(data)
+
     def test_plain_generation_all_resolutions_ratios_and_output_counts(self):
         for tier, count in [('1K',1), ('2K',2), ('4K',4)]:
             response = self.post(count=count, resolution=tier.lower())

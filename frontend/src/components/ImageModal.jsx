@@ -43,7 +43,7 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
     <div role="dialog" aria-modal="true" aria-label="原图预览" className="fixed inset-0 z-50 flex flex-col bg-black/82 backdrop-blur-sm animate-fade-in">
       <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-bg-primary/72 px-4 py-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-white">原图预览</p>
+          <p className="text-sm font-semibold text-white">{filename.endsWith("_svg.png") ? "分层 SVG · PNG 预览" : "原图预览"}</p>
           <p className="mt-0.5 truncate text-xs text-text-muted">{filename}</p>
         </div>
         <div className="flex max-w-[70%] shrink-0 items-center gap-2">
@@ -93,6 +93,8 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
 
           <p className="mt-3 text-sm leading-6 text-text-secondary">若网络不佳或下载失败，请点击“备用下载”。</p>
           <div className="mt-3 grid gap-2">
+          {filename.endsWith("_svg.png") && <button type="button" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-accent text-sm text-accent"
+            onClick={() => onDownloadImage(filename.slice(0, -4) + ".svg")}><Download size={17}/>下载分层 SVG</button>}
           <button
             type="button"
             onClick={() => onDownloadImage(filename)}

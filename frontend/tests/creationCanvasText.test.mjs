@@ -20,7 +20,7 @@ test("recovery reads the original request and keeps the suggestion separate from
   assert.equal(next.textProposal.input.nodeId, "n");
   const recovered = structuredClone(next).textProposal;
   assert.equal(recovered.model, "deepseek-v4.1-flash");
-  assert.equal(canvasTextReceipt(recovered), "回复模型 DeepSeek 4.1 Flash（由 GPT 6.3 Astra 自动切换） · 实扣 0.0135 积分");
+  assert.equal(canvasTextReceipt(recovered), "回复模型 DeepSeek 4.1 Flash（由 GPT-6.3 Astra 自动切换） · 实扣 0.0135 积分");
   assert.equal(next.textRequest, null);
   assert.equal(finishCanvasText(next, task, payload), next);
 });
@@ -41,7 +41,7 @@ test("storyboard submission leaves time for backend failover, recovery only quer
   for (const response of [submitted, recovered]) {
     const proposal = finishCanvasText({ textRequest: task }, task, response).textProposal;
     assert.deepEqual(proposal.shots, payload.shots);
-    assert.equal(canvasTextReceipt(proposal), "回复模型 GPT 6.2 Sol · 实扣 0.005 积分");
+    assert.equal(canvasTextReceipt(proposal), "回复模型 GPT-6.2 Sol · 实扣 0.005 积分");
   }
 });
 

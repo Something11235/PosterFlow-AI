@@ -187,7 +187,7 @@ const MODE_META = {
 
 function readStudioArea() {
   const area = new URLSearchParams(window.location.search).get("area");
-  return ["canvas", "ppt", "image", "music", "video", "audio", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
+  return ["canvas", "chat", "ppt", "image", "music", "video", "audio", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
 }
 
 export default function App() {
@@ -544,6 +544,7 @@ export default function App() {
   const imagePriceResolution = size === "custom" && ["seedream-5-5", "seedream-5-0-pro"].includes(activeImageModel)
     ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : imageResolution;
   const routedImageConfigured = activeImageModel?.startsWith("gpt-image-2.6-") ? buytokenConfigured : apimartConfigured;
+  const svgMode = apimartSpec?.outputFormats?.includes("svg") && imageOutputFormat === "svg";
   const gifMode = apimartSpec?.outputFormats?.includes("gif") && imageOutputFormat === "gif";
   const referenceSpec = { ...referenceCapability(gifMode && !apimartSpec.gifReferences ? {...apimartSpec, maxReferences: 0} : apimartSpec), ...imageReferenceLimits(activeImageModel) };
   const materialReferenceSpec = useRef(referenceSpec);
@@ -559,10 +560,13 @@ export default function App() {
     return () => controller.abort();
   }, []);
   useEffect(() => {
-    if (!apimartSpec?.outputFormats?.includes("gif")) setImageOutputFormat("png");
-    if (mode === "iterative" && gifMode) setImageOutputFormat("png");
+    if (!apimartSpec?.outputFormats?.includes(imageOutputFormat) || mode === "iterative") setImageOutputFormat("png");
+    if (svgMode) {
+      setCount(1);
+      setImageResolution(previous => previous === "4K" ? "2K" : previous);
+    }
     if (gifMode) setSize("");
-  }, [apimartSpec, gifMode, mode]);
+  }, [apimartSpec, gifMode, svgMode, imageOutputFormat, mode]);
   useEffect(() => {
     if (!apimartSpec) return;
     const restored = remixModel.current === apimartSpec.value;
@@ -759,7 +763,7 @@ export default function App() {
 
   const runImageTask = useCallback(async (taskPrompt, previousImage = null) => {
     if (pendingReferenceBatch.current) { setNotice("参考图仍在读取，请稍候。"); return; }
-    if (!taskPrompt.trim() || Array.from(taskPrompt.trim()).length > 6000) {
+    if ((!taskPrompt.trim() && !(svgMode && referenceFiles.length && !previousImage)) || Array.from(taskPrompt.trim()).length > 6000) {
       setError({ message: "提示词须为 1–6000 个字符", code: "PROMPT_INVALID" }); return;
     }
     if (!requireGenerationAccess()) return;
@@ -877,7 +881,7 @@ export default function App() {
       await cleanupReferencePaths(paths, referenceUploadHeaders);
     }
   }, [activeImageModel, apimartSpec, routedImageSpec, authHeaders, billingMode, count, customSize.height, customSize.width,
-    imageResolution, imageOutputFormat, gifMode, imageTaskStore, platformModel, providerConfigured, providerHeaders, referenceFiles,
+    imageResolution, imageOutputFormat, gifMode, svgMode, imageTaskStore, platformModel, providerConfigured, providerHeaders, referenceFiles,
     referenceSpec.disabled, referenceSpec.limit, referenceUploadHeaders, refreshAccount, requireGenerationAccess, session?.user?.id, size, tavernBackgroundTarget, queueTavernBackgrounds, captureCompletedImage]);
 
   const handleGenerate = useCallback(() => runImageTask(prompt,
@@ -1354,8 +1358,10 @@ export default function App() {
               {tavernBackgroundTarget && <div className="rounded-lg border border-accent/35 bg-accent/5 p-4" role="region" aria-label="酒馆背景创作"><p className="text-sm font-semibold text-text-primary">为故事生成一处风景</p><p className="mt-2 text-xs leading-6 text-text-secondary">已带入当前剧情。可修改提示词、模型和参数，生成按当前生图价格收费。生成的图片会自动存入你的酒馆背景库。</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setStudioArea('tavern')} className="min-h-11 rounded-md border border-accent/40 px-3 text-xs text-accent">返回 AI 酒馆</button><button type="button" onClick={() => setTavernBackgroundTarget(null)} className="min-h-11 rounded-md px-3 text-xs text-text-muted">结束背景创作</button></div></div>}
               {classicWorkspace && <PresetLibrary activePresetId={activePreset?.id} onApplyPreset={handleApplyPreset} />}
               <PromptEditor
+                allowBlankPrompt={svgMode && referenceFiles.length > 0}
                 imageModel={activeImageModel}
                 imageResolution={imagePriceResolution}
+                imageOutputFormat={imageOutputFormat}
                 shareParameters={communityImageParameters({size,customSize,resolution:imagePriceResolution,outputFormat:imageOutputFormat,count}, apimartSpec, imageService)}
                 imageReferenceCount={referenceFiles.length || (mode === "iterative" && images.length ? 1 : 0)}
                 onImageModelChange={handleImageModelChange}

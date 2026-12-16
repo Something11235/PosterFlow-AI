@@ -102,9 +102,12 @@ def build_request(model, data, references=(), *, mask=None):
     if model.startswith("seedream-"):
         return build_seedream_request(model, data, references)
     if model == NANO3 and any(data.get(key) for key in ("task", "generation_type", "mask_url", "google_search", "google_image_search")):
-        raise ImageTaskError("IMAGE_OPERATION_UNSUPPORTED", "Nano Banana 3 当前支持文生图和参考图编辑。")
+        raise ImageTaskError("IMAGE_OPERATION_UNSUPPORTED", "Nano Banana 3 不支持此操作组合。")
+    svg = model == NANO3 and data.get("output_format") == "svg"
+    if model == NANO3 and data.get("output_format", "png") not in ("png", "svg"):
+        raise ImageTaskError("IMAGE_OPERATION_UNSUPPORTED", "请选择 PNG 或分层 SVG。")
     prompt = data.get("prompt", "")
-    if not isinstance(prompt, str) or not prompt.strip() or len(prompt.strip()) > 6000:
+    if not isinstance(prompt, str) or (not prompt.strip() and not (svg and references)) or len(prompt.strip()) > 6000:
         raise ImageTaskError("PROMPT_INVALID", "提示词须为 1–6000 个字符。")
     count = data.get("count", 1)
     if type(count) is not int or not 1 <= count <= spec["count"]:
@@ -142,11 +145,17 @@ def build_request(model, data, references=(), *, mask=None):
     if ratio not in allowed:
         raise ImageTaskError("IMAGE_SIZE_INVALID", "此模型不支持所选比例，请选择其他画面比例。")
     body = {"model": model, "prompt": prompt.strip(), "n": count}
+    if svg:
+        if count != 1 or mask or data.get("previous_image"):
+            raise ImageTaskError("IMAGE_OPERATION_UNSUPPORTED", "分层 SVG 每次只生成一份，不支持蒙版或迭代。")
+        body["task"] = "svg"
+        if not body["prompt"]:
+            del body["prompt"]
     if not spec.get("automatic_resolution"):
         resolution = data.get("resolution", spec["resolutions"][0])
         if model == NANO3 and isinstance(resolution, str):
             resolution = resolution.upper()
-        if resolution not in spec["resolutions"]:
+        if resolution not in spec["resolutions"] or (svg and resolution not in ("1K", "2K")):
             raise ImageTaskError("IMAGE_RESOLUTION_INVALID", "此模型不支持所选清晰度档位。")
         body["resolution"] = resolution.lower() if model == "grok-imagine-image-2.0" else resolution
     if model == "grok-imagine-image-2.0":
@@ -396,7 +405,40 @@ def upload_reference(key, encoded, *, request_id=None, reference_index=None):
     return url
 
 
-def download_image(url):
+def validate_svg(data):
+    # The browser previews only the companion PNG. Reject active content before
+    # saving the original as a private, download-only attachment.
+    from xml.parsers import expat
+
+    parser = expat.ParserCreate(namespace_separator=" ")
+    first = True
+
+    def reject(*args):
+        raise ValueError("Invalid SVG")
+
+    def element(name, attrs):
+        nonlocal first
+        tag = name.split()[-1].lower()
+        if first and tag != "svg":
+            reject()
+        first = False
+        if tag in {"script", "foreignobject", "iframe", "object", "embed", "set", "animate", "animatetransform", "animatemotion"}:
+            reject()
+        for key, value in attrs.items():
+            key = key.split()[-1].lower()
+            if key.startswith("on") or (key in ("href", "src") and not value.strip().lower().startswith(
+                    ("#", "data:image/png;base64,", "data:image/jpeg;base64,", "data:image/webp;base64,"))):
+                reject()
+
+    parser.StartElementHandler = element
+    parser.StartDoctypeDeclHandler = parser.ProcessingInstructionHandler = reject
+    try:
+        parser.Parse(data, True)
+    except expat.ExpatError as exc:
+        raise ValueError("Invalid SVG") from exc
+
+
+def download_image(url, *, svg=False):
     """Fetch public media with pinned DNS/TLS and no credentials or redirects."""
     try:
         parsed = urlsplit(url)
@@ -416,8 +458,11 @@ def download_image(url):
         data = bytearray()
         for chunk in response.stream(65536):
             data.extend(chunk)
-            if len(data) > MAX_BYTES:
+            if len(data) > (64 * 1024 * 1024 if svg else MAX_BYTES):
                 raise ValueError()
+        if svg:
+            validate_svg(data)
+            return bytes(data)
         with Image.open(io.BytesIO(data)) as image:
             if image.width * image.height > 40_000_000:
                 raise ValueError()

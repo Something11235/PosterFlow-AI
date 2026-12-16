@@ -27,9 +27,11 @@ function ReferenceThumbnail({ file, number }) {
 }
 
 export default function PromptEditor({
+  allowBlankPrompt = false,
   imageModel,
   imageReferenceCount = 0,
   imageResolution,
+  imageOutputFormat,
   shareParameters,
   onImageModelChange,
   billingMode,
@@ -63,7 +65,7 @@ export default function PromptEditor({
   const promptTooLong = charCount > PROMPT_CHARACTER_LIMIT;
   const referencesDisabled = referenceLimit === 0;
   const tooManyReferences = !referencesDisabled && referenceFiles.length > referenceLimit;
-  const generationDisabled = preparingReferences || providerConfigured && (isGenerating || generationLimitReached || !prompt.trim() || promptTooLong || tooManyReferences);
+  const generationDisabled = preparingReferences || providerConfigured && (isGenerating || generationLimitReached || (!allowBlankPrompt && !prompt.trim()) || promptTooLong || tooManyReferences);
   const promptQuality = useMemo(() => {
     if (charCount > PROMPT_CHARACTER_LIMIT) return "超出限制";
     if (charCount > 180) return "信息充分";
@@ -98,7 +100,7 @@ export default function PromptEditor({
         </div>
       </div>
 
-      <ImageModelSelect model={imageModel} resolution={imageResolution} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
+      <ImageModelSelect model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
 
       <div className="mb-4">
         <div className="mb-2 flex items-center justify-between gap-3">

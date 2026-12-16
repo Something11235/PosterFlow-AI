@@ -1,5 +1,5 @@
 button.pf-assist-trigger { display:inline-flex; align-items:center; gap:4px; vertical-align:middle; border:0; border-radius:4px; padding:3px 5px; min-height:24px; width:fit-content; max-width:100%; background:transparent; color:#94baff; font:inherit; font-size:12px; line-height:1.25; cursor:pointer }
-.pf-assist-trigger small { color:#92a2ba; font-size:10px; font-weight:400 }
+.pf-assist-trigger small { white-space: nowrap; color:#92a2ba; font-size:10px; font-weight:400 }
 .pf-assist-trigger:hover { background:#20304a }
 .pf-assist-trigger:disabled { opacity:.5 }
 .pf-prompt-dialog { margin:auto; width:min(420px,calc(100vw - 24px)); max-height:85dvh; overflow:auto; padding:16px; background:#131d2d; border:1px solid #354760; border-radius:12px; color:#e5edfa; box-shadow:0 18px 60px #0006; font-size:14px }
@@ -15,4 +15,3 @@ button.pf-assist-trigger { display:inline-flex; align-items:center; gap:4px; ver
 .pf-prompt-dialog label {display:block;margin:10px 0 3px;color:#d3dceb;font-size:13px}
 .pf-prompt-dialog textarea {display:block;width:100%;background:#0c1421;color:#e4edfa;border:1px solid #34455e;border-radius:6px;padding:8px;margin-top:4px;resize:vertical}
 .pf-prompt-dialog p {margin-top:8px}
-@media(max-width:520px){.pf-assist-trigger .pf-skill-wide {display:none}}

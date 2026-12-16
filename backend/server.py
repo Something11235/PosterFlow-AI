@@ -1443,6 +1443,8 @@ def provider_edit_endpoint(provider):
 
 
 def stored_image_mime(filename):
+    if filename.lower().endswith(".svg"):
+        return "application/octet-stream"
     return "image/gif" if filename.lower().endswith(".gif") and not filename.startswith("_thumb_") else "image/png"
 
 
@@ -1455,6 +1457,8 @@ def store_generated_image(filename, image_bytes):
         os.makedirs(image_folder, exist_ok=True)
         with open(os.path.join(image_folder, filename), "wb") as file:
             file.write(image_bytes)
+    if filename.endswith(".svg"):
+        return
     try:
         # Build from bytes already received from the provider: no Storage read.
         preview = create_image_preview(image_bytes)
@@ -1472,6 +1476,7 @@ def store_generated_image(filename, image_bytes):
 def remove_stored_images(filenames):
     originals = [os.path.basename(str(filename)) for filename in filenames]
     safe_names = list(dict.fromkeys(name for original in originals for name in (original, preview_filename(original))))
+    safe_names.extend(name[:-4] + ".svg" for name in originals if name.endswith("_svg.png"))
     backend = _storage_backend()
     if backend == "supabase":
         paths = list(dict.fromkeys(_image_blob_path(filename) for filename in safe_names))
@@ -2869,13 +2874,13 @@ def serve_image(filename):
     path = os.path.join(image_folder, safe_name)
     if not os.path.exists(path):
         return jsonify({"error": "图片不存在"}), 404
-    return send_file(path, mimetype=stored_image_mime(safe_name))
+    return send_file(path, mimetype=stored_image_mime(safe_name), as_attachment=safe_name.endswith(".svg"))
 
 
 def redirect_to_stored_image(filename, *, download=False):
     """Keep even legacy/fallback callers off the Function's image byte path."""
     url = _supabase_create_signed_url(_image_blob_path(filename))
-    if download:
+    if download or filename.endswith(".svg"):
         url += ("&" if "?" in url else "?") + "download=" + quote(filename, safe="")
     response = redirect(url, code=302)
     response.headers["Cache-Control"] = "private, no-store"
@@ -3097,9 +3102,12 @@ except ModuleNotFoundError:
 app.register_blueprint(create_tavern_blueprint(sys.modules[__name__]))
 
 try:
+    from backend.chat_routes import create_chat_blueprint
     from backend.ppt_routes import create_ppt_blueprint
 except ModuleNotFoundError:
+    from chat_routes import create_chat_blueprint
     from ppt_routes import create_ppt_blueprint
+app.register_blueprint(create_chat_blueprint(sys.modules[__name__]))
 app.register_blueprint(create_ppt_blueprint(sys.modules[__name__]))
 
 try:

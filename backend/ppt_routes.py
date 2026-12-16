@@ -30,8 +30,8 @@ PPT_DEADLINE_SECONDS = 120  # One absolute provider deadline, including any prot
 PPT_EDIT_CHAT_SECONDS = 250
 # Supplier RMB per million: ordinary input, output, cache read, and optional 5-minute write.
 MODELS = {
-    DEFAULT_MODEL: ("GPT 6.3 Astra", "1.6", "8", "0.08", "2"),
-    "gpt-6.2-sol": ("GPT 6.2 Sol", "0.8", "4", "0.04", "1"),
+    DEFAULT_MODEL: ("GPT-6.3 Astra", "1.6", "8", "0.08", "2"),
+    "gpt-6.2-sol": ("GPT-6.2 Sol", "0.8", "4", "0.04", "1"),
     "deepseek-v4.1-flash": ("DeepSeek 4.1 Flash", "0.8", "3.2", "0.016"),
 }
 MESSAGES = {

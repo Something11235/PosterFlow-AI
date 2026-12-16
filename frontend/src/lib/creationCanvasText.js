@@ -1,6 +1,8 @@
 import { displayCredits } from "./credits.js";
 import { PPT_MODEL_NAMES } from "./pptProject.js";
 
+export const ASSIST_MODEL_NAME = PPT_MODEL_NAMES["gpt-6.3-astra"];
+
 const modelName = id => PPT_MODEL_NAMES[id] ?? id;
 
 export function canvasTextReceipt({ model, requested_model, billing }) {

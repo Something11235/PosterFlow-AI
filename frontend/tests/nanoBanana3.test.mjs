@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { APIMART_IMAGE_MODELS, IMAGE_MODEL_OPTIONS, IMAGE_RATIOS, NANO_BANANA_3, imagePricingLabel, imageRatioKeys, imageResolutionSpec } from '../src/lib/provider.js';
+import { APIMART_IMAGE_MODELS, IMAGE_MODEL_OPTIONS, IMAGE_RATIOS, NANO_BANANA_3, imageSelectedPricingLabel, imagePricingLabel, imageRatioKeys, imageResolutionSpec } from '../src/lib/provider.js';
 import { canvasEditCapability } from '../src/lib/canvasImageEditing.js';
 import { canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, validateCanvasInputs } from '../src/lib/creationCanvasGeneration.js';
 import { communityImageParameters, restoreCommunityImage } from '../src/lib/communityImage.js';
@@ -10,6 +10,13 @@ import { uploadReferenceBlobs } from '../src/lib/referenceUpload.js';
 import { imageGenerationFetch } from '../src/lib/apimartImages.js';
 
 const model = NANO_BANANA_3;
+test('SVG quotes include the single surcharge with or without references', () => {
+  for (const refs of [0, 14]) {
+    assert.equal(imageSelectedPricingLabel(model, refs, '1K', 'svg'), 'SVG · 1K · 1.5 积分 / 份');
+    assert.equal(imageSelectedPricingLabel(model, refs, '2K', 'svg'), 'SVG · 2K · 2 积分 / 份');
+    assert.equal(imageSelectedPricingLabel(model, refs, '2K', 'png'), '2K · 1.5 积分 / 张');
+  }
+});
 const previous = 'gemini-nano-banana-2.1';
 const spec = imageResolutionSpec(model);
 const ratios = ['1:1','2:3','3:2','3:4','4:3','4:5','5:4','9:16','16:9','21:9','1:4','4:1','1:8','8:1'];

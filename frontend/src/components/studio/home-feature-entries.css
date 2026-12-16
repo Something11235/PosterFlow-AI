@@ -172,3 +172,10 @@
   .studio-feature-deck { width: min(100% - 24px, 300px); }
   .studio-feature-arrow { right: 12px; bottom: 12px; }
 }
+
+.studio-chat-entry .studio-feature-sheet { display: flex; align-items: center; justify-content: center; border-radius: 2em 2em 2em .25em; }
+.studio-chat-entry .studio-feature-back { color: #d6e6ff; font: italic 700 clamp(32px,5vw,66px)/1 Georgia,serif; border-radius: .5em .5em .1em .5em; }
+.studio-chat-entry .studio-feature-front { gap: 6%; width: 50%; aspect-ratio: 1.85; background: linear-gradient(145deg,#edf5ff,#92b9fd); }
+.studio-chat-entry .studio-feature-front i { width: 10%; aspect-ratio: 1; border-radius: 50%; background: #2455ac; }
+.studio-chat-entry .studio-feature-front i:nth-child(2) { opacity: .65; }
+.studio-chat-entry .studio-feature-front i:last-child { opacity: .35; }

@@ -213,9 +213,17 @@ export default function Gallery({
                   <div className="flex items-center justify-between gap-3 px-3 py-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-text-primary">生成图片版本 {index + 1}</p>
-                      <p className="mt-0.5 truncate text-xs text-text-muted">PNG · {providerModel || "图片模型"} · 可下载</p>
+                      <p className="mt-0.5 truncate text-xs text-text-muted">{img.filename.endsWith("_svg.png") ? "SVG + PNG" : "PNG"} · {providerModel || "图片模型"} · 可下载</p>
                     </div>
                     <div className="flex items-center gap-2">
+                      {img.filename.endsWith("_svg.png") && (
+                        <button type="button" aria-label="下载分层 SVG" title="下载分层 SVG"
+                          className="flex min-h-9 items-center gap-1 rounded-md border border-accent/40 px-2 text-xs text-accent hover:bg-accent/10"
+                          disabled={downloadingImages?.has(img.filename.slice(0, -4) + ".svg")}
+                          onClick={() => onDownloadImage(img.filename.slice(0, -4) + ".svg")}>
+                          <Download size={14} /> SVG
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onAddToCanvas([img.filename])}

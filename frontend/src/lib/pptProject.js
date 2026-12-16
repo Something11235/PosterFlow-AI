@@ -288,7 +288,7 @@ export function finishPptRequest(project, requestId, result) {
 }
 
 export const PPT_MODEL_NAMES = {
-  "gpt-6.3-astra": "GPT 6.3 Astra", "gpt-6.2-sol": "GPT 6.2 Sol", "deepseek-v4.1-flash": "DeepSeek 4.1 Flash",
+  "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol", "deepseek-v4.1-flash": "DeepSeek 4.1 Flash",
 };
 
 export function isPptPreflightError(error) {

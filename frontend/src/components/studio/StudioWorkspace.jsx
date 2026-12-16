@@ -58,14 +58,17 @@ function PptModelCard({ model }) {
 const SeedAudioWorkspace = lazy(() => import("./SeedAudioWorkspace"));
 const TavernWorkspace = lazy(() => import("../tavern/TavernWorkspace"));
 const CreationCanvasWorkspace = lazy(() => import("../CreationCanvasWorkspace"));
+const ChatWorkspace = lazy(() => import("../ChatWorkspace"));
 const PptWorkspace = lazy(() => import("../ppt/PptWorkspace"));
 const CommunitySquare = lazy(() => import("../community/CommunitySquare"));
-const PAGE_TITLES = { home: "创作总览", community: "作品广场", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
+const PAGE_TITLES = { chat: "AI 对话", home: "创作总览", community: "作品广场", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
 const PAGE_GROUPS = { community: "社区中心", materials: "资料与工具", models: "资料与工具" };
 export default function StudioWorkspace({ area, onAreaChange, topbarPreference, onStartImage, backgroundImport, onBackgroundImportHandled, username, identity, authHeaders, canvasGenerationContext, authReady, onGuideResourcesChange, session, account, accountLoading, onLogin, onAccountRefresh, onTaskActivity, onVideoTaskActivity, musicHistoryRestore, videoHistoryRestore, presetLibrary, onImportCompanion, communityAccess, communityPublished, onCommunityPublishedShown, communityImport, onCommunityImportHandled }) {
   const [bgmIntent,setBgmIntent]=useState(null);
   const [bgmImport,setBgmImport]=useState(null);
   const [idea, setIdea] = useState("");
+  const [chatVisited, setChatVisited] = useState(area === "chat");
+  useEffect(() => { if (area === "chat") setChatVisited(true); }, [area]);
   const [tavernVisited, setTavernVisited] = useState(area === "tavern");
   useEffect(() => { if (area === "tavern") setTavernVisited(true); }, [area]);
   const [ideaArea, setIdeaArea] = useState("image");
@@ -136,7 +139,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
     onAreaChange(kind);
   }
   return <div className="studio-workspace" data-studio-area={area}>
-    {area !== "tavern" && area !== "canvas" && area !== "community" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
+    {area !== "chat" && area !== "tavern" && area !== "canvas" && area !== "community" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
       <div><span className="studio-breadcrumb">{PAGE_GROUPS[area] || "工作空间"}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
       {area === "home" && <a className="studio-github-support" href="https://github.com/Something11235/PosterFlow-AI" target="_blank" rel="noopener noreferrer"><span>AI全功能生成工作台已完全开源至GitHub，如果帮到了你，请点一颗小小的Star，这对我们意义重大</span><ArrowUpRight size={16} aria-hidden="true" /></a>}
       <div>
@@ -176,6 +179,11 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
             </button>;
           })}
         </section>
+        <HomeFeatureEntry area="chat" onOpen={navigate}
+          title={<><span className="studio-feature-latin">AI</span> <span className="studio-feature-accent">对话</span></>}
+          description={<>从一个问题或一份资料开始。<br />梳理要点，撰写文稿，导出文件。</>}
+          illustration={<><span className="studio-feature-sheet studio-feature-back">Aa</span>
+            <span className="studio-feature-sheet studio-feature-front"><i /><i /><i /></span></>} />
         <HomeFeatureEntry area="tavern" onOpen={navigate}
           title={<><span className="studio-feature-latin">AI</span> <span className="studio-feature-accent">酒馆</span></>}
           description={<>选择喜欢的角色，开始一段对话。<br />导入角色卡与世界书，续写你的故事。</>}
@@ -199,6 +207,12 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
         <footer className="studio-footer"><span>POSTERFLOW — A SPACE FOR YOUR IDEAS.</span><span>图像 · 音乐 · 视频 · 音频 · AI 酒馆</span></footer>
       </div>}
 
+      {(area === "chat" || chatVisited) && authReady && <div hidden={area !== "chat"}>
+        <Suspense fallback={<div className="studio-page" role="status">正在打开 AI 对话…</div>}>
+          <ChatWorkspace key={identity} owner={identity} signedIn={Boolean(session?.user?.id)} authHeaders={authHeaders}
+            onLogin={onLogin} onAccountRefresh={onAccountRefresh} />
+        </Suspense>
+      </div>}
       {area === "ppt" && (authReady ? <Suspense fallback={<div className="studio-page" role="status">正在打开 PPT 工作区…</div>}>
         <PptWorkspace key={identity} owner={identity} signedIn={Boolean(session?.user?.id)} authHeaders={authHeaders} onLogin={onLogin} onAccountRefresh={onAccountRefresh} />
       </Suspense> : <div className="studio-page" role="status">正在读取账户…</div>)}
