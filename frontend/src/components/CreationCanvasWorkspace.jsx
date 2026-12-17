@@ -26,7 +26,7 @@ import CanvasPromptWriter from "./CanvasPromptWriter";
 import useCanvasTextAssistant from "./useCanvasTextAssistant";
 import { canvasNodePrompt, storyboardItemSignature, storyboardPlan } from "../lib/creationCanvasStoryboard";
 import { SHORT_FILM, shortFilmProject } from "../lib/canvasShortFilm.js";
-import { incomingNodes, initialCanvasFields, moveCanvasNode, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
+import { incomingNodes, initialCanvasFields, moveCanvasNode, needsFrameUpdate, newCanvasNode, placeBeside } from "./creationCanvasLayout";
 import { appendFilmSources, getCanvasFilm, storyboardFilmSources } from "../lib/canvasFilm";
 import { prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia";
 import "./creationCanvas.css";
@@ -439,19 +439,18 @@ export default function CreationCanvasWorkspace({
 
   function addNextShot(node) {
     return edit(p => {
-      const count = p.edges.filter(edge => edge.from === node.id).length;
-      const next = newCanvasNode("video", node.x + 298, node.y + count * 209, "下一镜");
+      const next = placeBeside(p.nodes, node, newCanvasNode("video", 0, node.y, "下一镜"));
       return connectCanvasNodes({ ...p, nodes: [...p.nodes, next] }, node.id, next.id);
     });
   }
 
   function openVideoAudio(node) {
-    const next = newCanvasNode("audio", node.x + 298, node.y, node.title + " · 配声");
+    const next = newCanvasNode("audio", 0, node.y, node.title + " · 配声");
     next.audioValues.prompt = "为画面中的动作和环境生成同步音效，配合镜头节奏。";
     void edit(p => {
       const source = p.nodes.find(n => n.id === node.id);
       if (source?.run?.status !== "completed" || source.run.requestId !== node.run?.requestId) throw new Error("视频任务已变化，请核对成片后再配声。");
-      while (p.nodes.some(n => Math.abs(n.x - next.x) < 226 && Math.abs(n.y - next.y) < 180)) next.y += 220;
+      placeBeside(p.nodes, source, next);
       return connectCanvasNodes({ ...p, nodes: [...p.nodes, next] }, source.id, next.id);
     });
     setAudioEditor({ projectId: project.id, id: next.id });

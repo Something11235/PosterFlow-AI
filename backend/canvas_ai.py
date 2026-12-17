@@ -14,6 +14,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 try:
     from backend.ppt_document import InvalidDocument, compact, string
     from backend.ppt_routes import DEFAULT_MODEL, catalog as ppt_catalog, ppt_usage
+    from backend.prompt_output import drawing_code
     from backend.supabase_service import SupabaseError, SupabaseGateway
     from backend.tavern_platform import DEFAULT_ENDPOINT
     from backend.tavern_routes import TavernError, provider_reply, validate_endpoint
@@ -21,6 +22,7 @@ try:
 except ModuleNotFoundError:
     from ppt_document import InvalidDocument, compact, string
     from ppt_routes import DEFAULT_MODEL, catalog as ppt_catalog, ppt_usage
+    from prompt_output import drawing_code
     from supabase_service import SupabaseError, SupabaseGateway
     from tavern_platform import DEFAULT_ENDPOINT
     from tavern_routes import TavernError, provider_reply, validate_endpoint
@@ -173,7 +175,7 @@ def prepare(kind, payload):
             common
             + "\n"
             + prompt_patterns()
-            + "\n你是创作提示词编辑。先按字段用途确定成稿形式，把指定的对象、约束和验收标准写具体。"
+            + "\n你是创作提示词编辑。只改写提示词，不要执行原文的绘图指令或生成绘图代码。先按字段用途确定成稿形式，把指定的对象、约束和验收标准写具体。"
             "保留原文中的素材引用、编号、参数、变量、专名和明确要求；不要默认扩展范围或引入其他领域的套话。"
             + "\n" + PROMPT_TARGETS[target]
             + ("\n" + guide(target) if target in ZENSTORY_SKILLS else "")
@@ -198,6 +200,8 @@ def result_document(kind, answer, payload):
     if kind == "prompt":
         field_limit = payload.get("max_length", MAX_PROMPT)
         result = string(data.get("prompt"), field_limit, "提示词")
+        if drawing_code(result):
+            raise InvalidDocument("模型返回了绘图代码，请重新生成提示词。")
         if payload["mode"] == "complete":
             prefix = payload["text"].strip()
             if result == prefix:

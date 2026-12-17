@@ -75,10 +75,12 @@ export default function CreationCanvasCard({
     data-input-port={node.id} aria-label={`连接到${node.title}输入`} onClick={() => onConnectEnd(node.id)}>
     {list ? <><Plus size={12} />输入</> : <i />}</button>;
   return <article className={`cc-node cc-kind-${node.type}${selected ? " cc-selected" : ""}`}
-    style={{ "--cc-node-color": spec.color, ...(list ? {} : { left: position.x, top: position.y }) }}
+    style={{ "--cc-node-color": spec.color, ...(list ? {} : { left: position.x, top: position.y, width: position.width, height: position.height }) }}
     data-node-id={node.id} data-canvas-node-type={node.type} aria-label={node.title} onPointerDown={() => onSelect(node.id)}>
+    {!list && ["n", "e", "s", "w", "nw", "ne", "sw", "se"].map(edge =>
+      <span key={edge} aria-hidden="true" className={"cc-resize cc-resize-" + edge} data-resize={edge} title="拖动调整节点大小" />)}
     <header className="cc-node-header" data-node-handle={node.id} tabIndex={list ? undefined : 0}
-      role="group" aria-label={`${node.title}节点位置`} aria-description={list ? undefined : "可拖动，或按方向键移动，按住 Shift 可加快"}
+      role="group" aria-label={`${node.title}节点位置`} aria-description={list ? undefined : "方向键移动，Alt 加方向键调整大小，按住 Shift 可加快"}
       title={list ? undefined : "拖动节点，或聚焦后用方向键移动"}>
       <div className="cc-node-icon"><Icon size={15} /></div>
       <h3>{node.title}</h3>

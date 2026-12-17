@@ -3,7 +3,7 @@ import { BookOpen, ChevronDown, CircleHelp, FolderOpen, GitBranch, Hand, List, M
 import CreationCanvasCard from "./CreationCanvasCard";
 import CreationCanvasNodeMenu from "./CreationCanvasNodeMenu";
 import CanvasContextMenu, { CanvasNodeChoices } from "./CanvasContextMenu";
-import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, PORT_Y, canvasNodeAtPoint, canvasNodeHeight, connectionPath, incomingNodes, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
+import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, canvasNodeBox, canvasNodeAtPoint, resizeCanvasNode, connectionPath, incomingNodes, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
 import "./creationCanvasDrag.css";
 
 const scaleInRange = number => Math.max(0.32, Math.min(1.8, number));
@@ -13,8 +13,8 @@ const arrowDirections = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -
 function frameView(nodes, width, height) {
   if (!nodes.length) return { x: 64, y: 72, k: 1 };
   const left = Math.min(...nodes.map(n => n.x)), top = Math.min(...nodes.map(n => n.y));
-  const w = Math.max(...nodes.map(n => n.x + NODE_WIDTH)) - left;
-  const h = Math.max(...nodes.map(n => n.y + canvasNodeHeight(n.type))) - top;
+  const w = Math.max(...nodes.map(n => n.x + canvasNodeBox(n).width)) - left;
+  const h = Math.max(...nodes.map(n => n.y + canvasNodeBox(n).height)) - top;
   const inset = width >= 800 ? 56 : 0;
   const k = scaleInRange(Math.min((width - 96 - inset) / w, (height - 125) / h, 1.15));
   return { x: (width + inset - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k - 8, k };
@@ -75,7 +75,7 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
       }
       const nodes = projectRef.current.nodes, first = nodes[0];
       if (first && el.clientWidth < 550) {
-        const k = Math.min(1, (el.clientWidth - 36) / NODE_WIDTH);
+        const k = Math.min(1, (el.clientWidth - 36) / canvasNodeBox(first).width);
         updateView({ x: 18 - first.x * k, y: 22 - first.y * k, k });
       } else updateView(frameView(nodes, el.clientWidth, el.clientHeight));
     };
@@ -180,7 +180,9 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
     } else if (target.closest(interactive)) return;
     else if (!panMode && card) {
       const node = project.nodes.find(n => n.id === card.dataset.nodeId);
-      next = { kind: "node", id: node.id, x: node.x, y: node.y, scale: viewRef.current.k };
+      const edge = target.dataset.resize;
+      next = { kind: edge ? "resize" : "node", id: node.id, node, edge, scale: viewRef.current.k };
+      if (edge) { setSource(null); setFloating(null); }
       if (e.pointerType !== "touch") card.querySelector("[data-node-handle]")?.focus({ preventScroll: true });
       closeMenus(); setSelected(node.id);
     } else {
@@ -191,6 +193,13 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
     if (next.kind === "line") output.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
     if (e.pointerType !== "touch") e.preventDefault();
+  }
+  function saveSize(id, edge, dx, dy) {
+    const viewport = viewRef.current;
+    return onEdit(p => ({
+      ...p, viewport,
+      nodes: p.nodes.map(n => n.id === id ? { ...n, ...resizeCanvasNode(n, edge, dx, dy) } : n),
+    }));
   }
   function onDrag(e) {
     const tap = pickerTap.current;
@@ -212,7 +221,9 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
     drag.moved = true;
     if (drag.kind === "line") { setFloating(getPoint(e)); return; }
     if (drag.kind === "pan") { updateView({ ...viewRef.current, x: drag.x + dx, y: drag.y + dy }); return; }
-    setDragging({ id: drag.id, x: drag.x + dx / drag.scale, y: drag.y + dy / drag.scale });
+    const box = drag.edge ? resizeCanvasNode(drag.node, drag.edge, dx / drag.scale, dy / drag.scale)
+      : { x: drag.node.x + dx / drag.scale, y: drag.node.y + dy / drag.scale };
+    setDragging({ id: drag.id, ...box });
   }
   function finishDrag(e, cancelled = false) {
     const drag = gesture.current;
@@ -234,16 +245,18 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
       if (destination) { onConnect(drag.id, destination.dataset.inputPort); setSource(null); }
       else if (cancelled || (!drag.moved && drag.was === drag.id)) setSource(null);
       setFloating(null);
-    } else if (drag.kind === "node") {
+    } else if (drag.kind === "node" || drag.kind === "resize") {
       if (!cancelled && drag.moved) {
         const dx = Math.round((e.clientX - drag.clientX) / drag.scale);
         const dy = Math.round((e.clientY - drag.clientY) / drag.scale);
-        const last = { id: drag.id, x: drag.x + dx, y: drag.y + dy };
+        const box = drag.edge ? resizeCanvasNode(drag.node, drag.edge, dx, dy) : { x: drag.node.x + dx, y: drag.node.y + dy };
+        const last = { id: drag.id, ...box };
         setDragging(last);
-        void onMove(drag.id, dx, dy, viewRef.current).finally(() => setDragging(current => current === last ? null : current));
+        const save = drag.edge ? saveSize(drag.id, drag.edge, dx, dy) : onMove(drag.id, dx, dy, viewRef.current);
+        void save.finally(() => setDragging(current => current === last ? null : current));
       } else {
         setDragging(null);
-        if (!cancelled && drag.pointerType === "touch" && window.matchMedia("(max-width: 767px)").matches) {
+        if (!cancelled && !drag.edge && drag.pointerType === "touch" && window.matchMedia("(max-width: 767px)").matches) {
           tappedNode.current = drag.id;
         }
       }
@@ -270,12 +283,13 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
       toggleNodeMenu(e.target.closest("[data-node-id]").dataset.nodeId);
       return;
     }
-    if (list || gesture.current || e.altKey || e.metaKey || e.ctrlKey || !e.target.matches("[data-node-handle]")) return;
+    if (list || gesture.current || e.metaKey || e.ctrlKey || !e.target.matches("[data-node-handle]")) return;
     const direction = arrowDirections[e.key];
     if (!direction) return;
     e.preventDefault();
     const id = e.target.dataset.nodeHandle, step = e.shiftKey ? 40 : 8;
     setSelected(id);
+    if (e.altKey) return void saveSize(id, "se", direction[0] * step, direction[1] * step);
     void onMove(id, direction[0] * step, direction[1] * step, viewRef.current);
   }
   function endConnection(id) {
@@ -302,13 +316,13 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
     if (source === node.id) setSource(null);
     setMenu(""); setSelected(null);
   }
-  const position = n => dragging?.id === n.id ? dragging : n;
+  const position = n => dragging?.id === n.id ? { ...canvasNodeBox(n), ...dragging } : canvasNodeBox(n);
   const ports = new Map(project.nodes.map(n => [n.id, position(n)]));
-  const from = id => { const n = ports.get(id); return n && { x: n.x + NODE_WIDTH, y: n.y + PORT_Y }; };
-  const to = id => { const n = ports.get(id); return n && { x: n.x, y: n.y + PORT_Y }; };
+  const from = id => { const n = ports.get(id); return n && { x: n.x + n.width, y: n.y + n.height / 2 }; };
+  const to = id => { const n = ports.get(id); return n && { x: n.x, y: n.y + n.height / 2 }; };
   const currentMenuNode = project.nodes.find(n => n.id === menu);
   const cards = project.nodes.map(node => <CreationCanvasCard key={node.id} node={node} owner={owner} projectId={project.id}
-    position={position(node)} selected={selected === node.id} connectSource={source} list={list} staleFrame={needsFrameUpdate(project,node)}
+    position={ports.get(node.id)} selected={selected === node.id} connectSource={source} list={list} staleFrame={needsFrameUpdate(project,node)}
     inputs={incomingNodes(project, node.id)} outgoing={project.edges.filter(e => e.from === node.id).length}
     quote={["image","video"].includes(node.type) ? quote(node) : null}
     onSelect={setSelected} onMenu={toggleNodeMenu} menuOpen={menu === node.id} onParamChange={onParamChange}
@@ -370,7 +384,7 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
       : <button className="cc-help" aria-expanded={help} onClick={() => { setHelp(!help); setMenu(""); }}><CircleHelp size={15}/>操作说明</button>}
       {!list && <div className="cc-navigation"><button aria-label="缩小画布" onClick={() => zoom(1 / 1.2)}><Minus size={14}/></button><span>{Math.round(view.k*100)}%</span><button aria-label="放大画布" onClick={() => zoom(1.2)}><Plus size={14}/></button>
         <i /><button aria-label="适应全部节点" title="适应全部节点" onClick={() => fit()}><Maximize size={15}/></button></div>}
-      {help && <div className="cc-menu cc-help-text">右键点击画布空白处可添加节点或打开工作台。拖动卡片标题或空白处移动节点，拖动画布背景平移。聚焦节点标题后可用方向键微调。双指捏合或按住 Ctrl / ⌘ 滚动可缩放。点选或拖动输出端到目标节点的输入端即可连线。</div>}
+      {help && <div className="cc-menu cc-help-text">右键点击画布空白处可添加节点或打开工作台。拖动卡片标题或空白处移动节点，拖动画布背景平移。拖动节点边缘或四角调整大小，Esc 取消。聚焦标题后用方向键移动，Alt + 方向键调整大小。双指捏合或按住 Ctrl / ⌘ 滚动可缩放。点选或拖动输出端到目标节点的输入端即可连线。</div>}
     </div>
   </div>;
 }

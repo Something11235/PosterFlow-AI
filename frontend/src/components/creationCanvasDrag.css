@@ -20,3 +20,31 @@
 .cc-board .cc-node :is(input, textarea) {
   cursor: text;
 }
+
+/* Keep the inner controls and the higher-layer connection ports clickable. */
+.cc-resize {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+}
+.cc-resize-n, .cc-resize-s { inset-inline: 10px; height: 11px; cursor: ns-resize; }
+.cc-resize-e, .cc-resize-w { inset-block: 10px; width: 11px; cursor: ew-resize; }
+.cc-resize-n { top: -7px; }
+.cc-resize-s { bottom: -7px; }
+.cc-resize-e { right: -7px; }
+.cc-resize-w { left: -7px; }
+.cc-resize-nw, .cc-resize-ne, .cc-resize-sw, .cc-resize-se { width: 17px; height: 17px; }
+.cc-resize-nw { left: -6px; top: -6px; cursor: nwse-resize; }
+.cc-resize-se { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.cc-resize-ne { right: -6px; top: -6px; cursor: nesw-resize; }
+.cc-resize-sw { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.cc-node:is(:hover, .cc-selected) .cc-resize-se::after {
+  content: "";
+  position: absolute;
+  inset: 0 8px 8px 0;
+  border: solid var(--cc-node-color);
+  border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 5px;
+}
+.cc-hand-mode .cc-resize { display: none; }

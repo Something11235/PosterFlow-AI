@@ -287,7 +287,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   }, [turns, partial, selected]);
 
   function open(id) {
-    if (!id) setEffort("high");
+    if (!id) { setEffort("high"); setFormat("chat"); }
     select(id); setHistory(false); setNotice(""); setDraft(""); setFiles([]);
     input.current?.focus();
   }
@@ -333,6 +333,18 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     const id = selected || crypto.randomUUID();
     const turn = recover ? turns.at(-1) : {rid:crypto.randomUUID(), text:draft.trim(), files:prepared.files, format, custom, model:custom ? profile.model : model, effort:custom ? undefined : effort, pending:true, compressed:prepared.compressed, summary:prepared.summary};
     const prior = recover ? turns.slice(0,-1) : turns;
+    // Keep a local draft distinct from a complete assistant reply. Never feed
+    // an interrupted stream back into context or package it as a finished file.
+    let incomplete = turn.incomplete || "";
+    let checkpoint = Date.now();
+    function receive(text) {
+      incomplete = text;
+      setPartial(text);
+      if (Date.now() - checkpoint >= 10000) {
+        checkpoint = Date.now();
+        save({...turn, incomplete});
+      }
+    }
     function save(last) {
       const updated = {id, turns:[...prior, last]};
       setThreads(prev => [updated, ...prev.filter(t => t.id !== id)].slice(0,30));
@@ -342,20 +354,36 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     }
     try {
       const result = await chatRequest(authHeaders, turn.rid, recover ? null : {
-        model, messages:prepared.messages, reasoning_effort:effort
-      }, setPartial, !recover && custom ? profile : undefined);
+        model, messages:prepared.messages, reasoning_effort:effort, prompt_edit:prepared.promptEdit
+      }, receive, !recover && custom ? profile : undefined);
+      if (!turn.custom && result.status === "failed" && result.error_code === "AI_CHAT_TIMEOUT") {
+        save({...turn, incomplete, pending:false, error:"模型响应超时，预留积分已释放。可恢复输入后降低思考强度或切换模型。"});
+        return;
+      }
+      if (!turn.custom && result.status === "failed" && result.error_code === "AI_CHAT_CONTEXT_EXCEEDED") {
+        save({...turn, incomplete, pending:false, error:"对话超过模型的上下文上限，预留积分已释放。请减少附件或新建对话。"});
+        return;
+      }
+      if (result.error_code === "AI_CHAT_PROMPT_MISMATCH") {
+        const billing = turn.custom ? "请核对自定义服务用量。" : "本次预留积分已释放。";
+        save({...turn, incomplete:undefined, pending:false, error:"模型返回了绘图代码，未生成可用的提示词。" + billing + "可恢复输入后重试或切换模型。"});
+        return;
+      }
       if (turn.custom && (result.status !== "succeeded" || !result.reply)) throw new Error();
       if (result.status === "succeeded" && result.reply) {
-        save({...turn, pending:false, reply:result.reply, charge:result.billing?.charged_credits});
+        save({...turn, incomplete:undefined, pending:false, reply:result.reply, charge:result.billing?.charged_credits});
       } else if (result.status === "failed" || result.status === "succeeded") {
-        save({...turn, pending:false, error: result.status === "failed" ? "生成失败，已释放预留积分。" : "回复已过期，无法恢复。"});
+        save({...turn, incomplete, pending:false, error: result.status === "failed" ? "生成失败，已释放预留积分。" : "回复已过期，无法恢复。"});
       } else setNotice("仍在生成，稍后可查询原消息。");
     } catch (err) {
       if (turn.custom) {
-        save({...turn,pending:false,error:err.rejected?err.message:"自定义服务响应中断，请先核对中转站记录。"});
+        save({...turn,incomplete,pending:false,error:err.rejected?err.message:"自定义服务响应中断，请先核对中转站记录。"});
       } else if (err.rejected && !recover) {
         save({...turn, pending:false, error:err.message});
-      } else setNotice("暂未确认结果，请查询原消息以免重复扣费。");
+      } else {
+        save({...turn, incomplete});
+        setNotice("暂未确认结果，请查询原消息以免重复扣费。");
+      }
     } finally {
       lock.current = false; setBusy(false); setPartial(""); if (!turn.custom) Promise.resolve(onAccountRefresh?.()).catch(() => {});
     }
@@ -390,6 +418,10 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
             <p>{t.summary}</p>
           </details>}
           <small>{t.custom ? "自定义 API · "+t.model : models.find(m => m.id === t.model)?.label || t.model}{t.effort && " · 思考强度 " + effortLabels[t.effort]}</small>
+          {t.incomplete && !(t.pending && busy && partial) && <>
+            <div className="chat-prose">{t.incomplete}</div>
+            <div className="chat-actions"><span>未完成的回复</span><CopyButton text={t.incomplete}/></div>
+          </>}
           {t.pending ? <div className="chat-prose">{busy && requestedFiles(t).length ? "正在生成文件…" : partial || (busy ? "正在思考…" : "等待确认回复")}</div>
             : t.error ? <p>{t.error} <button disabled={disabled || pending} onClick={() => {
               setDraft(t.text); setFiles(t.files); setFormat(t.format || "chat"); if (!t.custom) {setModel(t.model); setEffort(t.effort || "high");} if (Boolean(t.custom)!==custom) setSettings(true); input.current?.focus();

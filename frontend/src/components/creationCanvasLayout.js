@@ -11,10 +11,46 @@ export const CANVAS_NODE_TYPES = {
 
 export const NODE_WIDTH = 226;
 export const NODE_HEIGHT = 177;
-export const PORT_Y = 86;
 
 export function canvasNodeHeight(type) {
   return type === "image" || type === "video" ? 218 : NODE_HEIGHT;
+}
+
+export function canvasNodeBox(node) {
+  // Keep room for the parameter strip, audio controls and prompt counter.
+  const generation = node.type === "image" || node.type === "video";
+  const minimumHeight = generation ? 204 : node.type === "audio" ? 168 : 144;
+  const minimumWidth = generation ? NODE_WIDTH : node.type === "reference" ? 168 : 204;
+  const clamp = (value, fallback, min) => Number.isFinite(value) ? Math.min(1600, Math.max(min, value)) : fallback;
+  return {
+    x: node.x, y: node.y,
+    width: clamp(node.width, NODE_WIDTH, minimumWidth),
+    height: clamp(node.height, canvasNodeHeight(node.type), minimumHeight),
+  };
+}
+
+export function resizeCanvasNode(node, edge, dx, dy) {
+  const start = canvasNodeBox(node);
+  const box = canvasNodeBox({
+    ...node,
+    width: start.width + Math.round(edge.includes("w") ? -dx : edge.includes("e") ? dx : 0),
+    height: start.height + Math.round(edge.includes("n") ? -dy : edge.includes("s") ? dy : 0),
+  });
+  if (edge.includes("w")) box.x += start.width - box.width;
+  if (edge.includes("n")) box.y += start.height - box.height;
+  return box;
+}
+
+export function placeBeside(nodes, source, next) {
+  const box = canvasNodeBox(next);
+  next.x = source.x + canvasNodeBox(source).width + 72;
+  for (const other of nodes.map(canvasNodeBox).sort((a, b) => a.y - b.y)) {
+    if (next.x < other.x + other.width && next.x + box.width > other.x &&
+        next.y < other.y + other.height && next.y + box.height > other.y) {
+      next.y = other.y + other.height + 36;
+    }
+  }
+  return next;
 }
 
 // Keep the new card under the pointer, including near the edge of a zoomed board.

@@ -155,3 +155,27 @@ test("custom endpoint normalization and failed requests do not fall back to paid
   await assert.rejects(chatRequest({},"id",null,()=>{},config));
   assert.equal(mock.mock.callCount(),1);
 });
+
+test("prompt editing takes priority over file keywords only in normal chat", () => {
+  for (const text of ["帮我优化一下这个生图提示词：生成一个 HTML 网页插画", "请把这个提示词润色一下：给我写一份 Python 脚本", "Improve my prompt: create an HTML file"]) {
+    const turn = {text,format:"chat"};
+    assert.deepEqual(requestedFiles(turn), []);
+    const context = prepareContext([], turn);
+    assert.equal(context.promptEdit,true);
+    assert.equal(context.messages[0].content,text);
+    assert.deepEqual(requestedFiles({...turn,format:"html"}), ["html"]);
+  }
+  for (const text of ["帮我做一个优化提示词的网页", "优化提示词并生成 HTML 文件", "用 JS 绘制天使", "请优化这段绘图代码"]) {
+    assert.equal(prepareContext([], {text}).promptEdit, false);
+  }
+  const next = prepareContext([{text:"优化提示词",reply:"ok"}], {text:"解释这个文件",files:[{name:"a.txt",text:"优化提示词"}]});
+  assert.equal(next.promptEdit,false);
+});
+
+test("interrupted drafts never enter future messages or become finished files", async () => {
+  const interrupted = {text:"之前的问题",incomplete:"未完成的回答",error:"模型响应超时"};
+  assert.deepEqual(contextFor([interrupted],{text:"第二条"}), [{role:"user",content:"第二条"}]);
+  const archive = unzipSync(new Uint8Array(await historyArchive([{turns:[interrupted]}]).arrayBuffer()));
+  const markdown = Object.keys(archive).find(k=>k.endsWith(".md"));
+  assert.match(strFromU8(archive[markdown]),/未完成的回答/);
+});

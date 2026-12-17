@@ -21,6 +21,79 @@ class ChatTests(unittest.TestCase):
         self.rpc = patch.object(chat,"rpc").start()
         self.provider = patch.object(chat.models,"provider_reply").start()
 
+    def test_prompt_edit_discards_drawing_stream_before_delivery_and_settlement(self):
+        drawing = "path('M44 124 Q57 116 65 145 L73 213Z',gold);" * 8
+        def invoke(*args, **kwargs):
+            if args[2]["stream"]:
+                yield drawing[:42]
+                yield drawing[42:]
+                self.fail("the drawing stream should have been closed early")
+            return {"content":drawing, "usage":{"status":"confirmed"}}
+        self.provider.side_effect = invoke
+        code = "AI_CHAT_PROMPT_MISMATCH"
+        self.rpc.side_effect = [{"leader":True},{"request":{"status":"failed","error_code":code}}]
+        payload = {**self.payload,"prompt_edit":True,"messages":[{"role":"user","content":"帮我优化提示词"}]}
+        result = self.client.post("/api/chat/messages",json=payload,headers={"Accept":"application/x-ndjson"})
+        self.assertNotIn(b"path(",result.data)
+        self.assertEqual(json.loads(result.data.strip().splitlines()[-1])["error_code"],code)
+        self.assertIn("改写提示词",self.provider.call_args.args[2]["messages"][0]["content"])
+        self.assertIsNone(self.rpc.call_args.args[1]["p_result"])
+        self.assertEqual(self.rpc.call_args.args[1]["p_error_code"],code)
+        self.provider.assert_called_once()
+        custom = {**payload,"endpoint":"https://example.com/v1/chat/completions","model":"demo","billing_mode":"own_key"}
+        reply = self.client.post("/api/chat/custom",json=custom,headers={"X-Chat-Api-Key":"test-only"})
+        self.assertEqual(reply.json["error_code"],code)
+        self.assertEqual(self.rpc.call_count,2)
+
+    def test_prompt_guard_keeps_prose_and_normal_code(self):
+        for flag, text in [(True,"绘制金色天使，SVG 风格，纯白背景。"), (False,"ctx.lineTo(30, 40);"*20)]:
+            def invoke(*args, **kwargs):
+                yield text
+                return {"content":text,"usage":{}}
+            self.provider.side_effect = invoke
+            self.rpc.side_effect = [{"leader":True},{"request":{"status":"succeeded","reply":text}}]
+            self.client.post("/api/chat/messages",json={**self.payload,"prompt_edit":flag},
+                             headers={"Accept":"application/x-ndjson"}).get_data()
+            self.assertEqual(self.rpc.call_args.args[1]["p_result"],{"reply":text})
+
+    def test_provider_timeout_has_a_distinct_reason(self):
+        self.provider.side_effect = chat.models.TavernError("TAVERN_MODEL_TIMEOUT","timeout",504)
+        self.rpc.side_effect = [{"leader":True},{"request":{"status":"failed"}}]
+        self.client.post("/api/chat/messages",json=self.payload)
+        self.assertIsNone(self.rpc.call_args.args[1]["p_result"])
+        self.assertEqual(self.rpc.call_args.args[1]["p_error_code"],"AI_CHAT_TIMEOUT")
+
+    def test_long_stream_and_context_failure_are_distinct(self):
+        def slow(*args, **kwargs):
+            yield "前半段"
+            clock.return_value += 240
+            self.assertGreater(args[3], clock.return_value)
+            yield "后半段"
+            return {"content":"完整","usage":{}}
+        self.provider.side_effect = slow
+        self.rpc.side_effect = [{"leader":True},{"request":{"status":"succeeded","reply":"完整"}}]
+        with patch.object(chat.time,"monotonic",return_value=100) as clock:
+            result = self.client.post("/api/chat/messages",json=self.payload,headers={"Accept":"application/x-ndjson"})
+            self.assertEqual(json.loads(result.data.splitlines()[-1])["reply"],"完整")
+        self.provider.assert_called_once()
+        self.provider.side_effect = chat.models.TavernError("TAVERN_MODEL_CONTEXT_EXCEEDED","context",400)
+        self.rpc.side_effect = [{"leader":True},{"request":{"status":"failed"}}]
+        self.client.post("/api/chat/messages",json=self.payload)
+        self.assertEqual(self.rpc.call_args.args[1]["p_error_code"],"AI_CHAT_CONTEXT_EXCEEDED")
+
+    def test_partial_prompt_survives_timeout_without_second_submission(self):
+        def fail(*args, **kwargs):
+            yield "半段正常的文字"
+            raise chat.models.TavernError("TAVERN_MODEL_TIMEOUT","timeout",504)
+        self.provider.side_effect = fail
+        self.rpc.side_effect = [{"leader":True},{"request":{"status":"failed","error_code":"AI_CHAT_TIMEOUT"}}]
+        response = self.client.post("/api/chat/messages",json={**self.payload,"prompt_edit":True},
+                                    headers={"Accept":"application/x-ndjson"})
+        packets = [json.loads(line) for line in response.data.splitlines() if line]
+        self.assertEqual(packets[0]["text"],"半段正常的文字")
+        self.assertEqual(packets[-1]["error_code"],"AI_CHAT_TIMEOUT")
+        self.provider.assert_called_once()
+
     def test_reasoning_effort(self):
         models = self.client.get("/api/chat/config").json["models"]
         self.assertEqual([m["label"] for m in models[:2]], ["GPT-6.3 Astra", "GPT-6.2 Sol"])

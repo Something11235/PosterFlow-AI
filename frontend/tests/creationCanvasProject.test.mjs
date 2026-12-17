@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connectCanvasNodes } from "../src/lib/creationCanvasProject.js";
-import { canvasNodeAtPoint, moveCanvasNode } from "../src/components/creationCanvasLayout.js";
+import { canvasNodeAtPoint, moveCanvasNode, canvasNodeBox, resizeCanvasNode, initialCanvasFields, placeBeside } from "../src/components/creationCanvasLayout.js";
 import {
   CANVAS_LOGIN_READY, confirmGuestCanvasLogin, forgetGuestCanvasLogin,
   readGuestCanvasLogin, rememberGuestCanvasForLogin,
@@ -106,4 +106,34 @@ test("a guest handoff can only bind the account explicitly confirmed in this tab
   forgetGuestCanvasLogin();
   confirmGuestCanvasLogin("user-two");
   assert.equal(readGuestCanvasLogin(), null);
+});
+
+test("all six legacy cards resize around the opposite anchor and keep sizes when moved", () => {
+  const project = initialCanvasFields();
+  for (const n of project.nodes) {
+    const box = canvasNodeBox(n);
+    assert.equal(box.width, 226);
+    for (const edge of ["n","e","s","w","nw","ne","sw","se"]) {
+      const dx = edge.includes("w") ? -75 : 75;
+      const dy = edge.includes("n") ? -46 : 46;
+      const r = resizeCanvasNode(n, edge, dx, dy);
+      assert.equal(r.x, n.x - (edge.includes("w") ? 75 : 0));
+      assert.equal(r.y, n.y - (edge.includes("n") ? 46 : 0));
+      assert.equal(r.width, box.width + (/[we]/.test(edge) ? 75 : 0));
+      assert.equal(r.height, box.height + (/[ns]/.test(edge) ? 46 : 0));
+      const moved = moveCanvasNode({nodes:[{...n, ...r}]}, n.id, 42, 20);
+      assert.deepEqual(canvasNodeBox(moved.nodes[0]), {...r,x:r.x+42,y:r.y+20});
+    }
+    const small = resizeCanvasNode(n, "nw", 4000, 4000);
+    assert.equal(small.x+small.width,n.x+226);
+    assert.equal(small.y+small.height,n.y+box.height);
+    assert.ok(small.height >= 144 && small.width >= 168);
+  }
+});
+
+test("a follow-up node clears enlarged cards", () => {
+  const n = {type:"video",x:0,y:0,width:420};
+  const other = {...n,x:480,height:510};
+  const next = placeBeside([n,other], n, {type:"audio",x:0,y:0});
+  assert.ok(next.x > 420 && next.y > 510);
 });

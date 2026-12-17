@@ -182,6 +182,13 @@ class CanvasTextTests(unittest.TestCase):
                 )
                 self.assertLessEqual(reserve["p_input_bound"], 125000)
 
+    def test_prompt_writer_rejects_drawing_in_valid_json(self):
+        self.content = json.dumps({"prompt": "path('M44 124 Q57 116 65 145 L73 213Z',gold);" * 8})
+        response = self.post("prompt", mode="polish", target="video", text="月下")
+        self.assertEqual(response.json["error"]["code"], "CANVAS_AI_RESULT_INVALID")
+        self.assertIsNone(self.db.call_args.args[1]["p_result"])
+        self.model.assert_called_once()
+
     def test_invalid_model_output_and_provider_failure_finalize_with_refund(self):
         response = self.post("storyboard", script="一张桌子", shot_count=2)
         self.assertEqual(response.json["error"]["code"], "CANVAS_AI_RESULT_INVALID")

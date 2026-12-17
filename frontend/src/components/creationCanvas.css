@@ -151,7 +151,7 @@
 .cc-subtitle-preview pre { max-height: 180px; margin: 6px 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .cc-track-label { display: block; margin: 7px 9px 0; color: #d0adcb; font-size: 12px; }
 .cc-audio-outputs select { margin-left: 6px; color: #edf3fa; background: #182638; }
-.cc-port { position: absolute; top: 72px; width: 28px; height: 28px; padding: 0; z-index: 2; display: grid; place-items: center; touch-action: none; }
+.cc-port { position: absolute; top: calc(50% - 14px); width: 28px; height: 28px; padding: 0; z-index: 2; display: grid; place-items: center; touch-action: none; }
 .cc-port.cc-in { left: -15px; }.cc-port.cc-out { right: -15px; }
 .cc-port i { width: 10px; height: 10px; border: 2px solid var(--cc-node-color); border-radius: 50%; background: #162536; box-shadow: 0 0 0 2px #101824; }
 .cc-port.cc-out i { background: var(--cc-node-color); }
