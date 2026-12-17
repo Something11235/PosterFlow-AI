@@ -1,10 +1,11 @@
+import io
 import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from flask import Flask
-from backend import chat_routes as chat
+from backend import chat_routes as chat, tavern_routes as transport
 
 
 class ChatTests(unittest.TestCase):
@@ -189,3 +190,68 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/chat/messages",json=self.payload).json["status"],"failed")
         self.assertIsNone(self.rpc.call_args.args[1]["p_result"])
         self.assertEqual(self.rpc.call_args.args[1]["p_error_code"],"AI_CHAT_RESULT_INVALID")
+
+
+class ChatStreamTransportTests(unittest.TestCase):
+    """Exercise the real parser and payment boundary with an in-memory upstream."""
+
+    def run_stream(self, wire, *, custom=False, content_type="text/event-stream"):
+        connection = Mock()
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.isclosed.return_value = False
+        response.getheader.return_value = content_type
+        response.read1.side_effect = io.BytesIO(wire).read1
+        args = ("https://example.com/v1/chat/completions", "fixture", {"stream": True}, True)
+        with patch.object(transport, "resolve_public_host", return_value=["8.8.8.8"]), \
+             patch.object(transport, "PinnedConnection", return_value=connection), patch.object(chat, "rpc") as rpc:
+            rpc.side_effect = lambda op, params: {"request": params}
+            work = chat.custom_reply(*args) if custom else chat.complete({}, *args)
+            parts = []
+            try:
+                while True:
+                    parts.append(next(work) or "")
+            except StopIteration as done:
+                result = done.value
+            connection.request.assert_called_once()
+            connection.close.assert_called_once()
+            if custom:
+                rpc.assert_not_called()
+            else:
+                rpc.assert_called_once()
+                self.assertEqual(rpc.call_args.args[0], "finish")
+            return "".join(parts), result
+
+    def test_many_small_events_can_exceed_the_old_wire_limit(self):
+        def event(data):
+            return ("data: " + json.dumps(data, ensure_ascii=False) + "\r\n\r\n").encode()
+        fragment = event({"id": "x" * 200, "choices": [{"delta": {"content": "文"}}]})
+        wire = (fragment * 8084 + event({"choices":[{"delta":{}, "finish_reason":"stop"}]})
+                + event({"choices":[], "usage":{"prompt_tokens":10, "completion_tokens":3150,
+                                                "total_tokens":3160}}) + b"data: [DONE]\n\n")
+        self.assertGreater(len(wire), transport.MAX_RESPONSE_BYTES)
+        for custom in (True, False):
+            text, result = self.run_stream(wire, custom=custom)
+            self.assertEqual(text, "文" * 8084)
+            if custom:
+                self.assertEqual(result["reply"], text)
+            else:
+                self.assertEqual(result["p_result"]["reply"], text)
+                self.assertIsNone(result["p_error_code"])
+                self.assertEqual(result["p_usage"]["output_tokens"], 3150)
+
+    def test_single_event_and_buffered_json_are_still_bounded(self):
+        huge = b"x" * (transport.MAX_RESPONSE_BYTES + 1)
+        for wire in [b"data: " + huge, (b"data: " + huge[:4096] + b"\n") * 513]:
+            _, result = self.run_stream(wire)
+            self.assertIsNone(result["p_result"])
+            self.assertEqual(result["p_error_code"], "AI_CHAT_EVENT_TOO_LARGE")
+        raw = json.dumps({"choices":[{"message":{"content":"ok"}}], "padding":huge.decode()}).encode()
+        _, result = self.run_stream(raw, content_type="application/json")
+        self.assertIsNone(result["p_result"])
+
+    def test_premature_eof_is_not_a_success_or_a_timeout(self):
+        text, result = self.run_stream(b'data: {"choices":[{"delta":{"content":"start"}}]}\n\n')
+        self.assertEqual(text, "start")
+        self.assertIsNone(result["p_result"])
+        self.assertEqual(result["p_error_code"], "AI_CHAT_RESPONSE_INTERRUPTED")

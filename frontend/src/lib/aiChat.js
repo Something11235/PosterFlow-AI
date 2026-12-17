@@ -368,7 +368,7 @@ export async function chatRequest(headers, rid, body, onDelta, connection) {
       const event = JSON.parse(line);
       if (event.type === "delta") { text += event.text; onDelta(text); }
       if (event.type === "done") return event;
-      if (event.type === "error") throw new Error(event.message);
+      if (event.type === "error") throw Object.assign(new Error(event.message), {rejected:own});
     }
   }
   throw new Error("连接中断，请查询原消息。");

@@ -159,7 +159,7 @@ def custom_reply(endpoint, key, body, streaming, prompt_edit=False):
     deadline = time.monotonic() + CHAT_TIMEOUT
 
     def invoke(options):
-        return read_reply(models.provider_reply(endpoint, key, options, deadline), prompt_edit)
+        return read_reply(models.provider_reply(endpoint, key, options, deadline, incremental_chat=True), prompt_edit)
 
     try:
         try:
@@ -191,7 +191,7 @@ def complete(ids, endpoint, key, body, streaming, prompt_edit=False):
 
     def invoke(options):
         work = models.provider_reply(endpoint, key, options, deadline,
-                                     usage_reader=models.ppt_usage, model_fallback=True)
+                                     usage_reader=models.ppt_usage, model_fallback=True, incremental_chat=True)
         return read_reply(work, prompt_edit)
 
     try:
@@ -217,6 +217,10 @@ def complete(ids, endpoint, key, body, streaming, prompt_edit=False):
         usage = error.usage
         if error.code == "TAVERN_MODEL_TIMEOUT" or time.monotonic() >= deadline:
             reason = "AI_CHAT_TIMEOUT"
+        elif error.code == "TAVERN_EVENT_TOO_LARGE":
+            reason = "AI_CHAT_EVENT_TOO_LARGE"
+        elif error.code == "TAVERN_RESULT_UNKNOWN":
+            reason = "AI_CHAT_RESPONSE_INTERRUPTED"
         elif error.code == "TAVERN_MODEL_CONTEXT_EXCEEDED":
             reason = "AI_CHAT_CONTEXT_EXCEEDED"
         else:

@@ -356,14 +356,6 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       const result = await chatRequest(authHeaders, turn.rid, recover ? null : {
         model, messages:prepared.messages, reasoning_effort:effort, prompt_edit:prepared.promptEdit
       }, receive, !recover && custom ? profile : undefined);
-      if (!turn.custom && result.status === "failed" && result.error_code === "AI_CHAT_TIMEOUT") {
-        save({...turn, incomplete, pending:false, error:"模型响应超时，预留积分已释放。可恢复输入后降低思考强度或切换模型。"});
-        return;
-      }
-      if (!turn.custom && result.status === "failed" && result.error_code === "AI_CHAT_CONTEXT_EXCEEDED") {
-        save({...turn, incomplete, pending:false, error:"对话超过模型的上下文上限，预留积分已释放。请减少附件或新建对话。"});
-        return;
-      }
       if (result.error_code === "AI_CHAT_PROMPT_MISMATCH") {
         const billing = turn.custom ? "请核对自定义服务用量。" : "本次预留积分已释放。";
         save({...turn, incomplete:undefined, pending:false, error:"模型返回了绘图代码，未生成可用的提示词。" + billing + "可恢复输入后重试或切换模型。"});
@@ -373,7 +365,13 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       if (result.status === "succeeded" && result.reply) {
         save({...turn, incomplete:undefined, pending:false, reply:result.reply, charge:result.billing?.charged_credits});
       } else if (result.status === "failed" || result.status === "succeeded") {
-        save({...turn, incomplete, pending:false, error: result.status === "failed" ? "生成失败，已释放预留积分。" : "回复已过期，无法恢复。"});
+        const reason = {
+          AI_CHAT_TIMEOUT: "模型响应超时，可降低思考强度或切换模型。",
+          AI_CHAT_CONTEXT_EXCEEDED: "对话超过模型的上下文上限，请减少附件或新建对话。",
+          AI_CHAT_EVENT_TOO_LARGE: "服务返回的单个数据包过大，回复已中止。",
+          AI_CHAT_RESPONSE_INTERRUPTED: "连接中断或服务未返回完整回复。",
+        }[result.error_code] || "生成失败。";
+        save({...turn, incomplete, pending:false, error: result.status === "failed" ? reason + "预留积分已释放。" : "回复已过期，无法恢复。"});
       } else setNotice("仍在生成，稍后可查询原消息。");
     } catch (err) {
       if (turn.custom) {

@@ -18,14 +18,14 @@ from werkzeug.exceptions import RequestEntityTooLarge
 try:
     from backend.music_provider import safe_media_url
     from backend.tavern_pricing import get_tavern_pricing
-    from backend.tavern_stream import completion_deltas, run_without_deltas, stream_response
+    from backend.tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, stream_response
     from backend.tavern_platform import (TavernPlatformError, clean_usage, platform_available, platform_chat,
                                          register_platform_routes)
     from backend.supabase_service import SupabaseError
 except ModuleNotFoundError:
     from music_provider import safe_media_url
     from tavern_pricing import get_tavern_pricing
-    from tavern_stream import completion_deltas, run_without_deltas, stream_response
+    from tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, stream_response
     from tavern_platform import (TavernPlatformError, clean_usage, platform_available, platform_chat,
                                  register_platform_routes)
     from supabase_service import SupabaseError
@@ -294,7 +294,8 @@ def stream_chat(endpoint, key, body):
     return (yield from provider_reply(endpoint, key, body, deadline))
 
 
-def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fallback=False, structured=False):
+def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fallback=False, structured=False,
+                   incremental_chat=False):
     read_usage = usage_reader or normalize_usage
     parsed = validate_endpoint(endpoint)
     def remaining():
@@ -355,21 +356,31 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
             rejected = reason == "rejected" or response.status in (400, 401, 403, 404, 422, 429)
             message = "对话服务未接受请求，请检查 Key、模型权限和参数。" if rejected else "对话服务结果暂未确认，请核对服务记录，不要重复发送。"
             raise TavernError("TAVERN_REQUEST_REJECTED" if rejected else "TAVERN_RESULT_UNKNOWN", message, 502, not rejected)
+
+        sse = body["stream"] and response.getheader("Content-Type", "").partition(";")[0].strip().lower() == "text/event-stream"
+        # AI chat can have thousands of small events, each repeating metadata.
+        # Only parsed SSE may discard earlier bytes. JSON still buffers the whole response.
+        per_event = sse and incremental_chat
+
         def chunks():
             length = 0
             while not response.isclosed():
                 transport.settimeout(remaining())
-                chunk = response.read1(min(65536, MAX_RESPONSE_BYTES + 1 - length))
+                chunk = response.read1(65536 if per_event else min(65536, MAX_RESPONSE_BYTES + 1 - length))
                 if not chunk:
                     break
-                length += len(chunk)
-                if length > MAX_RESPONSE_BYTES:
-                    raise TavernError("TAVERN_RESPONSE_INVALID", "对话响应超过读取上限，请核对服务记录，不要重复发送。", 502, True)
+                if not per_event:
+                    length += len(chunk)
+                    if length > MAX_RESPONSE_BYTES:
+                        raise TavernError("TAVERN_RESPONSE_INVALID", "对话响应超过读取上限，请核对服务记录，不要重复发送。", 502, True)
                 yield chunk
             remaining()
 
-        if body["stream"] and response.getheader("Content-Type", "").partition(";")[0].strip().lower() == "text/event-stream":
-            return (yield from completion_deltas(chunks(), read_usage, MAX_RESPONSE_CHARS, invalid_reply, structured=structured))
+        if sse:
+            return (yield from completion_deltas(
+                chunks(), read_usage, MAX_RESPONSE_CHARS, invalid_reply, structured=structured,
+                max_event_bytes=MAX_RESPONSE_BYTES if per_event else None,
+            ))
         payload = json.loads(b"".join(chunks()))
         # Usage is independent of a displayable reply. Providers can consume
         # tokens yet return empty content (for example, an exhausted output
@@ -400,6 +411,8 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
         return {"content": content, "usage": usage}
     except TavernError:
         raise
+    except StreamEventTooLarge:
+        raise TavernError("TAVERN_EVENT_TOO_LARGE", "服务返回的单个数据包过大，请核对服务记录。", 502, True) from None
     except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError) as exc:
         if model_fallback and (isinstance(exc, TimeoutError) or (
             isinstance(exc, (OSError, http.client.HTTPException)) and time.monotonic() >= deadline

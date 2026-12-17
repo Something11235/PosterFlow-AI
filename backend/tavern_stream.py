@@ -10,18 +10,31 @@ class IncompleteStream(ValueError):
     """The provider didn't deliver a complete chat completion."""
 
 
-def sse_data(chunks):
+class StreamEventTooLarge(ValueError):
+    """One provider event exceeded the parser's working buffer."""
+
+
+def sse_data(chunks, *, max_event_bytes=None):
     # UTF-8 characters, CRLF pairs, and event boundaries can all span reads.
     decoder = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8-sig")(), translate=True)
     line_parts, fields = [], []
 
     def lines():
+        # Limit one event before buffering it, even with no newline or with
+        # multiple data: lines. A blank line releases the previous event.
+        event_bytes = 0
         for chunk in chunks:
-            segments = decoder.decode(chunk).split("\n")
-            line_parts.append(segments[0])
-            for segment in segments[1:]:
-                yield "".join(line_parts)
-                line_parts[:] = [segment]
+            for i, segment in enumerate(decoder.decode(chunk).split("\n")):
+                if i:
+                    line = "".join(line_parts)
+                    line_parts.clear()
+                    event_bytes = event_bytes + 1 if line else 0
+                    yield line
+                if max_event_bytes is not None:
+                    event_bytes += len(segment.encode("utf-8"))
+                    if event_bytes > max_event_bytes:
+                        raise StreamEventTooLarge()
+                line_parts.append(segment)
         tail = decoder.decode(b"", final=True)
         if tail.endswith("\n"):
             yield "".join(line_parts) + tail[:-1]
@@ -37,13 +50,14 @@ def sse_data(chunks):
             yield None  # a content-free keepalive
 
 
-def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, structured=False):
+def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, structured=False,
+                      max_event_bytes=None):
     text, size = [], 0
     final_usage = None
     finished_choice = False
     finish_reason = None
     refused = False
-    for event in sse_data(chunks):
+    for event in sse_data(chunks, max_event_bytes=max_event_bytes):
         if event is None:
             yield None
             continue
