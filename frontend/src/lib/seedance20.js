@@ -1,3 +1,5 @@
+import { videoCost } from './videoPricing.js';
+
 export const SEEDANCE20='seedance-2.0';
 export const SEEDANCE20_FAST='seedance-2.0-fast';
 export const isSeedance20=model=>[SEEDANCE20,SEEDANCE20_FAST].includes(model);
@@ -16,12 +18,20 @@ export function buildSeedance20(values){
   return body;
 }
 
-export function seedance20Quote(values,references=[]){
-  const body=buildSeedance20(values),refMs=references.filter(r=>r.kind==='video').reduce((n,r)=>n+(r.duration_ms || 0),0);
-  const rates=body.model===SEEDANCE20_FAST?{'480p':[39840,23680],'720p':[85600,51280]}:{'480p':[66000,40000],'720p':[142000,85840],'1080p':[354400,215680],'4k':[722000,444320]};
-  const rate=rates[body.resolution][refMs?1:0];
-  if(!Number.isInteger(refMs)||refMs<0)throw new Error('参考视频时长尚未校验。');
-  const nanoUsd=(body.duration*1000+refMs)*rate;
-  const halves=Math.ceil(nanoUsd*1680/(38*1e9)),reserved=Math.ceil(nanoUsd*1680*16/(38*1e9*10));
-  return {units:halves*5000,text:String(halves/2),reservedUnits:reserved*5000,reservedText:String(reserved/2),referenceSeconds:refMs/1000,generatedSeconds:body.duration};
+function quoteWithRates(body, references, rates) {
+  const videos = references.filter(r => r.kind === 'video');
+  if (videos.some(r => !Number.isSafeInteger(r.duration_ms) || r.duration_ms <= 0)) throw new Error('参考视频时长尚未校验。');
+  const refMs = videos.reduce((n,r) => n + r.duration_ms, 0);
+  const tier = body.resolution.toUpperCase() + (refMs ? '-input' : '');
+  const estimate = videoCost(body.model, rates, { tier, outputMs: body.duration * 1000, referenceMs: refMs });
+  return { ...estimate, referenceSeconds: refMs / 1000, generatedSeconds: body.duration };
+}
+
+export function seedance20Quote(values, references=[], rates) {
+  const body = buildSeedance20(values);
+  return quoteWithRates(body, references, rates);
+}
+
+export function seedanceMiniQuote(body, references=[], rates) {
+  return quoteWithRates(body, references, rates);
 }

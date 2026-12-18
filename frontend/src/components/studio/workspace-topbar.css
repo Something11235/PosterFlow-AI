@@ -29,7 +29,8 @@
 .workspace-topbar-toggle:hover { background: #1c2b40; color: #edf5ff; }
 .workspace-topbar-toggle:focus-visible { outline: 2px solid #91baff; outline-offset: -2px; }
 .workspace-topbar[data-folded="true"] .workspace-topbar-toggle {
-  width: 100%;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 26px;
   margin: 0;
   border: 0;

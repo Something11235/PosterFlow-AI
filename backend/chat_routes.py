@@ -7,12 +7,15 @@ import uuid
 from flask import Blueprint, jsonify, request
 
 try:
-    from backend import ppt_routes as models
+    from backend import ppt_routes as models, spatial_projects as spatial
+    from backend.image_analysis import INPUT_BOUND as VISION_BOUND, prepare_jpeg
     from backend.prompt_output import drawing_code
     from backend.supabase_service import SupabaseGateway, SupabaseError
     from backend.tavern_stream import stream_response, run_without_deltas
 except ModuleNotFoundError:
     import ppt_routes as models
+    import spatial_projects as spatial
+    from image_analysis import INPUT_BOUND as VISION_BOUND, prepare_jpeg
     from prompt_output import drawing_code
     from supabase_service import SupabaseGateway, SupabaseError
     from tavern_stream import stream_response, run_without_deltas
@@ -34,6 +37,7 @@ ERRORS = {
     "AI_CHAT_PENDING_LIMIT": (429, "已有三条消息处理中，请稍后再试。"),
     "AI_CHAT_REQUEST_CONFLICT": (409, "消息编号已使用，请查询原消息。"),
     "AI_CHAT_NOT_FOUND": (404, "未查询到这条消息。"),
+    "STUDIO_PROJECT_INVALID": (400, "请检查创作要求、参考图和当前工程数据。"),
     "AI_CHAT_INPUT_INVALID": (400, "请检查模型和消息内容，过长的对话可另开新对话。"),
     "AI_CHAT_MODEL_UNAVAILABLE": (503, "此模型暂不可用，请稍后再试。"),
     "AI_CHAT_CUSTOM_INVALID": (400, "请检查中转站地址、API Key 和模型 ID。"),
@@ -74,6 +78,8 @@ def prepare(data, *, custom=False):
         raise invalid
     if data.get("billing_mode", "platform") != ("own_key" if custom else "platform"):
         raise invalid
+    if "assistant" in data and (custom or "studio" in data or data["assistant"] != "blender"):
+        raise invalid
     model = data.get("model", None if custom else models.DEFAULT_MODEL)
     if custom and (not isinstance(model, str) or not model or len(model) > 200
                    or any(c.isspace() or not c.isprintable() for c in model)):
@@ -93,17 +99,35 @@ def prepare(data, *, custom=False):
         if not isinstance(text, str) or not text.strip() or "\x00" in text:
             raise invalid
         messages.append({"role": role, "content": text.strip()})
+    studio = data.get("studio")
+    if "studio" in data:
+        if (custom or model != spatial.MODEL or len(turns) != 1 or data.get("prompt_edit")
+                or len(messages[1]["content"]) > 6000):
+            raise ChatError("STUDIO_PROJECT_INVALID")
+        try:
+            messages[0]["content"] = spatial.brief(studio)
+        except (TypeError, ValueError, RecursionError):
+            raise ChatError("STUDIO_PROJECT_INVALID") from None
     try:
         bound = 1024 + sum(len(m["content"].encode()) + 80 for m in messages)
     except UnicodeError:
         raise invalid from None
+    if studio and "reference" in studio:
+        try:
+            image = prepare_jpeg(studio["reference"])
+        except ValueError:
+            raise ChatError("STUDIO_PROJECT_INVALID") from None
+        messages[1]["content"] = [{"type": "text", "text": messages[1]["content"]},
+                                  {"type": "image_url", "image_url": {"url": image}}]
+        bound += VISION_BOUND
     if bound > 240000:
         raise invalid
     if custom:
         # Leave provider-specific reasoning and output parameters to the user's model.
         return {"model": model, "messages": messages, "stream": False}, bound
     body = {"model": model, "messages": messages, "stream": False,
-            "max_tokens" if model == "deepseek-v4.1-flash" else "max_completion_tokens": OUTPUT_LIMIT}
+            "max_tokens" if model == "deepseek-v4.1-flash" else "max_completion_tokens":
+                spatial.OUTPUT[studio.get("format", studio["kind"])] if studio else OUTPUT_LIMIT}
     # Only an explicit "auto" defers to the provider. Hash the final settings.
     effort = data.get("reasoning_effort", "high")
     if effort != "auto":
@@ -185,7 +209,7 @@ def custom_error(error):
     return {"message": "自定义服务响应中断，请先核对中转站记录。"}
 
 
-def complete(ids, endpoint, key, body, streaming, prompt_edit=False):
+def complete(ids, endpoint, key, body, streaming, prompt_edit=False, studio=None):
     deadline = time.monotonic() + CHAT_TIMEOUT
     usage = reply = reason = None
 
@@ -210,7 +234,9 @@ def complete(ids, endpoint, key, body, streaming, prompt_edit=False):
                 or answer.get("finish_reason") == "content_filter"
                 or len(json.dumps(content, ensure_ascii=False).encode()) > 500000):
             raise ValueError()
-        reply = {"reply": content}
+        # Finalize only a complete, renderable document. Never charge for
+        # malformed model output, or run a second paid attempt automatically.
+        reply = {"reply": spatial.result(content, studio) if studio else content}
     except PromptMismatch:
         reason = "AI_CHAT_PROMPT_MISMATCH"
     except models.TavernError as error:
@@ -250,9 +276,14 @@ def create_chat_blueprint(server):
 
     @bp.get("/config")
     def config():
-        return jsonify(models=[dict(id=row["id"], label=row["label"], credits_per_million=row["credits_per_million"],
+        studio = {}
+        for kind, source_format in spatial.FORMATS.items():
+            for key, options in ((kind, {"kind": kind}), (source_format, {"kind": kind, "format": source_format})):
+                studio[key] = {"input_overhead": 1184 + len(spatial.brief(options).encode()),
+                               "output_bound": spatial.OUTPUT[key], "image_bound": VISION_BOUND}
+        return jsonify(studio=studio, models=[dict(id=row["id"], label=row["label"], credits_per_million=row["credits_per_million"],
                                     efforts=EFFORTS.get(row["id"], ()))
-                               for row in models.catalog()["models"]], default_model=models.DEFAULT_MODEL, default_effort="high")
+                               for row in models.catalog("ai_chat")["models"]], default_model=models.DEFAULT_MODEL, default_effort="high")
 
     @bp.get("/requests/<rid>")
     def recover(rid):
@@ -295,14 +326,23 @@ def create_chat_blueprint(server):
         except models.PptError:
             raise ChatError("AI_CHAT_MODEL_UNAVAILABLE") from None
         digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
-        result = rpc("begin", {**ids, "p_kind": "chat", "p_model": body["model"],
-                               "p_fingerprint": digest, "p_input_bound": bound, "p_output_bound": OUTPUT_LIMIT})
+        # Classify once at reservation, including failures and disconnected clients.
+        # Studio kind/format have already passed spatial.brief in prepare().
+        studio = data.get("studio")
+        if studio:
+            kind = studio["kind"] + ("_free" if "format" in studio and not studio.get("demo") else "_demo")
+        else:
+            kind = "blender" if data.get("assistant") == "blender" else "chat"
+        result = rpc("begin", {**ids, "p_kind": kind, "p_model": body["model"],
+                               "p_fingerprint": digest, "p_input_bound": bound, "p_output_bound": body.get("max_completion_tokens", OUTPUT_LIMIT)})
         if not result.get("leader"):
             return jsonify(result["request"])
-        work = complete(ids, endpoint, key, body, streaming, prompt_edit)
+        work = complete(ids, endpoint, key, body, streaming, prompt_edit, studio)
         if streaming:
+            # Never send raw unvalidated model fragments into the editor.
+            progress = (lambda _: {"type": "delta", "text": "."}) if studio else None
             return stream_response(work, lambda _: {"message": ERRORS["AI_CHAT_DATABASE"][1]},
-                                   finish_on_disconnect=True)
+                                   finish_on_disconnect=True, delta_packet=progress)
         return jsonify(run_without_deltas(work))
 
     return bp

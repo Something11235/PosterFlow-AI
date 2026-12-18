@@ -201,7 +201,8 @@ export function storyboardItemSignature(project, nodeId) {
 
 export function getShotQuote(project, shot, kind, context = {}) {
   const node = project.nodes.find(n => n.id === shot[fieldsByKind[kind].node]);
-  let quote = { model: node?.model, options: canvasModelOptions(kind, context), controls: [] };
+  const billingMode = kind === "video" ? context.videoConnection?.mode : context.billingMode;
+  let quote = { billingMode, model: node?.model, options: canvasModelOptions(kind, context), controls: [] };
   try {
     if (!node) throw new Error("此镜头的生成节点已被移除，请先恢复节点。");
     const settings = canvasGenerationSettings({ kind, context, model: node.model, params: node.params });

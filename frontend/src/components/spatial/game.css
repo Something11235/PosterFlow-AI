@@ -1,0 +1,123 @@
+.pfsp-blank-game {
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:16px;text-align:center;background:radial-gradient(ellipse at center,#192d49,#0b1422 78%);
+}
+.pfsp-blank-game::before {
+  content:"";position:absolute;z-index:-1;inset:0;
+  background:radial-gradient(circle,#a3c6ff33 1px,transparent 1.5px) center/24px 24px;
+  mask-image:radial-gradient(ellipse,transparent 18%,#000 65%,transparent);
+}
+.pfsp-blank-game>svg {color:var(--sp-accent);}
+.pfsp-blank-game h2 {font-size:clamp(20px,3cqw,26px);font-weight:600;margin:14px 0 6px;}
+.pfsp-blank-game p {color:var(--sp-soft);font-size:14px;line-height:1.7;text-wrap:balance;margin:0;}
+.pfsp-blank-game .pfsp-inline {margin-top:22px;flex-wrap:wrap;justify-content:center;}
+.pfsp-blank-game button {border-radius:9px;padding:9px 14px;min-height:42px;}
+.pfsp-blank-game button:not(.pfsp-main) {border:1px solid #455e7f;background:#17273c;}
+.pfsp-blank-game button:not(.pfsp-main):hover {background:#263c58;}
+@media(max-width:740px) {
+  .pfsp-body>.pfsp-blank-game {height:auto;padding:30px 12px;}
+  .pfsp-blank-game>svg {height:40px;}
+  .pfsp-blank-game h2 {margin-top:8px;}
+  .pfsp-blank-game p {font-size:13px;}
+  .pfsp-blank-game .pfsp-inline {margin-top:16px;}
+  .pfsp-blank-game .pfsp-inline button {font-size:13px;padding-inline:12px;}
+}
+.pfsp-player {
+  display:flex;align-items:stretch;flex-direction:column;justify-content:center;
+  gap:16px;padding:clamp(12px,2vw,32px);
+  background:radial-gradient(ellipse at 48% 40%,#273958,#0d1728 65%,#0a121e);user-select:none;
+}
+.pfsp-public.pfsp-player {border-radius:12px;height:clamp(350px,60dvh,720px);}
+.pfsp-game-top,.pfsp-game-controls,.pfsp-stats,.pfsp-stats span,.pfsp-pad {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.pfsp-game-top strong {font-size:15px;letter-spacing:.02em;}
+.pfsp-stats {font-size:13px;gap:18px;color:#d8e6f9;font-variant-numeric:tabular-nums;}
+.pfsp-stats span {gap:6px;}
+.pfsp-stats span:first-child svg {color:#ff7f9d;fill:currentColor;}
+.pfsp-stats span:nth-child(2) svg {color:#fbd880;}
+.pfsp-screen {
+  min-height:0;min-width:0;flex:0 1 auto;width:100%;aspect-ratio:5/3;display:grid;place-items:center;container-type:size;
+}
+.pfsp-game-frame {
+  position:relative;width:min(100cqw,166.666cqh);aspect-ratio:5/3;overflow:hidden;
+  border-radius:13px;box-shadow:0 0 0 1px #657ca566,0 18px 45px #070c173d;
+}
+.pfsp-player canvas {width:100%;height:100%;display:block;cursor:pointer;touch-action:manipulation;outline:none;}
+.pfsp-game-frame:focus-within {box-shadow:0 0 0 2px #a1caff88,0 18px 45px #070c173d;}
+.pfsp-player .is-editing {cursor:crosshair;touch-action:none;}
+.pfsp-ended {display:flex;align-items:center;justify-content:center;flex-direction:column;gap:18px;
+  position:absolute;inset:0;background:#020b1e87;backdrop-filter:blur(5px);}
+.pfsp-ended strong {font-size:clamp(20px,4cqw,38px);}
+.pfsp-game-controls p {margin:0;color:var(--sp-soft);font-size:13px;line-height:1.6;}
+.pfsp-game-controls .pfsp-error {color:#ffd396;}
+.pfsp-game-controls .pfsp-inline {flex-shrink:0;}
+.pfsp-player .pfsp-main {color:#12223b;background:var(--sp-accent);font-size:14px;padding:9px 16px;border-radius:8px;font-weight:600;}
+.pfsp-player .pfsp-main:hover:enabled {background:#cee6ff;}
+.pfsp-game-controls .pfsp-tool {padding:0 6px;}
+.pfsp-pad {display:none;}
+.pfsp-game-tools .pfsp-segment {display:grid;grid-template-columns:repeat(3,1fr);margin-top:12px;}
+.pfsp-game-tools .pfsp-segment button {padding-inline:0;white-space:nowrap;}
+.pfsp-game-tools input[type=color] {width:64%;height:30px;cursor:pointer;border-radius:6px;}
+.pfsp-game-tools .pfsp-brightness {margin-top:14px;gap:12px;}
+.pfsp-sound .pfsp-inline button {padding:5px 10px;min-height:32px;font-size:13px;border-radius:7px;color:#b2d2ff;background:#1a304b;}
+.pfsp-sound .pfsp-inline button:hover:enabled,.pfsp-sound .pfsp-inline button[aria-pressed=true] {color:white;background:#294c76;}
+.pfsp-game .pfsp-example .pfsp-idea-fill {border-radius:10px 10px 0 0;}
+.pfsp-game .pfsp-example-play,.pfsp-sheet .pfsp-example-play {
+  min-height:33px; gap:5px; font-size:12px; color:#afd1ff; background:#132033;
+  border:1px solid #33455b; border-radius:8px; padding:4px 10px; white-space:nowrap;
+}
+.pfsp-game .pfsp-example>.pfsp-example-play {width:100%;padding-inline:2px;border-top:0;border-radius:0 0 10px 10px;}
+:is(.pfsp-game,.pfsp-sheet) .pfsp-example-play:hover {background:#213d5d;color:white;}
+.pfsp-trial-actions {display:flex;align-items:center;gap:8px;}
+.pfsp-trial-actions .pfsp-example-play {min-width:93px;min-height:38px;}
+@media(any-pointer:coarse) {
+  .pfsp-game .pfsp-example>.pfsp-example-play {min-height:40px;}
+}
+@media(max-width:420px) {
+  .pfsp-sheet .pfsp-trial-actions+.pfsp-main {font-size:13px;padding-inline:11px;}
+}
+.pfsp-sound .pfsp-brightness output {width:62px;color:var(--sp-soft);white-space:nowrap;}
+.pfsp-brushes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px;}
+.pfsp-brushes button {font-size:13px;background:#192636;border:1px solid #2f425b;height:39px;border-radius:8px;}
+.pfsp-brushes button[aria-pressed=true],.pfsp-brushes button:hover {background:#213b5e;border-color:#87b6fa;}
+@media(max-width:1023px) {
+  .pfsp-body>.pfsp-player {height:clamp(358px,calc(60vw + 178px),680px);}
+  .pfsp-player {gap:9px;padding:10px 14px;}
+  .pfsp-game-tools {max-width:640px;margin:auto;}
+  .pfsp-public.pfsp-player {height:clamp(346px,calc(60vw + 162px),580px);}
+}
+@media(any-pointer:coarse), (max-width:740px) {
+  .pfsp-pad {display:flex;justify-content:center;gap:10px;}
+  .pfsp-pad button {touch-action:none;flex:1;max-width:100px;min-height:44px;background:#92baff1c;border:1px solid #92baff4d;border-radius:12px;}
+  .pfsp-pad button:active {background:#aaccff59;}
+  .pfsp-player:not(:has(.is-editing)) canvas {touch-action:none;}
+}
+@container (max-width:540px) {
+  .pfsp-player .pfsp-main {font-size:12px;white-space:nowrap;padding:9px 11px;}
+  .pfsp-game-controls {flex-direction:column;gap:6px;}
+  .pfsp-game-controls p {font-size:11px;text-align:center;}
+  .pfsp-game-top strong {font-size:12px;}
+  .pfsp-stats {font-size:11px;gap:9px;}
+  .pfsp-stats span {gap:4px;}
+  .pfsp-stats svg {width:13px;}
+  .pfsp-game-frame {border-radius:8px;}
+}
+@media (max-height:530px) and (orientation:landscape) {
+  .pfsp-player:is(.is-full,:fullscreen) {padding:4px 10px;gap:5px;}
+  .pfsp-player:is(.is-full,:fullscreen) .pfsp-pad {position:absolute;bottom:4px;inset-inline:64px;justify-content:space-between;}
+  .pfsp-player:is(.is-full,:fullscreen) .pfsp-game-controls {position:absolute;right:8px;top:50px;flex-direction:column;}
+  .pfsp-player:is(.is-full,:fullscreen) .pfsp-game-controls p {display:none;}
+  .pfsp-player:is(.is-full,:fullscreen) .pfsp-game-controls .pfsp-inline {flex-direction:column;}
+  .pfsp-player:is(.is-full,:fullscreen) .pfsp-main {font-size:12px;padding:7px;}
+}
+
+.pfsp-sheet:has(.pfsp-trial) {width:min(1000px,96vw);max-height:96dvh;}
+.pfsp-sheet>section:has(>.pfsp-trial) {padding:10px;}
+.pfsp-sheet:has(.pfsp-trial) header {margin:0 0 8px;padding-left:8px;}
+.pfsp-trial .pfsp-public {max-height:calc(96dvh - 66px);}
+@media (max-height:530px) and (orientation:landscape) {
+  .pfsp-trial .pfsp-player {padding:3px;gap:3px;}
+  .pfsp-trial .pfsp-game-controls p {display:none;}
+  .pfsp-trial .pfsp-pad {position:absolute;bottom:0;inset-inline:10px;justify-content:space-between;}
+}

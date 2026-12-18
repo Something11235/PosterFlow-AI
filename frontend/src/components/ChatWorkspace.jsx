@@ -6,6 +6,9 @@ import {useProfile} from "./useServiceProfile";
 import {clearProfile, writeProfile} from "../lib/serviceProfiles";
 import RememberService from "./RememberService";
 import "./chat-workspace.css";
+import ModelPicker from "./ModelPicker";
+import { recordModelUse } from "../lib/modelChoices";
+import { MODEL_WARNINGS, publishModelStatus, usePlatformStatus } from "../lib/modelBadges";
 
 const effortLabels = { none:"关闭", low:"低", medium:"中", auto:"模型默认", high:"高", xhigh:"超高", max:"最高" };
 
@@ -235,8 +238,9 @@ function ChatHistory({threads,onClose,onOpen,onDelete}) {
   </aside>;
 }
 
-export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLogin, onAccountRefresh}) {
-  const key = "posterflow.chat.v1:" + owner;
+export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLogin, onAccountRefresh, assistant}) {
+  const key = assistant?.historyKey ?? "posterflow.chat.v1:" + owner;
+  const context = assistant?.context;
   const profile = useProfile(owner,"chat");
   const custom = profile.mode === "own_key";
   const [settings,setSettings] = useState(false);
@@ -244,9 +248,9 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   const [selected, select] = useState(threads[0]?.id);
   const [models, setModels] = useState([]);
   const [model, setModel] = useState("gpt-6.3-astra");
-  const [format, setFormat] = useState("chat");
+  const [format, setFormat] = useState(assistant?.initial?.format || "chat");
   const [effort, setEffort] = useState("high");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(assistant?.initial?.text || "");
   const [files, setFiles] = useState([]);
   const [history, setHistory] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -260,10 +264,11 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   const pending = turns.at(-1)?.pending;
   const selectedModel = models.find(m => m.id === model);
   const ready = custom || Boolean(selectedModel?.credits_per_million);
+  const paused = usePlatformStatus(model, custom ? "own_key" : "platform") === "paused";
   const disabled = busy || reading;
   const hasHistory = turns.some(t=>t.reply);
   const available = chatBudget - (hasHistory ? historyReserve : 0);
-  const attached = useMemo(()=>fitAttachments({text:draft.trim(),format,files},available),[draft,format,files,available]);
+  const attached = useMemo(()=>fitAttachments({text:draft.trim(),format,files,context},available),[draft,format,files,context,available]);
 
   useEffect(() => {
     if (custom) return;
@@ -321,12 +326,17 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     finally { setReading(false); }
   }
   async function send(recover = false) {
-    if (!signedIn) { onLogin(); return; }
+    if (!signedIn) {
+      if (assistant) onLogin({text:draft,format});
+      else onLogin();
+      return;
+    }
+    if (!recover && paused) { setNotice(MODEL_WARNINGS.paused.detail); return; }
     if (lock.current || disabled || (!recover && (!draft.trim() || pending || !ready))) return;
     if (custom && !recover) {
       try { chatConnection(profile); } catch { setSettings(true); return; }
     }
-    const prepared = recover ? null : prepareContext(turns,{text:draft.trim(),format,files});
+    const prepared = recover ? null : prepareContext(turns,{text:draft.trim(),format,files,context});
     if (!recover && !prepared) { setNotice("附件超过消息容量，请减少文件再试。"); return; }
     lock.current = true;
     setBusy(true); setNotice("");
@@ -350,11 +360,13 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       setThreads(prev => [updated, ...prev.filter(t => t.id !== id)].slice(0,30));
     }
     if (!recover) {
+      if (!custom) recordModelUse(owner, "platform", model);
       save(turn); select(id); setDraft(""); setFiles([]);
     }
     try {
       const result = await chatRequest(authHeaders, turn.rid, recover ? null : {
-        model, messages:prepared.messages, reasoning_effort:effort, prompt_edit:prepared.promptEdit
+        model, messages:prepared.messages, reasoning_effort:effort, prompt_edit:prepared.promptEdit,
+        ...(!custom && assistant?.kind ? {assistant:assistant.kind} : {})
       }, receive, !recover && custom ? profile : undefined);
       if (result.error_code === "AI_CHAT_PROMPT_MISMATCH") {
         const billing = turn.custom ? "请核对自定义服务用量。" : "本次预留积分已释放。";
@@ -376,6 +388,13 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     } catch (err) {
       if (turn.custom) {
         save({...turn,incomplete,pending:false,error:err.rejected?err.message:"自定义服务响应中断，请先核对中转站记录。"});
+      } else if (!recover && err.code === "MODEL_PAUSED") {
+        // The server caught a change before the next client refresh. Leave the
+        // original input intact and remove only this unsubmitted local turn.
+        publishModelStatus(turn.model, "paused");
+        setThreads(prev => prev.flatMap(t => t.id !== id ? [t] : prior.length ? [{...t, turns:prior}] : []));
+        if (!prior.length) select(null);
+        setDraft(current => current || draft); setFiles(files); setNotice(MODEL_WARNINGS.paused.detail);
       } else if (err.rejected && !recover) {
         save({...turn, pending:false, error:err.message});
       } else {
@@ -387,7 +406,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     }
   }
   return <section className="ai-chat">
-    <header><h1><MessageCircle/>AI 对话</h1>
+    <header>{!assistant && <h1><MessageCircle/>AI 对话</h1>}
       <button className="chat-service-toggle" aria-label="对话服务" title="对话服务" disabled={disabled} onClick={()=>{setHistory(false);setSettings(true);}}>
         <Settings2/><span>{custom?"自定义 API":"对话服务"}</span>
       </button>
@@ -402,11 +421,13 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       if (selected === id) open();
     }}/>}
     <div className={"chat-body" + (turns.length ? "" : " empty")}>
-      {!turns.length ? <div className="chat-welcome">
+      {!turns.length ? (assistant ? assistant.welcome((text, type = "chat") => {
+        setDraft(text); setFormat(type); input.current?.focus();
+      }) : <div className="chat-welcome">
         <div className="chat-symbol"><MessageCircle/><i/></div>
         <h2>今天想聊点什么？</h2>
         <p>上传资料一起分析，或直接让我生成 PDF、网页和 Python 脚本。</p>
-      </div> : <div className="chat-log" ref={log}>
+      </div>) : <div className="chat-log" ref={log}>
         {turns.map(t => <article key={t.rid}>
           <div className="chat-question">{t.files?.length>3 ? <details><summary>{t.files.length} 个附件{t.files.some(f=>f.partial)?" · 包含摘录":""}</summary>
               {t.files.map((f,i)=><p key={i}>{f.name}{f.partial?"（部分）":""}</p>)}</details> :
@@ -426,6 +447,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
             }}>恢复输入</button></p> : <Answer admin={admin} turn={t}/>}
         </article>)}
       </div>}
+      {assistant?.controls({custom, format, disabled:disabled || !!pending})}
       <div className="chat-composer">
         {files.length>0 && <div className="chat-attachments">
           <div className="chat-actions"><small>{files.length} 个附件</small>
@@ -436,7 +458,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
             : attached.some(f=>f.partial) && <p role="status">标有「部分」的附件仅发送开头摘录。移除其他附件可增加可读篇幅。</p>}
         </div>}
         <textarea aria-label="输入消息" ref={input} maxLength={12000} rows={3} value={draft}
-          placeholder="输入消息，Shift + Enter 换行" onChange={e => setDraft(e.target.value)}
+          placeholder={assistant?.placeholder || "输入消息，Shift + Enter 换行"} onChange={e => setDraft(e.target.value)}
           onKeyDown={e => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !pending) { e.preventDefault(); send(); }
           }}/>
@@ -445,9 +467,9 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
           <button disabled={disabled || pending} aria-label="上传附件" title={"支持混合多选，每份最多 "+attachmentMB+" MB，按消息剩余容量提取文字"} onClick={() => upload.current.click()}><Paperclip/></button>
           {custom ? <button className="chat-model chat-own-model" disabled={disabled || pending} onClick={()=>setSettings(true)}>
             <span>自定义 API · {profile.model || "请配置"}</span>
-          </button> : <select className="chat-model" aria-label="对话模型" disabled={disabled || pending} value={model} onChange={e => { setModel(e.target.value); setEffort("high"); }}>
-            {models.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>}
+          </button> : <ModelPicker className="chat-model" aria-label="对话模型" disabled={disabled || Boolean(pending)} value={model}
+            options={models.map(m => ({value:m.id, label:m.label}))}
+            onChange={next => { setModel(next); setEffort("high"); }}/>}
           {!custom && selectedModel?.efforts?.length > 0 && <select className="chat-effort" aria-label="思考强度" title="思考强度越高，回复可能越慢，消耗的积分也可能越多。"
             disabled={disabled || pending} value={effort} onChange={e => setEffort(e.target.value)}>
             <option value="auto">模型默认</option>
@@ -456,13 +478,13 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
           <select className={custom?"chat-own-format":undefined} aria-label="输出形式" disabled={disabled || pending} value={format} onChange={e => setFormat(e.target.value)}>
             {Object.entries(formats).map(([id,[label]]) => <option key={id} value={id}>{label}</option>)}
           </select>
-          <button className="chat-submit" disabled={disabled || (signedIn && !pending && (!draft.trim() || !ready || !attached))} onClick={() => send(Boolean(pending))} aria-label={!signedIn ? "登录" : pending ? "查询原消息" : "发送消息"}>
+          <button className="chat-submit" disabled={disabled || (signedIn && !pending && (paused || !draft.trim() || !ready || !attached))} onClick={() => send(Boolean(pending))} aria-label={!signedIn ? "登录" : pending ? "查询原消息" : "发送消息"}>
             {reading ? "读取中" : busy ? "生成中" : pending ? "查询原消息" : !signedIn ? "登录" : <ArrowUp/>}
           </button>
         </div>
       </div>
       {unsaved && <p role="alert">本机存储空间不足，最新对话未保存。</p>}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (paused || notice !== MODEL_WARNINGS.paused.detail) && <p role="status">{notice}</p>}
     </div>
   </section>;
 }

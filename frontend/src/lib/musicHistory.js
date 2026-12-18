@@ -7,11 +7,27 @@ export function cleanMusicHistoryParameters(parameters) {
     (typeof value === "boolean" || (typeof value === "string" && Array.from(value).length <= 6000))));
 }
 
+const labels = [["title", "标题"], ["prompt", "描述或歌词"], ["sound_prompt", "音乐描述"], ["lyrics", "歌词"], ["style", "风格"], ["negative_tags", "排除风格"]];
 export function musicHistorySnapshot(parameters) {
   const clean = cleanMusicHistoryParameters(parameters);
-  const labels = [["title", "标题"], ["prompt", "描述或歌词"], ["sound_prompt", "音乐描述"], ["lyrics", "歌词"], ["style", "风格"], ["negative_tags", "排除风格"]];
   const operation = { inspo: "参考音频创作", upload_cover: "音频改编", flow_cover: "Flow 音频改编" }[clean.operation];
   return { kind: "music", parameters: clean, prompt: [operation, ...labels.filter(([key]) => clean[key]).map(([key, label]) => `${label}：${clean[key]}`)].filter(Boolean).join("\n\n") || "纯音乐" };
+}
+
+// Legacy local works saved the combined description instead of individual text
+// fields. Decode only our own labelled format and leave plain descriptions alone.
+export function musicSnapshotFields(text) {
+  const values = {};
+  let previous;
+  for (const part of text.split("\n\n")) {
+    const field = labels.find(([, label]) => part.startsWith(label + "："));
+    if (field && !Object.hasOwn(values, field[0])) {
+      previous = field[0];
+      values[previous] = part.slice(field[1].length + 1);
+    } else if (previous) values[previous] += "\n\n" + part;
+    else if (!["参考音频创作", "音频改编", "Flow 音频改编"].includes(part)) return {};
+  }
+  return values;
 }
 
 export function restoreMusicHistory(item) {

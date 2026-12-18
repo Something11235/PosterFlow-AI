@@ -1,9 +1,11 @@
-"""Exact tavern quotes and conservative reservation estimates; no I/O."""
+"""Tavern metering bounds and examples. SQL prices and reserves each new request."""
 from decimal import Context, Decimal, ROUND_CEILING, localcontext
 
 try:
+    from backend.supplier_prices import supplier_prices
     from backend.credits import credit_amount
 except ModuleNotFoundError:
+    from supplier_prices import supplier_prices
     from credits import credit_amount
 
 
@@ -19,7 +21,7 @@ def _safe_count(value):
     return type(value) is int and 0 <= value <= MAX_SAFE_TOKENS
 
 
-def quote_tavern_credits(model, normalized_usage):
+def quote_tavern_credits(model, normalized_usage, rates=None):
     """Return a four-decimal quote, or None when actual usage is unpriceable.
 
     Confirmed input/output counts produce a quote. Unreported cache reads get
@@ -52,12 +54,13 @@ def quote_tavern_credits(model, normalized_usage):
         return None
     if reasoning is not None and (not _safe_count(reasoning) or reasoning > outgoing):
         return None
+    rates = rates or _RATES
     # Isolate precision/rounding from callers' Decimal contexts. All inputs and
     # rates are exact; round once only after summing the three charge categories.
     with localcontext(Context(prec=50)):
-        credits = (Decimal(uncached) * Decimal(_RATES["input_uncached"])
-                   + Decimal(outgoing) * Decimal(_RATES["output"])
-                   + Decimal(cached) * Decimal(_RATES["cache_read"])) / Decimal(TOKEN_UNIT)
+        credits = (Decimal(uncached) * Decimal(rates["input_uncached"])
+                   + Decimal(outgoing) * Decimal(rates["output"])
+                   + Decimal(cached) * Decimal(rates["cache_read"])) / Decimal(TOKEN_UNIT)
         rounded = credits.quantize(Decimal(PRECISION), rounding=ROUND_CEILING)
         try:
             credit_amount(rounded)
@@ -66,7 +69,7 @@ def quote_tavern_credits(model, normalized_usage):
         return format(rounded, ".4f")
 
 
-def reserve_tavern_credits(body):
+def tavern_bounds(body):
     """Estimate a hold, never actual usage: UTF-8 bytes plus framing allowance.
 
     Cached input is deliberately not assumed. A provider result above this
@@ -75,7 +78,11 @@ def reserve_tavern_credits(body):
     incoming = 1024 + sum(len(message["content"].encode("utf-8"))
                           + len(message["role"].encode("utf-8")) + 64
                           for message in body["messages"])
-    outgoing = body["max_tokens"]
+    return incoming, body["max_tokens"]
+
+
+def reserve_tavern_credits(body):
+    incoming, outgoing = tavern_bounds(body)
     return quote_tavern_credits(body["model"], {
         "status": "confirmed", "input_tokens": incoming, "output_tokens": outgoing,
         "total_tokens": incoming + outgoing, "cache_read_tokens": 0,
@@ -83,12 +90,18 @@ def reserve_tavern_credits(body):
 
 
 def get_tavern_pricing(billing_enabled=False):
+    live = supplier_prices().get("tavern", {}).get(PRICING_MODEL)
+    # The client accepts only decimal notation, including for very small cache rates.
+    rates = _RATES if not live else {
+        key: format(Decimal(str(live[source])), "f")
+        for key, source in (("input_uncached", "input"), ("output", "output"), ("cache_read", "cache_read"))
+    }
     examples = []
     for cached in (0, 8000):
         usage = {"status": "confirmed", "input_tokens": 10000, "output_tokens": 1000,
                  "total_tokens": 11000, "cache_read_tokens": cached}
         examples.append({"input_tokens": 10000, "output_tokens": 1000, "cache_read_tokens": cached,
-                         "credits": quote_tavern_credits(PRICING_MODEL, usage)})
+                         "credits": quote_tavern_credits(PRICING_MODEL, usage, rates)})
     return {"version": PRICING_VERSION, "model": PRICING_MODEL, "precision": PRECISION,
             "rounding": "ceil_after_sum", "token_unit": TOKEN_UNIT, "billing_enabled": billing_enabled is True,
-            "rates": dict(_RATES), "examples": examples}
+            "rates": dict(rates), "examples": examples}

@@ -1,3 +1,5 @@
+import { videoCost } from './videoPricing.js';
+
 export const WAN30='wan3.0-video';
 export const WAN_DOCUMENTS=['docx','doc','xlsx','xls','pptx','ppt','pdf','txt','key','pages','numbers','md'];
 export const defaultWan30=()=>({model:WAN30,prompt:'',resolution:'1080p',size:'adaptive',duration:5,audio:true,watermark:false,nsfw_check:false,seed:'',link_url:''});
@@ -28,11 +30,9 @@ export function validateWanReferences(refs,values={},requireContent=true){
   if(requireContent&&!values.prompt?.trim()&&!refs.length&&!values.link_url)throw new Error('请填写提示词，或添加参考素材、文档或网页。');
   return ms;
 }
-export function wan30Quote(values,refs=[],verified=true){
+export function wan30Quote(values,refs=[],verified=true,rates){
   const body=buildWan30(values),ms=verified?validateWanReferences(refs,body,false):refs.filter(r=>r.kind==='video').reduce((s,r)=>s+r.duration_ms,0);
   const totalMs=body.duration===-1?30000:body.duration*1000+ms;
-  const nanoUsd=BigInt(totalMs)*BigInt({'480p':32880,'720p':65750,'1080p':131500}[body.resolution]);
-  const ceil=(a,b)=>(a+b-1n)/b;
-  const halves=Number(ceil(nanoUsd*840n,19000000000n)),reserved=Number(ceil(nanoUsd*840n*8n,95000000000n));
-  return {units:halves*5000,text:String(halves/2),reservedUnits:reserved*5000,reservedText:String(reserved/2),referenceSeconds:ms/1000,generatedSeconds:(totalMs-ms)/1000,automatic:body.duration===-1};
+  const estimate = videoCost(WAN30, rates, { tier: body.resolution.toUpperCase(), outputMs: totalMs });
+  return { ...estimate, referenceSeconds: ms / 1000, generatedSeconds: (totalMs - ms) / 1000, automatic: body.duration === -1 };
 }

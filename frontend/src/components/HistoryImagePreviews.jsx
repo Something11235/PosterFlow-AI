@@ -1,3 +1,4 @@
+import ImageToolButton from "./ImageToolButton";
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown, Download, Image, Loader2, RefreshCw, X } from "lucide-react";
@@ -15,7 +16,19 @@ function thumbnailUrl(preview) {
   } catch { return ""; }
 }
 
-export default function HistoryImagePreviews({ entryId, count, expiresAt, authHeaders }) {
+export async function historyPreviews(entryId, authHeaders, signal) {
+  const response = await fetch(`/api/history/${encodeURIComponent(entryId)}/previews`, { headers: authHeaders, credentials: "include", signal, cache: "no-store" });
+  const data = await response.json();
+  signal?.throwIfAborted();
+  if (!response.ok) throw new Error(data.error || "预览图暂时无法读取，请稍后重试。");
+  const urls = (Array.isArray(data.previews) ? data.previews : []).slice(0, 4).map(item => {
+    const url = thumbnailUrl(item), filename = item?.filename;
+    return url && typeof filename === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.(?:png|gif)$/.test(filename) && !filename.startsWith("_thumb_") ? { url, filename } : null;
+  }).filter(Boolean);
+  return { urls, ttl:data.url_ttl_seconds };
+}
+
+export default function HistoryImagePreviews({ entryId, count, expiresAt, authHeaders, modalRoot }) {
   const [expanded, setExpanded] = useState(false);
   const [previews, setPreviews] = useState([]);
   const [cachedUntil, setCachedUntil] = useState(0);
@@ -42,16 +55,9 @@ export default function HistoryImagePreviews({ entryId, count, expiresAt, authHe
     const timeout = window.setTimeout(() => { timedOut = true; controller.abort(); }, 20000);
     setLoading(true); setError(""); setPreviews([]);
     try {
-      const response = await fetch(`/api/history/${encodeURIComponent(entryId)}/previews`, { headers: authHeaders, credentials: "include", signal: controller.signal, cache: "no-store" });
-      const data = await response.json();
-      if (controller.signal.aborted) return;
-      if (!response.ok) throw new Error(data.error || "预览图暂时无法读取，请稍后重试。");
-      const urls = (Array.isArray(data.previews) ? data.previews : []).slice(0, 4).map(item => {
-        const url = thumbnailUrl(item), filename = item?.filename;
-        return url && typeof filename === "string" && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,180}\.png$/.test(filename) && !filename.startsWith("_thumb_") ? { url, filename } : null;
-      }).filter(Boolean);
+      const { urls, ttl } = await historyPreviews(entryId, authHeaders, controller.signal);
       setPreviews(urls);
-      setCachedUntil(Math.min(Date.parse(expiresAt), Date.now() + Math.min(300, Math.max(1, Number(data.url_ttl_seconds) || 300)) * 1000));
+      setCachedUntil(Math.min(Date.parse(expiresAt), Date.now() + Math.min(300, Math.max(1, Number(ttl) || 300)) * 1000));
       if (!urls.length) setError("暂无可用缩略图，可能已清理或该图片没有预览；提示词仍可使用。");
     } catch (reason) {
       if (timedOut && request.current === controller) setError("预览图连接超时，请稍后重试。提示词仍可使用。");
@@ -88,18 +94,19 @@ export default function HistoryImagePreviews({ entryId, count, expiresAt, authHe
       <span className="inline-flex items-center gap-2"><Image size={15} />{expanded ? "收起预览图" : `查看预览图（${count}）`}</span><ChevronDown size={15} className={expanded ? "rotate-180" : ""} />
     </button>
     {expanded && <div className="mt-2">
-      <p className="mb-3 text-xs leading-5 text-text-muted">列表使用缩略图，点开后才加载原图；下载直接使用原图，可重复下载。预览保留 12 小时。</p>
+      <p className="mb-3 text-xs leading-5 text-text-muted">点击缩略图可查看原图。</p>
       {loading && <p role="status" className="flex items-center gap-2 py-3 text-xs text-text-muted"><Loader2 size={15} className="animate-spin" />正在加载预览图…</p>}
       {error && <div role="status" className="mb-3 text-xs leading-6 text-text-muted">{error}<button type="button" disabled={loading} onClick={load} className="ml-2 inline-flex min-h-9 items-center gap-1 text-accent disabled:opacity-50"><RefreshCw size={13} />重试预览</button></div>}
       {downloadError && <p role="alert" className="mb-2 text-xs leading-5 text-error">{downloadError}</p>}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{previews.map((item, index) => <article key={item.filename} className="min-w-0 space-y-2">
+      <div className={previews.length === 1 ? "mw-single-preview" : "grid grid-cols-2 gap-2"}>{previews.map((item, index) => <article key={item.filename} className="min-w-0 space-y-2">
         <button type="button" aria-label={`查看历史原图 ${index + 1}`} onClick={() => { setDownloadError(""); setSelected(item); }} className="block w-full rounded-md border border-border-subtle bg-bg-primary focus-visible:outline-2 focus-visible:outline-accent">
           <img src={item.url} alt={`历史图片预览 ${index + 1}`} loading="lazy" decoding="async" crossOrigin="anonymous" referrerPolicy="no-referrer" className="aspect-square w-full rounded-md object-contain" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; setError("缩略图暂时无法读取，请重试预览。不会自动加载原图。"); }} />
         </button>
+        <ImageToolButton className="w-full" source={{ filename: item.filename }} />
         <button type="button" disabled={Boolean(downloading)} onClick={() => download(item.filename)} className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-md border border-border-default px-2 text-xs text-accent disabled:opacity-50">{downloading === item.filename ? <Loader2 size={13} className="animate-spin"/> : <Download size={13}/>}下载原图</button>
       </article>)}</div>
     </div>}
-    {selected && createPortal(<HistoryOriginalPreview filename={selected.filename} authHeaders={authHeaders} onClose={() => setSelected(null)} onDownload={() => download(selected.filename)} downloading={Boolean(downloading)} downloadError={downloadError}/>, document.body)}
+    {selected && createPortal(<HistoryOriginalPreview filename={selected.filename} authHeaders={authHeaders} onClose={() => setSelected(null)} onDownload={() => download(selected.filename)} downloading={Boolean(downloading)} downloadError={downloadError}/>, modalRoot?.current || document.body)}
   </section>;
 }
 

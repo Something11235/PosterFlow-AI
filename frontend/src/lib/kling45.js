@@ -1,3 +1,5 @@
+import { videoCost } from './videoPricing.js';
+
 export const KLING45 = 'kling-v4.5-preview';
 export const KLING_RATIOS = ['21:9','16:9','4:3','1:1','3:4','9:16'];
 export const KLING_RESOLUTIONS = ['480p','1080p'];
@@ -34,12 +36,8 @@ export function klingReferences(refs) {
   return refs.map(({receipt,role}) => ({receipt,role}));
 }
 
-export function klingQuote(values) {
+export function klingQuote(values, rates) {
   const {resolution, duration} = buildKling45({...values, prompt:'预估'});
-  // Gold micro-USD per output second, converted at 7 × 1.2 / 0.38, rounded up to half a credit.
-  const cost = duration * (resolution === '480p' ? 52940 : 198530);
-  const half = Math.ceil(cost * 42 / 950000);
-  const reserveHalf = Math.ceil(cost * 42 * 8 / (950000 * 5));
-  return {units:half * 5000, text:String(half / 2), reservedUnits:reserveHalf * 5000,
-    reservedText:String(reserveHalf / 2), generatedSeconds:duration, referenceSeconds:0, automatic:false};
+  const estimate = videoCost(KLING45, rates, { tier: resolution.toUpperCase(), outputMs: duration * 1000 });
+  return { ...estimate, generatedSeconds: duration, referenceSeconds: 0, automatic: false };
 }

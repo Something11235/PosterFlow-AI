@@ -1,20 +1,22 @@
+import { acceptPauseResponse, usePlatformStatus } from "../../lib/modelBadges";
 import { userCredits } from "../../lib/credits";
 import { patchProfile } from '../../lib/serviceProfiles';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, Download, ExternalLink, Headphones, RefreshCw } from 'lucide-react';
 import { saveBrowserFile } from '../../lib/browserSave.js';
 import { DEFAULT_AUDIO_MODEL,getAudioModel } from '../../lib/audioModels.js';
+import { recordModelUse } from "../../lib/modelChoices";
 import { buildSeedAudioRequest, defaultSeedAudio, loadSeedAudioConnection, seedAudioAccess, seedAudioApi, seedAudioConnectionScope, seedAudioOutputs, seedAudioPendingIds } from '../../lib/seedAudio.js';
 import { useSeedAudioQuote } from '../../lib/useSeedAudioQuote.js';
 import { startVisibleTaskPolling } from '../../lib/taskPolling.js';
 import SeedAudioConnection from './SeedAudioConnection.jsx';
 import SeedAudioForm from './SeedAudioForm.jsx';
+import { canvasOwnsTask } from '../../lib/localCenter.js';
+import { audioTaskLabel as label } from '../../lib/mediaCenter.js';
+import { useMediaTasks } from './useMediaTasks.js';
 
 const states={submitting:'正在提交',submitted:'已受理',processing:'正在制作',pending:'排队中',completed:'已完成',failed:'失败',submission_unknown:'待确认',unknown:'待确认',not_submitted:'未受理'};
 const terminal=job=>['completed','failed','not_submitted'].includes(job?.status);
-const names={generate:'声音创作',separate:'音频分轨',dubbing:'视频翻配'};
-const priceNames={text:'文字配音',reference:'参考生成','reference-video':'视频配声',separate:'音轨分离',dubbing:'视频翻配'};
-const label=job=>priceNames[job?.price_kind]||names[job?.task_type]||'音频任务';
 const merge=(list,job)=>[job,...list.filter(item=>item.request_id!==job.request_id)].sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''))).slice(0,50);
 
 function quoteHelp(values,refs) {
@@ -116,20 +118,33 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
         if(terminal(data.job)&&!terminal(previous))current.current.onAccountRefresh?.();
       }
       if(manual&&!data.warning)setNotice('');
-    }catch(err){if(alive.current&&!controller.signal.aborted&&manual)setNotice(err.message);}
+    }catch(err){
+      if(alive.current&&!controller.signal.aborted){
+        setJobs(old=>old.map(item=>item.request_id===id&&!terminal(item)?{...item,query_failed:true}:item));
+        if(manual)setNotice(err.message);
+        return '音频任务查询未完成，请核对服务设置后重试。';
+      }
+    }
     finally{requests.current.delete(id);if(manual&&alive.current)setRefreshing(false);}
   },[]);
+  const { rememberDraft, outputRef, editorRef } = useMediaTasks({
+    type: "audio", active, scope, mode: options.mode, jobs, references: refs,
+    ready: canRead, busy: busy || mediaBusy,
+    select: id => { setSelected(id); setNotice(""); }, query: id => query(id, true),
+    restore: draft => { setValues(draft); setNotice("已恢复音频参数，请核对后生成。"); },
+  });
   const hasPending=seedAudioPendingIds(jobs).length>0;
   useEffect(()=>{
-    if(!canRead||!active||!hasPending)return;
+    // Keep the existing poller alive when switching workspaces. Hidden tabs still pause.
+    if(!canRead||!hasPending)return;
     let cursor=0;
     return startVisibleTaskPolling(async()=>{
-      const pending=seedAudioPendingIds(current.current.jobs).filter(id=>!requests.current.has(id));
+      const pending=seedAudioPendingIds(current.current.jobs).filter(id=>!requests.current.has(id)&&!canvasOwnsTask(identity,id));
       if(!pending.length)return false;
       await query(pending[cursor++%pending.length]);
       return true;
     });
-  },[canRead,active,hasPending,query]);
+  },[canRead,identity,hasPending,query]);
   const selectedCompleted=jobs.some(job=>job.request_id===selected&&job.status==='completed');
   useEffect(()=>{
     if(!canRead||!active||!selectedCompleted)return;
@@ -145,22 +160,25 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
   const activeJobs=jobs.filter(job=>!terminal(job)).length;
   useEffect(()=>{onTaskActivity?.(activeJobs);},[activeJobs,onTaskActivity]);
   const platform=options.mode==='platform';
+  const paused = usePlatformStatus(values.model, options.mode) === "paused";
   const pricing=useSeedAudioQuote(values,refs,config,{enabled:active && platform});
   const {quote}=pricing;
   let request,validation='';
   try{request=buildSeedAudioRequest(values,pricing.references);}catch(err){validation=err.message;}
   async function submit() {
-    if(submitting.current||mediaBusy)return;
+    if(paused||submitting.current||mediaBusy)return;
     if(access.needsLogin){onLogin?.();return;}
     if(validation){setNotice(validation);return;}
     if(access.needsKey||access.needsEndpoint){setNotice('请先应用音频自定义服务配置。');return;}
     if(options.mode==='platform'&&(!config?.platform_configured||quote?.reserved_credits==null)){setNotice('平台服务或报价尚未就绪，请刷新音频配置。');return;}
     const controller=new AbortController();submitting.current=controller;setBusy(true);setNotice('');
     const requestId=crypto.randomUUID();
+    rememberDraft(requestId, values);
     const placeholder={request_id:requestId,model:request.parameters.model,task_type:request.parameters.task_type,billing_mode:options.mode,status:'submitting',created_at:new Date().toISOString()};
     setJobs(old=>merge(old,placeholder));setSelected(requestId);
     try{
       const body={request_id:requestId,...request,...(platform?{expected_reserved_credits:quote.reserved_credits}:{})};
+      recordModelUse(identity, options.mode, request.parameters.model);
       const data=await seedAudioApi('/generations',{...options,signal:controller.signal,body});
       if(!alive.current||controller.signal.aborted)return;
       if(!data.job)throw new Error('尚未取得任务回执。');
@@ -168,6 +186,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
       if(options.mode==='platform')onAccountRefresh?.();
     }catch(err){
       if(!alive.current||controller.signal.aborted)return;
+      acceptPauseResponse(values.model, options.mode, err);
       if (err.code==='SEED_AUDIO_QUOTE_CHANGED') pricing.refresh();
       const unknown=err.submission_unknown??(!err.status||err.status>=500);
       setJobs(old=>{const existing=old.find(x=>x.request_id===requestId);return existing?.status!=='submitting'?old:merge(old,{...placeholder,status:unknown?'submission_unknown':'not_submitted',failure_reason:err.message});});
@@ -184,9 +203,9 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
       });
     }catch(err){if(alive.current)setNotice(err.message+' 可点“打开文件”从来源地址保存。');}
   }
-  const blocked=busy||mediaBusy||Boolean(!access.needsLogin && (validation||!access.ready||options.mode==='platform'&&(!config?.platform_configured||quote?.reserved_credits==null)));
+  const blocked=paused||busy||mediaBusy||Boolean(!access.needsLogin && (validation||!access.ready||options.mode==='platform'&&(!config?.platform_configured||quote?.reserved_credits==null)));
   return <main className="seed-audio studio-page" aria-label="音频创作工作台"><header className="seed-title"><div><h1>音频创作</h1><p>为镜头制作声音、翻译对白，或从混音里提取独立声轨。</p></div></header>
-    <div className="seed-layout"><section className="seed-console"><SeedAudioForm key={initialDraft?.id||'edit'} values={values} onChange={setValues} onModeChange={selectMode} references={pricing.references} onReferencesChange={setRefs} connection={{...options,config,needsLogin:access.needsLogin}} onBusyChange={setMediaBusy} disabled={busy}/>
+    <div className="seed-layout"><section ref={editorRef} tabIndex={-1} className="seed-console"><SeedAudioForm key={initialDraft?.id||'edit'} values={values} onChange={setValues} onModeChange={selectMode} references={pricing.references} onReferencesChange={setRefs} connection={{...options,config,needsLogin:access.needsLogin}} onBusyChange={setMediaBusy} disabled={busy}/>
       <SeedAudioConnection connection={{...options,model:values.model}} onChange={onConnection} identity={identity} config={config} expanded={connectionOpen} onExpandedChange={setConnectionOpen}/>
       <footer className="seed-submit">{configError&&<p className="seed-error" role="alert">{configError} <button type="button" onClick={()=>setReadConfig(n=>n+1)}>刷新配置</button></p>}
         {platform&&<div aria-live="polite" aria-atomic="true">{quote?<p>{seedQuoteLabel(quote)}，提交时预留 <strong>{quote.reserved_credits} 积分</strong>。{values.mode==='separate'?'完成后按各轨实际时长之和多退少补。':'完成后按实际时长多退少补。'}</p>:
@@ -195,7 +214,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
           <p>{quoteHelp(values,refs)}</p>}</div>}
         <button type="button" className="studio-primary" disabled={blocked} onClick={submit}><AudioLines size={18}/>{busy?'正在提交…':access.needsLogin?'登录并创作':values.mode==='dubbing'?'开始视频翻配':values.mode==='separate'?'开始音轨分离':'生成音频'}</button>
         {(validation||mediaBusy)&&<small>{mediaBusy?'正在准备素材…':validation}</small>}</footer></section>
-    <aside className="seed-monitor"><header><h2><Headphones size={20}/>输出与试听</h2>{canRead&&<button type="button" className="studio-secondary" onClick={()=>refreshList()} aria-label="刷新音频任务"><RefreshCw size={16}/></button>}</header>
+    <aside ref={outputRef} tabIndex={-1} className="seed-monitor"><header><h2><Headphones size={20}/>输出与试听</h2>{canRead&&<button type="button" className="studio-secondary" onClick={()=>refreshList()} aria-label="刷新音频任务"><RefreshCw size={16}/></button>}</header>
       {listError&&<p role="alert" className="seed-error">{listError}</p>}
       {!jobs.length?<div className="seed-empty"><span aria-hidden="true"><AudioLines size={30}/></span><strong>等待第一条音轨</strong><p>提交后在这里试听音频、查看字幕和下载成片。</p></div>:<>
       <label className="seed-job-select">音频任务<select value={selected} onChange={e=>{setSelected(e.target.value);setNotice('');}}>{jobs.map(item=><option key={item.request_id} value={item.request_id}>{label(item)} · {states[item.status]||item.status} · {item.created_at?new Date(item.created_at).toLocaleString():item.request_id.slice(0,8)}</option>)}</select></label>

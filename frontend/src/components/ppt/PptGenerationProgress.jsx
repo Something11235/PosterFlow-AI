@@ -4,7 +4,7 @@ import { CREDIT_SCALE, userCredits } from "../../lib/credits";
 import { pptStepPageIndex } from "../../lib/pptGeneration";
 import "./pptGeneration.css";
 
-export default function PptGenerationProgress({ generation, live, onReconnect, onResume, onEnd, following, onFollow }) {
+export default function PptGenerationProgress({ generation, live, onReconnect, onResubmit, onResume, onEnd, following, onFollow }) {
   const draft = useRef(null);
   useEffect(() => {
     if (draft.current) draft.current.scrollTop = draft.current.scrollHeight;
@@ -33,6 +33,7 @@ export default function PptGenerationProgress({ generation, live, onReconnect, o
         {paused && <><button type="button" className="ppt-secondary" onClick={onResume}><Play size={14}/>{motion ? "继续编排" : generation.originalEdit ? "继续修改" : "继续生成"}{outline ? `第 ${index + 1} 页` : "大纲"}</button>
           <button type="button" onClick={onEnd}>{motion ? "结束本次编排" : generation.originalEdit ? "结束本次修改" : "结束本次生成"}</button></>}
         {!paused && live?.reconnect && <button type="button" onClick={onReconnect}><RefreshCw size={14}/>重新连接</button>}
+        {!paused && live?.missing && <button type="button" onClick={onResubmit}>用原编号再次提交</button>}
         {!paused && outline && !following && <button type="button" onClick={onFollow}>跟随生成预览</button>}
       </div>
     </>}

@@ -14,6 +14,7 @@ export function canvasTextReceipt({ model, requested_model, billing }) {
 }
 
 export function canvasTextPayload(input, requestId) {
+  if (input.action === "image-analysis") return { request_id: requestId, mode: "reverse", image: input.image };
   if (input.action === "split") return {
     request_id: requestId, script: input.script,
     ...(input.shot_count ? { shot_count: input.shot_count } : {}),
@@ -28,7 +29,9 @@ export function canvasTextPayload(input, requestId) {
 }
 
 export async function fetchCanvasText(headers, task, submit = false) {
-  const path = submit ? (task.input.action === "split" ? "storyboard" : "prompt") : "requests/" + encodeURIComponent(task.id);
+  const action = task.input?.action;
+  const route = action === "image-analysis" ? action : action === "split" ? "storyboard" : "prompt";
+  const path = submit ? route : "requests/" + encodeURIComponent(task.id);
   const res = await fetch("/api/canvas-ai/" + path, {
     method: submit ? "POST" : "GET",
     headers: submit ? { ...headers, "Content-Type": "application/json" } : headers,
@@ -41,7 +44,7 @@ export async function fetchCanvasText(headers, task, submit = false) {
   const error = new Error(data?.error?.message || data?.message || "暂时无法查询 AI 任务。");
   error.code = data?.error?.code || data?.code;
   error.status = res.status;
-  error.notSubmitted = data?.submission === "not_submitted";
+  error.notSubmitted = data?.submission === "not_submitted" || error.code === "MODEL_PAUSED";
   throw error;
 }
 

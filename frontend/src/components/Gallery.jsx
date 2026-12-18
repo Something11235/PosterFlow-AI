@@ -1,3 +1,4 @@
+import ImageToolButton from "./ImageToolButton";
 import PromptAssistButton from "./PromptAssistButton";
 import React, { useState } from "react";
 import {
@@ -61,8 +62,8 @@ export default function Gallery({
 
   return (
     <div className="surface flex min-h-0 flex-1 flex-col rounded-lg">
-      <div className="flex flex-col gap-3 border-b border-border-subtle px-4 py-3 xl:flex-row xl:items-center xl:justify-between">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+        <div className="min-w-0 flex-[1_1_18rem]">
           <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
             <ImagePlus size={17} className="text-accent" />
             生成画廊
@@ -78,7 +79,7 @@ export default function Gallery({
           {hasImages && <p className="mt-2 text-xs leading-5 text-text-secondary">图片临时保留 12 小时，请及时下载。若网络不佳或下载失败，可使用图片下方的“备用下载”。</p>}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 whitespace-nowrap">
+        <div className="flex max-w-full flex-wrap items-center gap-2 whitespace-nowrap">
           <CommunityPublishButton draft={{kind:"image"}}>发布已有图片</CommunityPublishButton>
           {(currentPrompt || hasImages) && (
             <button
@@ -147,7 +148,7 @@ export default function Gallery({
         {!isGenerating && error && <ErrorState error={error} billingMode={billingMode} onRetry={onRetry} onQueryTask={onQueryTask} autoRecovery={autoRecovery} requestId={requestId} />}
         {!isGenerating && !error && !hasImages && <EmptyState mode={mode} presetName={presetName} presetCategory={presetCategory} />}
         {!isGenerating && !error && hasImages && (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-4">
             {images.map((img, index) => {
               const selected = selectedImages.has(img.filename);
               return (
@@ -157,7 +158,7 @@ export default function Gallery({
                     selected ? "border-accent/65 shadow-lg shadow-accent/10" : "border-border-subtle hover:border-border-default"
                   }`}
                 >
-                  <div className="relative aspect-[16/10] overflow-hidden bg-bg-primary">
+                  <div className="relative aspect-[16/10] max-h-[48dvh] w-full overflow-hidden bg-bg-primary">
                     <GalleryImagePreview filename={img.filename} index={index} authenticated={authenticated} authHeaders={authHeaders} />
                     <div className="absolute inset-x-0 top-0 flex items-center justify-between p-3">
                       <label className="flex min-h-9 cursor-pointer items-center gap-2 rounded-md bg-bg-primary/78 px-2.5 text-xs text-text-secondary backdrop-blur">
@@ -210,12 +211,13 @@ export default function Gallery({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-3 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-text-primary">生成图片版本 {index + 1}</p>
                       <p className="mt-0.5 truncate text-xs text-text-muted">{img.filename.endsWith("_svg.png") ? "SVG + PNG" : "PNG"} · {providerModel || "图片模型"} · 可下载</p>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ImageToolButton source={{ filename: img.filename }} />
                       {img.filename.endsWith("_svg.png") && (
                         <button type="button" aria-label="下载分层 SVG" title="下载分层 SVG"
                           className="flex min-h-9 items-center gap-1 rounded-md border border-accent/40 px-2 text-xs text-accent hover:bg-accent/10"
@@ -320,7 +322,7 @@ function LoadingState() {
           <div className="min-w-0">
             <p className="text-sm font-semibold text-text-primary">正在生成图片资产</p>
             <p className="mt-1 text-sm leading-6 text-text-muted">
-              结果完成后会显示在当前画廊。刷新或切换页面后，可从“生图任务”继续查看原任务，请勿重复提交。
+              结果完成后会显示在当前画廊。刷新或切换页面后，可从“我的作品 → 生图任务”继续查看原任务，请勿重复提交。
             </p>
           </div>
         </div>
@@ -381,7 +383,7 @@ function ErrorState({ error, billingMode, onRetry, onQueryTask, autoRecovery, re
   const showFailureAdvice = !pending && !diagnostic && !errorInfo?.upstream_error?.message && !referencePreparation && !uploadLimitDetail && !knownTitle && genericFailure;
   const recoveryHint = autoRecovery
     ? "提交后的 20 分钟内，页面保持前台时系统会自动查询原任务，成功后更新图片；不会重新生图或重复扣积分。"
-    : "请点击下方按钮查询原任务，也可以从“历史记录 → 生图任务”继续查看。请勿重复提交。";
+    : "请点击下方按钮查询原任务，也可以从“我的作品 → 生图任务”继续查看。请勿重复提交。";
   let recovery = [];
   if (refunded) recovery = refunded.recovery;
   else if (pending) recovery = ["查询原任务，不会重复扣积分", "请勿重复生成"];
@@ -514,7 +516,7 @@ function ErrorState({ error, billingMode, onRetry, onQueryTask, autoRecovery, re
 
 function EmptyState({ mode, presetName, presetCategory }) {
   const chips =
-    mode === "text-to-image"
+    mode === "create"
       ? ["摄影", "插画", "3D渲染", "产品展示"]
       : ["参考图继承", "结构优化", "细节微调", "批量出图"];
 
@@ -539,7 +541,7 @@ function EmptyState({ mode, presetName, presetCategory }) {
             从预设或自由提示词开始，生成任何类型的视觉资产。
           </h2>
           <p className="mt-3 max-w-lg text-sm leading-7 text-text-secondary">
-            这里会展示生成结果、下载状态和迭代入口。空状态保留预览结构，避免首次进入时像一个未完成的工具页面。
+            生成后，点图片下方的「工具箱」制作角色三视图、表情或分镜。已有图片也可以从「参考素材」旁打开工具箱。
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             {chips.map((chip) => (

@@ -1,10 +1,10 @@
-"""Documented Seedance Mini contract, exact pricing and fixed provider routes."""
+"""APIMart video model dispatch, parameter validation and task handling."""
 import hashlib
 import json
 import math
 import re
 from urllib.parse import urlsplit
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING
 
 import requests
 
@@ -14,6 +14,7 @@ except ModuleNotFoundError:
     from music_provider import safe_media_url, custom_endpoints, pinned_custom_response, MusicError
 
 MODEL = 'seedance-2.0-mini'
+MUSE_VIDEO = 'muse-video-2-ext'
 KLING45 = 'kling-v4.5-preview'
 HAPPYWAN_MODELS = ('happywan-prime', 'happywan')
 SEEDANCE25_FLASH_MODEL = 'seedance-2-5-flash'
@@ -21,7 +22,10 @@ SEEDANCE25_MODELS = ('seedance-2.5', SEEDANCE25_FLASH_MODEL)
 API = 'https://api.apimart.ai/v1'
 TASK_ID = re.compile(r'^[A-Za-z0-9_-]{8,160}$')
 ASSET_URL = re.compile(r'^asset://[A-Za-z0-9_-]{4,160}$')
-PRICES = {'480p': Decimal('0.5'), '720p': Decimal('1')}
+# Offline Gold fallback only. Postgres selects the current price under the reservation.
+MINI_USD = {'480p': (Decimal('0.0181512'), Decimal('0.011048')),
+            '720p': (Decimal('0.0390344'), Decimal('0.02376'))}
+MINI_PROFILE = {'version': 'seedance-mini-gold-usd-half-v1', 'usd_cny': '7', 'credit_cny': '0.38', 'markup': '1.2'}
 SIZES = {'16:9','9:16','1:1','4:3','3:4','21:9','adaptive'}
 
 
@@ -45,6 +49,10 @@ def video_text(value, label, maximum):
 
 
 def normalized_video_parameters(data):
+    if isinstance(data, dict) and data.get('model') == MUSE_VIDEO:
+        try: from backend.muse_video import normalized_parameters
+        except ModuleNotFoundError: from muse_video import normalized_parameters
+        return normalized_parameters(data)
     if isinstance(data,dict) and data.get('model') ==KLING45:
         try:from backend.kling45 import normalized_parameters
         except ModuleNotFoundError:from kling45 import normalized_parameters
@@ -84,7 +92,7 @@ def normalized_video_parameters(data):
         raise VideoError('INVALID_VIDEO_MODEL','请选择 Seedance 2.0 Mini 及其支持的参数。')
     resolution = data.get('resolution','720p')
     duration, size = data.get('duration',5), data.get('size','16:9')
-    if resolution not in PRICES or type(duration) is not int or not 4 <= duration <= 15 or size not in SIZES:
+    if resolution not in MINI_USD or type(duration) is not int or not 4 <= duration <= 15 or size not in SIZES:
         raise VideoError('INVALID_VIDEO_INPUT','Mini 支持 480P / 720P、4–15 秒和列表中的画幅。')
     body = {'model':MODEL,'prompt':video_text(data.get('prompt',''),'提示词',32000),'duration':duration,'size':size,'resolution':resolution}
     for name,default in [('generate_audio',True),('return_last_frame',False),('nsfw_check',False)]:
@@ -102,6 +110,10 @@ def normalized_video_parameters(data):
 
 
 def validate_video_references(references,parameters=None):
+    if isinstance(parameters, dict) and parameters.get('model') == MUSE_VIDEO:
+        try: from backend.muse_video import validate_references
+        except ModuleNotFoundError: from muse_video import validate_references
+        return validate_references(references, parameters)
     if isinstance(parameters,dict) and parameters.get('model') ==KLING45:
         try:from backend.kling45 import validate_references
         except ModuleNotFoundError:from kling45 import validate_references
@@ -166,6 +178,10 @@ def validate_video_references(references,parameters=None):
 
 
 def video_price(body, references):
+    if body.get('model') == MUSE_VIDEO:
+        try: from backend.muse_video import estimate
+        except ModuleNotFoundError: from muse_video import estimate
+        return estimate(body, references)['reserved']
     if body.get('model') ==KLING45:
         try:from backend.kling45 import estimate
         except ModuleNotFoundError:from kling45 import estimate
@@ -199,11 +215,16 @@ def video_price(body, references):
         except ModuleNotFoundError:from seedance25 import estimate
         return estimate(body,references)['reserved']
     reference_ms=validate_video_references(references)
-    # Only video input duration is billable. Images/audio do not add seconds.
-    return (Decimal(reference_ms)/1000+body['duration'])*PRICES[body['resolution']]
+    rate = MINI_USD[body['resolution']][int(reference_ms > 0)]
+    usd = (Decimal(reference_ms) / 1000 + body['duration']) * rate
+    return (usd * 7 * Decimal('1.2') * Decimal('1.6') * 2 / Decimal('0.38')).to_integral_value(rounding=ROUND_CEILING) / 2
 
 
 def video_payload(body, references, urls):
+    if body.get('model') == MUSE_VIDEO:
+        try: from backend.muse_video import payload
+        except ModuleNotFoundError: from muse_video import payload
+        return payload(body, references, urls)
     if body.get('model') ==KLING45:
         try:from backend.kling45 import payload
         except ModuleNotFoundError:from kling45 import payload
@@ -251,7 +272,7 @@ def video_payload(body, references, urls):
 
 def video_fingerprint(body, references):
     keys=['id','kind','sha256','asset_url','role','duration_ms','width','height']
-    if body.get('model') in {*SEEDANCE25_MODELS,'seedance-2.0','seedance-2.0-fast','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:keys+=['fps','codec','size']
+    if body.get('model') in {MUSE_VIDEO,*SEEDANCE25_MODELS,'seedance-2.0','seedance-2.0-fast','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:keys+=['fps','codec','size']
     if body.get('model') in {'MiniMax-H3','MiniMax-H3-Max'}:keys+=['audio_codecs']
     if body.get('model')=='wan3.0-video':keys+=['pages','has_alpha']
     stable=[{key:r[key] for key in keys if key in r} for r in references]
@@ -263,6 +284,8 @@ def video_failure(error,model=None):
     except ModuleNotFoundError:from generation_failures import error_text, is_timeout
     raw=error_text(error)
     if is_timeout(error):return 'VIDEO_PROVIDER_TIMEOUT','视频服务响应超时，请至少等待 2 分钟后查询原任务，勿重复提交。'
+    if model == MUSE_VIDEO and (raw == 'VIDEO_REFERENCE_SIZE' or re.search(r'11\s*Mi?B|11534336', raw, re.I)):
+        return 'VIDEO_REFERENCE_SIZE', 'Muse Video 所有参考图片合计不得超过 11 MiB。'
     for code,pattern,message in [
         ('VIDEO_OMNI_FRAME_INVALID',r'invalid_frame_images','首尾帧参数不符合要求：尾帧必须搭配首帧，建议使用相同比例并与所选画幅一致。'),
         ('VIDEO_CONTINUATION_INVALID',r'VIDEO_CONTINUATION_INVALID|invalid_extend_from_task|extend_from_task.{0,100}(?:invalid|not.found|owner|completed)','未找到可继续使用的本人 Omni 任务，请选择已完成并结算的本型号任务，且不要同时上传参考视频。'),
@@ -278,6 +301,12 @@ def video_failure(error,model=None):
         ('VIDEO_PROVIDER_BUSY',r'rate_limit|too many|busy|capacity|繁忙|频繁','视频服务当前繁忙，请稍后重试。'),
         ('VIDEO_PROVIDER_TIMEOUT',r'timeout|timed out|超时','视频服务未能及时完成任务，请保留原任务编号核对。')]:
         if raw == code or re.search(pattern,raw,re.I|re.S):
+            if model == MUSE_VIDEO:
+                message = {
+                    'VIDEO_REFERENCE_DURATION': 'Muse Video 的时长须为 4–30 秒的整数。',
+                    'VIDEO_REFERENCE_RESOLUTION': '请检查 Muse Video 参考图和画幅设置，视频固定输出 720P。',
+                    'VIDEO_OMNI_FRAME_INVALID': 'Muse Video 首帧模式需要且只能使用 1 张图片。'
+                }.get(code, message)
             if model in HAPPYWAN_MODELS:
                 message={
                     'VIDEO_REFERENCE_DURATION':'参考视频和音频每段须为 2–45 秒，两类素材各自总时长最多 45 秒。',
@@ -297,11 +326,13 @@ def video_endpoints(endpoint,query_template=''):
     except (MusicError,ValueError):raise VideoError('VIDEO_ENDPOINT_INVALID','生成和查询接口须为同一域名的完整公网 HTTPS 地址；查询地址包含一次 {task_id}，不含凭据或查询参数。') from None
 
 
-def video_request(method,path,key,body=None,endpoint=None,query_template=None):
+def video_request(method,path,key,body=None,endpoint=None,query_template=None,*,idempotency_key=None):
     if not ((method=='POST' and path in ['/videos/generations','/seedance2/private-avatar','/seedance2/private-avatar/assets']) or (method=='GET' and re.fullmatch(r'/tasks/[A-Za-z0-9_-]{8,160}\?language=zh',path))):
         raise VideoError('INVALID_VIDEO_ROUTE','视频服务地址无效。')
     try:
         headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'}
+        if idempotency_key is not None:
+            headers['Idempotency-Key'] = idempotency_key
         if endpoint:
             endpoint,query_template=video_endpoints(endpoint,query_template)
         custom=bool(endpoint and (endpoint!=API+'/videos/generations' or query_template!=API+'/tasks/{task_id}'))
@@ -330,8 +361,12 @@ def video_request(method,path,key,body=None,endpoint=None,query_template=None):
     return payload
 
 
-def submit_video(key,body,endpoint=None,query_template=None):
-    result=video_request('POST','/videos/generations',key,body,**({'endpoint':endpoint,'query_template':query_template} if endpoint else {}));data=result.get('data')
+def submit_video(key,body,endpoint=None,query_template=None,*,idempotency_key=None):
+    options = {'endpoint': endpoint, 'query_template': query_template} if endpoint else {}
+    if idempotency_key is not None:
+        options['idempotency_key'] = idempotency_key
+    result = video_request('POST', '/videos/generations', key, body, **options)
+    data = result.get('data')
     task=data[0].get('task_id') if isinstance(data,list) and len(data)==1 and isinstance(data[0],dict) else None
     if not isinstance(task,str) or not TASK_ID.fullmatch(task):raise VideoError('VIDEO_SUBMISSION_UNKNOWN','视频服务已响应，但未能确认任务编号，请勿重复生成。',502,True)
     return task

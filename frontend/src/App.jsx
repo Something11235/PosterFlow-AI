@@ -1,3 +1,6 @@
+import { acceptPauseResponse, pausedModelMessage } from "./lib/modelBadges";
+import { ImageToolboxContext, SavedImageModelContext } from "./lib/imageToolboxContext";
+import { negativePromptFields, supportsNegativePrompt } from "./lib/negativePrompt";
 import { PromptAssistSession } from "./lib/promptAssistSession";
 import { activateLocalWorksOwner } from "./lib/localWorksCapture.js";
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -13,6 +16,10 @@ import {
 } from "lucide-react";
 import Gallery from "./components/Gallery";
 import { canvasEditCapability } from "./lib/canvasImageEditing";
+import TaskCenter from "./components/TaskCenter";
+import { ModelOwnerContext, recordModelUse } from "./lib/modelChoices";
+import { createTaskCenter, TaskCenterContext } from "./lib/taskCenter";
+import { canvasOwnsTask } from "./lib/localCenter";
 import ImageTaskQueue from "./components/ImageTaskQueue";
 import ImageTasksPanel from "./components/ImageTasksPanel";
 import { createImageTaskStore, getCompletedImageTask, getRefundedImageTask, IMAGE_TASK_LIMIT, referenceCapability, syncImageTaskSelection } from "./lib/imageTasks";
@@ -31,14 +38,14 @@ import RechargePanel from "./components/RechargePanel";
 import CommunityQrModal from "./components/CommunityQrModal";
 import { useCommunityAccess } from "./lib/communityAccess";
 import { communityImageParameters, restoreCommunityImage } from "./lib/communityImage";
-import PromptHistoryPanel from "./components/PromptHistoryPanel";
+import { imageWorkDraft, musicWorkDraft, videoWorkDraft } from "./lib/workRecreation";
 import { rememberGuestPrompt } from "./lib/promptHistory";
 import ParameterPanel from "./components/ParameterPanel";
 import PromptEditor from "./components/PromptEditor";
 import PresetLibrary from "./components/PresetLibrary";
 import { companionFile } from "./lib/aiCompanions";
 import { useProfile } from "./components/useServiceProfile";
-import { clearProfile, needsProfileRestore, patchProfile, prepareProfiles, watchProfiles, writeProfile } from "./lib/serviceProfiles";
+import { clearProfile, needsProfileRestore, patchProfile, prepareProfiles, readProfile, watchProfiles, writeProfile } from "./lib/serviceProfiles";
 import ProviderSettings from "./components/ProviderSettings";
 import Sidebar from "./components/Sidebar";
 import StudioNavigation from "./components/studio/StudioNavigation";
@@ -70,6 +77,9 @@ import { imageReferenceLimits } from "./lib/referenceImage";
 import { supabase, supabaseConfigured } from "./lib/supabase";
 import { invitationFromSearch } from "./lib/referrals";
 
+const PromptHistoryPanel = lazy(() => import("./components/PromptHistoryPanel"));
+const ImageComparison = lazy(() => import("./components/ImageComparison"));
+const ImageToolbox = lazy(() => import("./components/ImageToolbox"));
 const CanvasWorkspace = lazy(() => import("./components/FabricCanvasWorkspace"));
 const StudioWorkspace = lazy(() => import("./components/studio/StudioWorkspace"));
 const ReferralRewardsPanel = lazy(() => import("./components/ReferralRewardsPanel"));
@@ -187,7 +197,29 @@ const MODE_META = {
 
 function readStudioArea() {
   const area = new URLSearchParams(window.location.search).get("area");
-  return ["canvas", "chat", "ppt", "image", "music", "video", "audio", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
+  return ["canvas", "3d", "game", "chat", "ppt", "image", "music", "video", "audio", "tavern", "materials", "models", "community"].includes(area) ? area : "home";
+}
+
+// Only the affected service is retried. A stalled config read is not a
+// negative capability response and must never trigger a generation or reload.
+function useImageServiceConfig(path, field = "platform_configured") {
+  const [read, setRead] = useState(0);
+  const [state, setState] = useState({ phase: "loading" });
+  useEffect(() => {
+    let active = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    fetch(path, { headers: CLIENT_HEADERS, signal: controller.signal })
+      .then(response => { if (!response.ok) throw new Error("读取图片服务配置失败"); return response.json(); })
+      .then(data => {
+        if (typeof data?.[field] !== "boolean") throw new Error("图片服务配置无效");
+        if (active) setState({ phase: "ready", platformConfigured: data[field], configured: Boolean(data.server_provider_configured) });
+      })
+      .catch(() => { if (active) setState({ phase: "error" }); })
+      .finally(() => clearTimeout(timer));
+    return () => { active = false; clearTimeout(timer); controller.abort(); };
+  }, [path, field, read]);
+  return { ...state, retry() { setState({ phase: "loading" }); setRead(n => n + 1); } };
 }
 
 export default function App() {
@@ -198,6 +230,7 @@ export default function App() {
   const setStudioArea = useCallback(next => {
     if (readStudioArea() !== next) {
       const url = new URL(window.location.href);
+      url.searchParams.delete("works");
       if (next !== "community") url.searchParams.delete("post");
       if (next === "home") url.searchParams.delete("area");
       else url.searchParams.set("area", next);
@@ -214,13 +247,16 @@ export default function App() {
   const [tavernBackgroundImports, setTavernBackgroundImports] = useState([]);
   const [mode, setMode] = useState("create");
   const [prompt, setPrompt] = useState(DEFAULT_PRESET?.prompt || "");
+  const [negativePrompt, setNegativePrompt] = useState("");
+  const [toolbox, setToolbox] = useState(null);
+  const [comparison, setComparison] = useState(null);
   const [activePreset, setActivePreset] = useState(DEFAULT_PRESET);
   const [size, setSize] = useState("");
   const [platformModel, setPlatformModel] = useState(DEFAULT_PLATFORM_MODEL);
   const [imageResolution, setImageResolution] = useState("1K");
   const [imageOutputFormat, setImageOutputFormat] = useState("png");
-  const [apimartConfigured, setApimartConfigured] = useState(false);
-  const [buytokenConfigured, setBuytokenConfigured] = useState(false);
+  const apimartService = useImageServiceConfig("/api/apimart-images/config");
+  const buytokenService = useImageServiceConfig("/api/buytoken-images/config");
   const [customSize, setCustomSize] = useState({ width: "1024", height: "1024" });
   const [count, setCount] = useState(1);
   const [referenceFiles, setReferenceFiles] = useState([]);
@@ -235,10 +271,13 @@ export default function App() {
   const selectedTaskRef = useRef("");
   const imageGalleryRef = useRef(null);
   const [imageTaskFocus, setImageTaskFocus] = useState(0);
-  const [musicActiveCount, setMusicActiveCount] = useState(0);
-  const [videoActiveCount, setVideoActiveCount] = useState(0);
+  const mediaDrafts = useRef({});
+  const recordMediaDraft = useCallback((area, dirty) => { mediaDrafts.current[area] = dirty; }, []);
   const [videoHistoryRestore, setVideoHistoryRestore] = useState(null);
   const [musicHistoryRestore, setMusicHistoryRestore] = useState(null);
+  const [spatialImport, setSpatialImport] = useState(null);
+  const guestSpatial = useRef(null);
+  const finishSpatialImport = useCallback(id => setSpatialImport(prev => prev?.id === id ? null : prev), []);
   const [communityImport, setCommunityImport] = useState(null);
   const finishCommunityImport = useCallback(id => setCommunityImport(current => current?.id === id ? null : current), []);
   const [isExporting, setIsExporting] = useState(false);
@@ -252,7 +291,7 @@ export default function App() {
   const [previewImage, setPreviewImage] = useState(null);
   const [selectedImages, setSelectedImages] = useState(new Set());
   const [stylesData, setStylesData] = useState(FALLBACK_STYLE_DATA);
-  const [serverProvider, setServerProvider] = useState({ configured: false, platformConfigured: false, host: "", paymentEnabled: false, paymentChannels: [] });
+  const serverProvider = useImageServiceConfig("/api/health", "platform_provider_configured");
   const [pendingCanvasImport, setPendingCanvasImport] = useState(null);
   const [session, setSession] = useState(null);
   const [account, setAccount] = useState(null);
@@ -260,6 +299,8 @@ export default function App() {
   const [accountError, setAccountError] = useState("");
   const sessionRef = useRef(null);
   const owner = session?.user?.id || 'guest';
+  const taskCenter = useMemo(() => classicWorkspace ? null : createTaskCenter(owner), [classicWorkspace, owner]);
+  const openToolbox = useCallback(source => setToolbox({ owner, source }), [owner]);
   const imageProfile = useProfile(owner, 'image');
   const providerConfig = useMemo(() => loadProviderConfig(imageProfile), [imageProfile]);
   const billingMode = imageProfile.mode;
@@ -278,6 +319,11 @@ export default function App() {
       if (!post?.id) return;
       const identity = sessionRef.current?.user?.id || 'guest';
       const id = createRequestId();
+      if (post.kind === '3d' || post.kind === 'game') {
+        setSpatialImport({id, identity, kind:post.kind, post});
+        setStudioArea(post.kind);
+        return;
+      }
       if (post.kind === 'character' || post.kind === 'worldbook') {
         setCommunityImport({id, identity, post});
         setStudioArea('tavern');
@@ -298,7 +344,7 @@ export default function App() {
         pendingReferenceBatch.current = null;
         referenceFilesRef.current = [];
         setPreparingReferences(false); setReferenceFiles([]); setReferenceFeedback(null);
-        setTavernBackgroundTarget(null); setPrompt(text); setActivePreset(null);
+        setTavernBackgroundTarget(null); setNegativePrompt(""); setPrompt(text); setActivePreset(null);
         if (settings.model !== currentModel) handleImageModelChange(settings.model);
         setImageResolution(settings.resolution);
         setImageOutputFormat(settings.outputFormat); setCount(settings.count); setSize(settings.size);
@@ -317,13 +363,29 @@ export default function App() {
   const imageActiveCount = imageTasks.filter(task => task.active).length;
   const selectedImageTask = imageTasks.find(task => task.id === selectedTaskRef.current);
   const isGenerating = Boolean(selectedImageTask?.active);
+  const imageDraftOwner = useRef(owner);
   useEffect(() => {
     selectedTaskRef.current = "";
+    setToolbox(null);
+    setComparison(null);
+    setPreviewImage(null);
+    setPendingCanvasImport(null);
+    setVideoHistoryRestore(null);
+    setMusicHistoryRestore(null);
+    // Guest drafts can follow sign-in. A signed-in user's drafts must never follow sign-out.
+    if (imageDraftOwner.current !== "guest" && imageDraftOwner.current !== owner) {
+      pendingReferenceBatch.current?.abort();
+      pendingReferenceBatch.current = null;
+      referenceFilesRef.current = [];
+      setReferenceFiles([]); setPreparingReferences(false); setReferenceFeedback(null);
+      setPrompt(""); setNegativePrompt(""); setActivePreset(null);
+    }
+    imageDraftOwner.current = owner;
     setReferenceUploads([]);
     setImages([]); setCurrentPrompt(""); setError(null); setSelectedImages(new Set());
     setTavernBackgroundTarget(null); setTavernBackgroundImports([]);
     setAccountError("");
-  }, [imageTaskStore]);
+  }, [imageTaskStore, owner]);
 
   const accountRequestRef = useRef(0);
   const [authOpen, setAuthOpen] = useState(false);
@@ -349,7 +411,15 @@ export default function App() {
   const [metricsOpen, setMetricsOpen] = useState(false);
   const [rechargeOpen, setRechargeOpen] = useState(false);
   const [referralsOpen, setReferralsOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(() => new URLSearchParams(window.location.search).get("works") === "1");
+  useEffect(() => {
+    if (historyOpen) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("works")) {
+      url.searchParams.delete("works");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+  }, [historyOpen]);
   const [imageTasksOpen, setImageTasksOpen] = useState(false);
   const [imageTasksLoading, setImageTasksLoading] = useState(false);
   const [imageTasksWarning, setImageTasksWarning] = useState('');
@@ -435,8 +505,11 @@ export default function App() {
     const live = () => requestNumber === accountRequestRef.current
       && targetSession.user?.id === sessionRef.current?.user?.id;
     setAccountLoading(true);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
     try {
       const response = await fetch(`${API_BASE}/account`, {
+        signal: controller.signal,
         headers: { ...CLIENT_HEADERS, Authorization: `Bearer ${targetSession.access_token}` },
         credentials: "include",
       });
@@ -452,6 +525,7 @@ export default function App() {
       }
       return null;
     } finally {
+      clearTimeout(timer);
       if (live()) setAccountLoading(false);
     }
   }, []);
@@ -501,28 +575,6 @@ export default function App() {
   }, [refreshAccount, syncBackendSession]);
 
   useEffect(() => {
-    let alive = true;
-    fetch(`${API_BASE}/health`, { headers: CLIENT_HEADERS })
-      .then((response) => response.json())
-      .then((data) => {
-        if (!alive) return;
-        setServerProvider({
-          configured: Boolean(data?.server_provider_configured),
-          platformConfigured: Boolean(data?.platform_provider_configured),
-          host: "",
-          paymentEnabled: Boolean(data?.payment_enabled),
-          paymentChannels: Array.isArray(data?.payment_channels) ? data.payment_channels : [],
-        });
-      })
-      .catch(() => {
-        if (alive) setServerProvider({ configured: false, platformConfigured: false, host: "", paymentEnabled: false, paymentChannels: [] });
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  useEffect(() => {
     if (!notice) return;
     const timer = window.setTimeout(() => setNotice(""), 2800);
     return () => window.clearTimeout(timer);
@@ -543,22 +595,15 @@ export default function App() {
   const routedImageSpec = apimartImageModel(activeImageModel);
   const imagePriceResolution = size === "custom" && ["seedream-5-5", "seedream-5-0-pro"].includes(activeImageModel)
     ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : imageResolution;
-  const routedImageConfigured = activeImageModel?.startsWith("gpt-image-2.6-") ? buytokenConfigured : apimartConfigured;
+  const activeService = !routedImageSpec ? serverProvider :
+    activeImageModel?.startsWith("gpt-image-2.6-") ? buytokenService : apimartService;
   const svgMode = apimartSpec?.outputFormats?.includes("svg") && imageOutputFormat === "svg";
   const gifMode = apimartSpec?.outputFormats?.includes("gif") && imageOutputFormat === "gif";
   const referenceSpec = { ...referenceCapability(gifMode && !apimartSpec.gifReferences ? {...apimartSpec, maxReferences: 0} : apimartSpec), ...imageReferenceLimits(activeImageModel) };
   const materialReferenceSpec = useRef(referenceSpec);
   materialReferenceSpec.current = referenceSpec;
-  const platformReady = Boolean((apimartImageModel(activeImageModel) ? routedImageConfigured : serverProvider.platformConfigured) && session);
+  const platformReady = Boolean(activeService.platformConfigured && session);
   const providerConfigured = billingMode === "platform" ? platformReady : hasBrowserProvider;
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch("/api/apimart-images/config", { headers: CLIENT_HEADERS, signal: controller.signal })
-      .then(response => response.json()).then(data => { if (!controller.signal.aborted) setApimartConfigured(Boolean(data.platform_configured)); }).catch(() => {});
-    fetch("/api/buytoken-images/config", { headers: CLIENT_HEADERS, signal: controller.signal })
-      .then(response => response.json()).then(data => { if (!controller.signal.aborted) setBuytokenConfigured(Boolean(data.platform_configured)); }).catch(() => {});
-    return () => controller.abort();
-  }, []);
   useEffect(() => {
     if (!apimartSpec?.outputFormats?.includes(imageOutputFormat) || mode === "iterative") setImageOutputFormat("png");
     if (svgMode) {
@@ -576,7 +621,7 @@ export default function App() {
     if (!apimartSpec.automaticResolution && !restored) setImageResolution(apimartSpec.resolutions[0]);
   }, [apimartSpec]);
   // 平台积分模式不向用户暴露实际中转站/服务商域名；自带 Key 模式仍显示用户自己的配置。
-  const providerName = billingMode === "platform" ? "平台图片服务" : getProviderDisplayName(providerConfig, serverProvider.host);
+  const providerName = billingMode === "platform" ? "平台图片服务" : getProviderDisplayName(providerConfig, "");
   const visibleServerProviderHost = billingMode === "platform" ? "平台图片服务" : "服务器图片服务";
   const providerHeaders = useMemo(
     () => ({
@@ -596,12 +641,18 @@ export default function App() {
   }), [authHeaders, providerHeaders, referenceUploadHeaders, billingMode, activeImageModel, session]);
 
   const requireGenerationAccess = useCallback(() => {
+    const pause = pausedModelMessage(activeImageModel, billingMode);
+    if (pause) { setNotice(pause); return false; }
     if (billingMode === "platform" && !session) {
       setAuthOpen(true);
       setNotice("请先登录，完成邮箱验证后即可领取注册赠送积分");
       return false;
     }
-    if (billingMode === "platform" && !(routedImageSpec ? routedImageConfigured : serverProvider.platformConfigured)) {
+    if (billingMode === "platform" && activeService.phase !== "ready") {
+      setNotice(activeService.phase === "error" ? "图片服务配置未加载，请先重试读取。" : "正在读取图片服务配置，请稍候。");
+      return false;
+    }
+    if (billingMode === "platform" && !activeService.platformConfigured) {
       setShowProviderSettings(true);
       setError({
         message: "平台积分服务尚未配置",
@@ -622,7 +673,7 @@ export default function App() {
       return false;
     }
     return true;
-  }, [routedImageSpec, routedImageConfigured, billingMode, hasBrowserProvider, serverProvider.configured, serverProvider.platformConfigured, session]);
+  }, [activeImageModel, activeService.phase, activeService.platformConfigured, billingMode, hasBrowserProvider, serverProvider.configured, session]);
 
   const handleAddToCanvas = useCallback((filenames) => {
     if (!canvasAllowedRef.current) { setNotice("当前模型未开放无限画布，请先切换模型。"); return; }
@@ -707,7 +758,7 @@ export default function App() {
   const handleApplyPreset = useCallback((preset) => {
     setTavernBackgroundTarget(null);
     setActivePreset(preset);
-    setPrompt(preset.prompt);
+    setPrompt(preset.prompt); setNegativePrompt("");
     setNotice(`已载入预设：${preset.name}`);
   }, []);
 
@@ -727,7 +778,7 @@ export default function App() {
     const background = context?.target === 'tavern-background' && context.identity === identity;
     const tavernImage = context?.target === 'tavern-image' && context.identity === identity;
     setTavernBackgroundTarget(background ? { identity, name: context.name || 'AI 生成背景' } : null);
-    if (text?.trim()) { setPrompt(text); setActivePreset(null); setMode('create'); }
+    if (text?.trim()) { setPrompt(text); setNegativePrompt(""); setActivePreset(null); setMode('create'); }
     if (background || tavernImage) {
       pendingReferenceBatch.current?.abort();
       pendingReferenceBatch.current = null; setPreparingReferences(false);
@@ -761,42 +812,95 @@ export default function App() {
     } else throw new Error("请选择参考图或无限画布。");
   }, [setStudioArea]);
 
-  const runImageTask = useCallback(async (taskPrompt, previousImage = null) => {
-    if (pendingReferenceBatch.current) { setNotice("参考图仍在读取，请稍候。"); return; }
-    if ((!taskPrompt.trim() && !(svgMode && referenceFiles.length && !previousImage)) || Array.from(taskPrompt.trim()).length > 6000) {
-      setError({ message: "提示词须为 1–6000 个字符", code: "PROMPT_INVALID" }); return;
-    }
-    if (!requireGenerationAccess()) return;
-    if (!providerConfigured) { setShowProviderSettings(true); return; }
-    if (gifMode && !apimartSpec?.gifReferences && referenceFiles.length) { setNotice("当前模型的 GIF 不支持参考图，请移除参考图或切回 PNG。"); return; }
-    if (gifMode && previousImage) { setNotice("局部重绘请使用 PNG 输出格式。"); return; }
-    if (previousImage && !canvasAllowedRef.current) { setNotice("当前模型未开放局部重绘，请使用参考图创作或切换模型。"); return; }
-    if (previousImage && referenceSpec.disabled) {
-      setNotice("当前模型仅支持文生图，请切换到 AI 创作或选择支持参考图的模型。"); return;
-    }
-    if (!referenceSpec.disabled && !previousImage && referenceFiles.length > referenceSpec.limit) {
-      setNotice(`当前模型最多支持 ${referenceSpec.limit} 张参考图，请先移除多余素材。`); return;
-    }
-    const requestId = createRequestId(), store = imageTaskStore;
-    const backgroundTarget = !previousImage && tavernBackgroundTarget?.identity === store.identity ? tavernBackgroundTarget : null;
-    const body = { prompt: taskPrompt.trim(), request_id: requestId,
-      ...(previousImage ? { previous_image: previousImage, ...(activeImageModel === NANO_BANANA_3 || apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
-      ...(size ? { size } : {}),
-      ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
-      quality: "auto", ...(previousImage ? { canvas_workflow: "iterative" } : {}), ...(billingMode === "platform" ? { platform_model: platformModel } : {}),
-      ...(apimartSpec && !apimartSpec.automaticResolution ? { resolution: imageResolution } : {}),
-      ...(apimartSpec?.outputFormats ? {output_format: imageOutputFormat} : {}) };
-    if (!store.start(requestId, { prompt: taskPrompt.trim(), model: activeImageModel, billingMode,
-      parameters: {...workParameters(body), reference_count:previousImage ? 1 : referenceSpec.disabled ? 0 : referenceFiles.length},
-      route:routedImageSpec ? usesBuyToken(activeImageModel,providerHeaders)?'buytoken':'apimart' : 'legacy',
+  function leaveToolbox() {
+    setToolbox(null);
+    setTavernBackgroundTarget(null);
+    setHistoryOpen(false);
+    setImageTasksOpen(false);
+    setStudioArea("image");
+  }
+
+  function applyToolDraft({ file, prompt: text, model, ratio }) {
+    if (toolbox.owner !== (sessionRef.current?.user?.id || "guest")) throw new Error("账户已切换，请重新选择图片。");
+    if (pendingReferenceBatch.current) throw new Error("正在读取参考图，请稍后再试。");
+    if (billingMode === "own_key" && model !== activeImageModel) throw new Error("图片模型已更改，请重新打开工具箱。");
+    const spec = { ...referenceCapability(imageResolutionSpec(model)), ...imageReferenceLimits(model) };
+    const result = appendReferenceFiles([], [file], spec.limit, spec);
+    if (!result.added || spec.disabled) throw new Error("图片不符合当前模型的参考图要求，请更换模型或原图。");
+    if (model !== activeImageModel) handleImageModelChange(model);
+    referenceFilesRef.current = result.files;
+    setReferenceFiles(result.files);
+    setReferenceFeedback(null);
+    setActivePreset(null);
+    setPrompt(text);
+    setNegativePrompt("");
+    setSize(ratio);
+    setCount(1);
+    setImageOutputFormat("png");
+    setMode("create");
+    leaveToolbox();
+    setNotice("已填入参考图和提示词，请核对后生成。");
+    requestAnimationFrame(() => document.getElementById("prompt")?.scrollIntoView({ block: "center" }));
+  }
+
+  function applyAnalyzedPrompt(next) {
+    if (toolbox.owner !== (sessionRef.current?.user?.id || "guest")) return;
+    setPrompt(next);
+    setActivePreset(null);
+    // Analysis only edits text. Keep the user's references, negative prompt and model.
+    if (!toolbox.source.analysis) {
+      leaveToolbox();
+      setMode("create");
+    } else setToolbox(null);
+    requestAnimationFrame(() => {
+      const editor = document.getElementById("prompt");
+      editor?.focus({ preventScroll: true });
+      editor?.scrollIntoView({ block: "center" });
+    });
+  }
+
+  function sendToolImages(files, { columns, redraw } = {}) {
+    if (toolbox.owner !== (sessionRef.current?.user?.id || "guest")) throw new Error("账户已切换，请重新选择图片。");
+    if (!canvasAllowedRef.current) throw new Error("当前模型未开放无限画布，请先在图像创作切换模型。");
+    setPendingCanvasImport({ id: createRequestId(), files, columns, redraw });
+    setMode("canvas");
+    leaveToolbox();
+  }
+
+  // Compare jobs use the same authenticated submission, task store, recovery and
+  // settlement as a single image. Their results never replace the main gallery.
+  // Object identity changes with the credentials, but the comparison never
+  // retains the key or a complete service URL in its draft.
+  const compareService = useMemo(() => ({
+    ...imageService, owner, hasKey:Boolean(providerConfig.apiKey?.trim()),
+    authType:providerConfig.authType || "bearer",
+    generationPath:providerConfig.endpoint?.trim().replace(/\/$/, "") === imageService.providerOrigin + "/v1/images/generations",
+    customModel:imageService.billingMode === "own_key" ? providerConfig.customModel : "",
+    customNegativePrompt:providerConfig.customNegativePrompt,
+  }), [imageService, owner, providerConfig.apiKey, providerConfig.authType, providerConfig.endpoint,
+    providerConfig.customModel, providerConfig.customNegativePrompt]);
+  const compareServiceRef = useRef(compareService);
+  compareServiceRef.current = compareService;
+  const submitImageTask = useCallback(async ({ body, model, files, backgroundTarget, comparison }) => {
+    const { request_id:requestId, prompt:taskPrompt, previous_image:previousImage } = body;
+    const store = imageTaskStore;
+    const routed = apimartImageModel(model);
+    const headers = comparison && billingMode === "own_key"
+      ? { ...providerHeaders, ...buildProviderHeaders({ ...providerConfig, model }) } : providerHeaders;
+    if (!store.start(requestId, { prompt: taskPrompt.trim(), model, billingMode,
+      parameters: {...workParameters(body), reference_count:previousImage ? 1 : files.length},
+      route:routed ? usesBuyToken(model,headers)?'buytoken':'apimart' : 'legacy',
       backgroundName:backgroundTarget?.name })) {
-      setNotice("已有 3 个生图任务正在运行，完成一个后可继续提交。"); return;
+      if (!comparison) setNotice("已有 3 个生图任务正在运行，完成一个后可继续提交。");
+      return false;
     }
-    selectedTaskRef.current = requestId;
-    setError(null);
-    setReferenceUploads(items => items.filter(item => !item.failed));
-    setNotice(!previousImage && !referenceSpec.disabled && referenceFiles.length ? "正在准备参考图，上传完成后自动提交生图。" : "任务已开始，可修改提示词继续提交，或切换到音乐创作。");
-    setImages([]); setSelectedImages(new Set()); setCurrentPrompt(taskPrompt.trim());
+    if (!comparison) {
+      selectedTaskRef.current = requestId;
+      setError(null);
+      setReferenceUploads(items => items.filter(item => !item.failed));
+      setNotice(files.length ? "正在准备参考图，上传完成后自动提交生图。" : "任务已开始，可修改提示词继续提交，或切换到音乐创作。");
+      setImages([]); setSelectedImages(new Set()); setCurrentPrompt(taskPrompt.trim());
+    }
     const live = () => imageTaskStoreRef.current === store && (sessionRef.current?.user?.id || 'guest') === store.identity;
     const selected = () => live() && selectedTaskRef.current === requestId;
     const showFailure = failure => {
@@ -815,18 +919,19 @@ export default function App() {
     };
     let paths = [], started = false, uploadingReferences = false, lastUpload = null;
     const updateUpload = progress => {
+      if (comparison) return;
       lastUpload = { ...progress, requestId, identity: store.identity };
       const snapshot = lastUpload;
       if (live()) setReferenceUploads(items => items.some(item => item.requestId === requestId)
         ? items.map(item => item.requestId === requestId ? snapshot : item) : [...items, snapshot]);
     };
     const clearUpload = () => {
-      if (live()) setReferenceUploads(items => items.filter(item => item.requestId !== requestId));
+      if (!comparison && live()) setReferenceUploads(items => items.filter(item => item.requestId !== requestId));
     };
     try {
-      if (!previousImage && !referenceSpec.disabled && referenceFiles.length) {
+      if (files.length) {
         uploadingReferences = true;
-        paths = await uploadReferenceFiles(referenceFiles, { model: activeImageModel, headers: referenceUploadHeaders, onUploadProgress: updateUpload });
+        paths = await uploadReferenceFiles(files, { model, headers: referenceUploadHeaders, onUploadProgress: updateUpload });
         uploadingReferences = false;
         clearUpload();
         if (selected()) setNotice("参考图已上传，正在提交生图。");
@@ -835,19 +940,25 @@ export default function App() {
       // A removed file/config change affects only the next task; this closure
       // retains this submission's complete parameters and credential headers.
       if (!live()) { store.finish(requestId, { error: { message: "登录身份已变化，尚未提交生成。" } }); return; }
+      if (comparison && (compareServiceRef.current !== comparison || pausedModelMessage(model, billingMode))) {
+        store.finish(requestId, { error: { message: "图片服务已变更或暂停，本项未提交。" } });
+        return;
+      }
       if (!session?.user?.id) rememberGuestPrompt(body.prompt, requestId);
+      recordModelUse(store.identity, billingMode, model);
       started = true;
       const response = await imageGenerationFetch(`${API_BASE}/${previousImage ? "modify" : "generate"}`, {
-        method: "POST", headers: { "Content-Type": "application/json", "X-Request-Id": requestId, ...providerHeaders },
+        method: "POST", headers: { "Content-Type": "application/json", "X-Request-Id": requestId, ...headers },
         body: JSON.stringify(body),
       });
       const data = await readImageGenerationResult(response);
       if (!response.ok || data.error) {
+        acceptPauseResponse(model, billingMode, data);
         const refunded = imageRefundError(data, billingMode);
         const confirmedUnsubmitted = data.generation_submitted === false && data.submission_unknown === false;
         const pending = !refunded && !confirmedUnsubmitted && !['failed','completed'].includes(data.job?.status) && Boolean(
           ["REQUEST_ALREADY_PROCESSED", "IMAGE_TASK_PENDING"].includes(data.code) || data.submission_unknown ||
-          (routedImageSpec && /UNKNOWN|PENDING|QUERY|UNCERTAIN|TIMEOUT|CONNECTION_FAILED/.test(data.code || "")));
+          (routed && /UNKNOWN|PENDING|QUERY|UNCERTAIN|TIMEOUT|CONNECTION_FAILED/.test(data.code || "")));
         const failure = refunded ? {...refunded, upstream_error:data.upstream_error, cause:typeof data.job?.failure_reason === 'string' ? data.job.failure_reason : data.error} :
           { ...normalizeApiError(data), billing_mode: billingMode, submission_unknown:Boolean(data.submission_unknown), recovery_confirmed:data.recovery_confirmed===true };
         if (live() && refunded) setAccount(current => accountAfterImageRefund(current, data, billingMode));
@@ -856,7 +967,7 @@ export default function App() {
       } else show(data);
     } catch (reason) {
       // Existing synchronous models have their original GET-only recovery.
-      const recovered = started && billingMode === "platform" && !routedImageSpec
+      const recovered = started && billingMode === "platform" && !routed
         ? await recoverGeneration(requestId, { headers: authHeaders, includeTerminal:true }).catch(() => null) : null;
       if (recovered?.images?.length) show(recovered);
       else if (recovered) {
@@ -880,13 +991,100 @@ export default function App() {
       if (live()) await refreshAccount();
       await cleanupReferencePaths(paths, referenceUploadHeaders);
     }
-  }, [activeImageModel, apimartSpec, routedImageSpec, authHeaders, billingMode, count, customSize.height, customSize.width,
-    imageResolution, imageOutputFormat, gifMode, svgMode, imageTaskStore, platformModel, providerConfigured, providerHeaders, referenceFiles,
-    referenceSpec.disabled, referenceSpec.limit, referenceUploadHeaders, refreshAccount, requireGenerationAccess, session?.user?.id, size, tavernBackgroundTarget, queueTavernBackgrounds, captureCompletedImage]);
+  }, [authHeaders, billingMode, captureCompletedImage, imageTaskStore, providerConfig, providerHeaders,
+    queueTavernBackgrounds, referenceUploadHeaders, refreshAccount, session?.user?.id]);
+
+  const runImageTask = useCallback(async (taskPrompt, previousImage = null) => {
+    if (pendingReferenceBatch.current) { setNotice("参考图仍在读取，请稍候。"); return; }
+    if ((!taskPrompt.trim() && !(svgMode && referenceFiles.length && !previousImage)) || Array.from(taskPrompt.trim()).length > 6000) {
+      setError({ message: "提示词须为 1–6000 个字符", code: "PROMPT_INVALID" }); return;
+    }
+    if (!requireGenerationAccess()) return;
+    if (!providerConfigured) { setShowProviderSettings(true); return; }
+    if (gifMode && !apimartSpec?.gifReferences && referenceFiles.length) { setNotice("当前模型的 GIF 不支持参考图，请移除参考图或切回 PNG。"); return; }
+    if (gifMode && previousImage) { setNotice("局部重绘请使用 PNG 输出格式。"); return; }
+    if (previousImage && !canvasAllowedRef.current) { setNotice("当前模型未开放局部重绘，请使用参考图创作或切换模型。"); return; }
+    if (previousImage && referenceSpec.disabled) {
+      setNotice("当前模型仅支持文生图，请切换到 AI 创作或选择支持参考图的模型。"); return;
+    }
+    if (!referenceSpec.disabled && !previousImage && referenceFiles.length > referenceSpec.limit) {
+      setNotice(`当前模型最多支持 ${referenceSpec.limit} 张参考图，请先移除多余素材。`); return;
+    }
+    const requestId = createRequestId(), store = imageTaskStore;
+    const backgroundTarget = !previousImage && tavernBackgroundTarget?.identity === store.identity ? tavernBackgroundTarget : null;
+    const body = { prompt: taskPrompt.trim(), request_id: requestId,
+      ...(!previousImage && mode === "create" ? negativePromptFields(activeImageModel, billingMode, negativePrompt, providerConfig) : {}),
+      ...(previousImage ? { previous_image: previousImage, ...(activeImageModel === NANO_BANANA_3 || apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
+      ...(size ? { size } : {}),
+      ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
+      quality: "auto", ...(previousImage ? { canvas_workflow: "iterative" } : {}), ...(billingMode === "platform" ? { platform_model: platformModel } : {}),
+      ...(apimartSpec && !apimartSpec.automaticResolution ? { resolution: imageResolution } : {}),
+      ...(apimartSpec?.outputFormats ? {output_format: imageOutputFormat} : {}) };
+    return submitImageTask({body, model:activeImageModel, backgroundTarget,
+      files: previousImage || referenceSpec.disabled ? [] : referenceFiles});
+  }, [activeImageModel, apimartSpec, billingMode, count, customSize.height, customSize.width,
+    imageResolution, imageOutputFormat, gifMode, svgMode, mode, negativePrompt, providerConfig, imageTaskStore, platformModel,
+    providerConfigured, referenceFiles, referenceSpec.disabled, referenceSpec.limit, requireGenerationAccess,
+    size, tavernBackgroundTarget, submitImageTask]);
 
   const handleGenerate = useCallback(() => runImageTask(prompt,
     mode === "iterative" && images.length ? images[0].filename : null), [runImageTask, prompt, mode, images]);
   const handleModify = useCallback((text, previousImage) => runImageTask(text, previousImage), [runImageTask]);
+  function fillImageDraft(text, settings) {
+    if (settings) {
+      remixModel.current = settings.model !== activeImageModel ? settings.model : null;
+      if (settings.model !== activeImageModel) handleImageModelChange(settings.model);
+      setImageResolution(settings.resolution); setImageOutputFormat(settings.outputFormat);
+      setCount(settings.count); setSize(settings.size);
+      if (settings.customSize) setCustomSize(settings.customSize);
+    }
+    referenceFilesRef.current = [];
+    setReferenceFiles([]); setReferenceFeedback(null); setTavernBackgroundTarget(null);
+    setActivePreset(null); setPrompt(text); setNegativePrompt("");
+    setMode("create");
+    requestAnimationFrame(() => document.getElementById("prompt")?.focus());
+  }
+
+  function handleUseWork(text = "", item = {}) {
+    if (owner !== (sessionRef.current?.user?.id || "guest")) return;
+    const area = item.kind === "audio" ? "music" : item.kind || "image";
+    if (area === "video" || area === "music") {
+      if (classicWorkspace) return;
+      if (mediaDrafts.current[area] && !window.confirm("再次创作会替换当前" + (area === "music" ? "音乐" : "视频") + "草稿并清空参考素材。继续吗？")) return;
+      const prepare = area === "music" ? musicWorkDraft : videoWorkDraft;
+      const restore = area === "music" ? setMusicHistoryRestore : setVideoHistoryRestore;
+      const { values, notice } = prepare({ ...item, prompt: text }, readProfile(owner, area));
+      restore({ id: createRequestId(), identity: owner, values });
+      setStudioArea(area);
+      setNotice(notice);
+    } else {
+      if ((referenceFilesRef.current.length || pendingReferenceBatch.current || negativePrompt.trim() || (prompt.trim() && prompt.trim() !== text.trim()))
+        && !window.confirm("再次创作会替换当前提示词、清空参考图并载入可用参数。继续吗？")) return;
+      pendingReferenceBatch.current?.abort();
+      pendingReferenceBatch.current = null;
+      setPreparingReferences(false);
+      const { settings, notice } = imageWorkDraft(item, activeImageModel, imageService);
+      fillImageDraft(text, settings);
+      setStudioArea("image");
+      setNotice(notice);
+    }
+    setHistoryOpen(false);
+  }
+
+  function restoreFailedImage(task) {
+    if (task.billingMode !== billingMode || (billingMode === "own_key" && task.model !== activeImageModel)) {
+      setShowProviderSettings(true);
+      return "请先切回原任务的计费方式和模型，确认后再恢复。";
+    }
+    const settings = restoreCommunityImage({ ...task, kind:"prompt" }, activeImageModel, imageService);
+    if (settings.model !== task.model) return "原模型暂不可用，请查看任务后手动选择模型。";
+    if (pendingReferenceBatch.current) return "参考图仍在读取，请稍后再恢复。";
+    if ((referenceFilesRef.current.length || negativePrompt.trim() || (prompt.trim() && prompt.trim() !== task.prompt.trim()))
+      && !window.confirm("恢复这项任务会替换当前提示词、参考图和参数。需要在编辑器里确认后才会生成。继续恢复吗？")) return;
+    fillImageDraft(task.prompt, settings);
+    return task.parameters?.reference_count ? "已恢复提示词和参数，请重新添加原参考图并确认后生成。" : "已恢复提示词和参数，请核对素材、模型与费用后生成。";
+  }
+
   const viewImageTask = useCallback(task => {
     captureCompletedImage(task, true);
     selectedTaskRef.current = task.id;
@@ -986,13 +1184,14 @@ export default function App() {
 
   useEffect(()=>{imageRecoveryAuthBlocked.current=false;setImageRecoveryPaused(false);},[authHeaders,imageTaskStore]);
 
-  const queryImageTask = useCallback(async (task, { silent = false } = {}) => {
+  const queryImageTask = useCallback(async (task, { silent = false, source } = {}) => {
     const store=imageTaskStore, key=store.identity+':'+task.id;
     if(task.active || imageQueries.current.has(key))return;
     const live=()=>imageTaskStoreRef.current===store && (sessionRef.current?.user?.id||'guest')===store.identity;
     let headers={...authHeaders,'X-Billing-Mode':'platform'};
     if(task.billingMode==='own_key'){
-      const taskHeaders=buildImageTaskProviderHeaders(providerConfig,task.model);
+      const config = source === compareServiceRef.current ? {...providerConfig, model:task.model} : providerConfig;
+      const taskHeaders=buildImageTaskProviderHeaders(config,task.model);
       if(billingMode!=='own_key' || !taskHeaders){setNotice('请先在图片服务配置中填写原任务使用的服务地址和 API Key，再查询原任务。');setImageTasksOpen(false);setShowProviderSettings(true);return;}
       headers={...providerHeaders,...taskHeaders};
     }
@@ -1082,6 +1281,7 @@ export default function App() {
     return startImageTaskRecovery({
       readTask: nextTask,
       query: async task => {
+        if (canvasOwnsTask(store.identity, task.id)) return;
         lastQueried.set(task.id,Date.now());
         await queryImageTask(task,{silent:true});
       },
@@ -1180,21 +1380,70 @@ export default function App() {
 
   useEffect(() => {
     const handler = (e) => {
-      if ((classicWorkspace || studioArea === "image") && mode !== "canvas" && (e.ctrlKey || e.metaKey) && e.key === "Enter") {
+      if (!comparison?.open && !toolbox && !historyOpen && (classicWorkspace || studioArea === "image") && mode !== "canvas" && (e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         handleGenerate();
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [handleGenerate, mode, classicWorkspace, studioArea]);
+  }, [handleGenerate, mode, classicWorkspace, studioArea, toolbox, historyOpen, comparison?.open]);
 
   const promptAssistantSession = useMemo(() => ({
     owner: session?.user?.id, authHeaders, refresh: refreshAccount, login: () => setAuthOpen(true),
   }), [session?.user?.id, authHeaders, refreshAccount]);
+  function openCompare() {
+    setComparison({owner, open:true});
+  }
+
+  function reuseComparison(model, draft) {
+    if (draft.source !== compareServiceRef.current || imageTaskStoreRef.current !== imageTaskStore) return;
+    if ((prompt.trim() && prompt.trim() !== draft.prompt.trim() || referenceFiles !== draft.referenceFiles || negativePrompt !== draft.negativePrompt)
+      && !window.confirm("将对比时的提示词和素材填回图像创作，替换当前输入？")) return;
+    if (model !== activeImageModel) {
+      remixModel.current = model;
+      handleImageModelChange(model);
+    }
+    setMode("create"); setTavernBackgroundTarget(null); setActivePreset(null);
+    setSize(draft.size); setCustomSize(draft.customSize);
+    setImageResolution(draft.resolution); setImageOutputFormat(draft.outputFormat); setCount(1);
+    setPrompt(draft.prompt); setNegativePrompt(draft.negativePrompt);
+    referenceFilesRef.current = draft.referenceFiles;
+    setReferenceFiles(draft.referenceFiles); setReferenceFeedback(null);
+    setComparison({owner, open:false});
+    setNotice("已填入模型和创作参数，请核对后生成。");
+    requestAnimationFrame(() => document.getElementById("prompt")?.focus());
+  }
+
   if (readyOwner !== owner && needsProfileRestore(owner)) return <div role="status" className="p-6 text-text-muted">正在打开创作空间…</div>;
   return (
+    <ModelOwnerContext.Provider value={owner}>
+    <TaskCenterContext.Provider value={taskCenter}>
+    {taskCenter && <TaskCenter key={owner} area={studioArea} navigate={setStudioArea} onNotice={setNotice}
+      tasks={imageTasks} onView={viewImageTask} onQuery={queryImageTask} onRetry={restoreFailedImage}
+      onHistory={() => setHistoryOpen(true)} onImages={() => setImageTasksOpen(true)} />}
     <PromptAssistSession.Provider value={promptAssistantSession}>
+    <SavedImageModelContext.Provider value={billingMode === "own_key" ? providerConfig.customModel || "" : ""}>
+    <ImageToolboxContext.Provider value={openToolbox}>
+    {comparison?.owner === owner && <Suspense fallback={<div role="status" className="fixed inset-0 z-[300] grid place-items-center bg-black/50 text-white">正在打开多模型对比…</div>}>
+      <ImageComparison limit={IMAGE_TASK_LIMIT} key={owner} open={comparison.open} owner={owner} authHeaders={authHeaders}
+        form={{prompt,negativePrompt,size,customSize,resolution:imageResolution,outputFormat:imageOutputFormat,
+          referenceFiles,billingMode,source:compareService,model:activeImageModel,
+          imageService:compareService, customModel:compareService.customModel,
+          negativeModel:supportsNegativePrompt(activeImageModel, billingMode, providerConfig) ? activeImageModel : ""}}
+        configured={hasBrowserProvider} balance={account?.credits?.balance}
+        services={{legacy:serverProvider,buytoken:buytokenService,apimart:apimartService}}
+        tasks={imageTasks} createId={createRequestId} onSubmit={submitImageTask} onQuery={queryImageTask}
+        onUse={reuseComparison} onView={viewImageTask}
+        onSetup={() => { setComparison(null); if (!session && billingMode === "platform") setAuthOpen(true); else setShowProviderSettings(true); }}
+        onClose={keep => setComparison(keep ? {owner, open:false} : null)} />
+    </Suspense>}
+    {toolbox?.owner === owner && <Suspense fallback={<div role="status" className="fixed inset-0 z-[300] grid place-items-center bg-black/50 text-white">正在打开工具箱…</div>}>
+      <ImageToolbox source={toolbox.source} authHeaders={authHeaders} authenticated={Boolean(session)}
+        currentModel={activeImageModel} resolution={imageResolution} imageService={imageService}
+        currentPrompt={prompt} onUsePrompt={applyAnalyzedPrompt}
+        onApply={applyToolDraft} onSendToCanvas={sendToolImages} onClose={() => setToolbox(null)} />
+    </Suspense>}
     <div className={`min-h-dvh bg-bg-primary text-text-primary lg:h-dvh lg:overflow-hidden ${classicWorkspace ? "subtle-grid" : "studio-app"}`}>
       <div className="flex min-h-dvh flex-col lg:h-dvh lg:flex-row">
         {classicWorkspace ? <Sidebar
@@ -1230,7 +1479,6 @@ export default function App() {
           onOpenReferrals={() => setReferralsOpen(true)}
           onOpenMetrics={() => setMetricsOpen(true)}
           onOpenHistory={() => setHistoryOpen(true)}
-          onOpenImageTasks={() => setImageTasksOpen(true)}
           onOpenCommunity={() => setCommunityOpen(true)}
           onOpenProvider={() => setShowProviderSettings(true)}
         />}
@@ -1239,14 +1487,15 @@ export default function App() {
           <AnnouncementBanner />
           {authReady && <PopupAnnouncements key={session?.user?.id || "guest"} userId={session?.user?.id} authHeaders={authHeaders} />}
           {accountError && <div role="status" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gold/25 bg-gold/5 px-4 py-2 text-xs text-text-secondary"><span>{accountError}</span><button type="button" disabled={accountLoading} onClick={() => void refreshAccount()} className="min-h-10 rounded-md border border-border-default px-3 text-accent disabled:opacity-50">{accountLoading ? "正在同步账户…" : "重试同步账户"}</button></div>}
-          {(imageActiveCount > 0 || musicActiveCount > 0 || videoActiveCount > 0) && <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b border-accent/20 bg-accent/8 px-4 py-2 text-xs text-text-secondary" role="status">
-            <Activity size={14} className="text-accent" />任务进行中
-            <button type="button" className="min-h-7 text-accent" onClick={() => setStudioArea("image")}>图像 {imageActiveCount}</button>
-            {!classicWorkspace && <button type="button" className="min-h-7 text-accent" onClick={() => setStudioArea("music")}>音乐 {musicActiveCount}</button>}
-            {!classicWorkspace && <button type="button" className="min-h-7 text-accent" onClick={() => setStudioArea("video")}>视频 {videoActiveCount}</button>}
-            <span className="text-text-muted">可以切换工作区继续创作</span>
-          </div>}
+          {classicWorkspace && imageActiveCount > 0 && <button type="button"
+            className="flex shrink-0 items-center gap-2 border-b border-accent/20 bg-accent/8 px-4 py-2 text-xs text-accent"
+            onClick={() => setImageTasksOpen(true)}><Activity size={14}/>生图任务进行中 · {imageActiveCount}</button>}
           <div className={`studio-image-workspace ${classicWorkspace || studioArea === "image" ? "" : "studio-is-hidden"}`}>
+          {billingMode === "platform" && activeService.phase === "error" &&
+            <div role="status" className="flex shrink-0 flex-wrap items-center gap-3 border-b border-gold/25 bg-gold/5 px-4 text-sm text-text-secondary">
+              <span>暂时无法读取图片服务配置，仍可编辑提示词和素材。</span>
+              <button type="button" className="min-h-11 text-accent" onClick={activeService.retry}>重试读取</button>
+            </div>}
           <WorkspaceTopbar preference={topbarPreference}>
           <header className="border-b border-border-subtle bg-bg-primary/92 px-4 py-3 backdrop-blur lg:px-6">
             <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
@@ -1269,7 +1518,7 @@ export default function App() {
                 </div>
               </div>
 
-              <div role="group" aria-label="图像工作区操作" className="image-workspace-actions grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+              <div role="group" aria-label="图像工作区操作" className="image-workspace-actions grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center xl:shrink-0">
                 {!classicWorkspace && Object.entries(MODE_META).map(([key, item]) => (
                   <button
                     type="button"
@@ -1358,6 +1607,7 @@ export default function App() {
               {tavernBackgroundTarget && <div className="rounded-lg border border-accent/35 bg-accent/5 p-4" role="region" aria-label="酒馆背景创作"><p className="text-sm font-semibold text-text-primary">为故事生成一处风景</p><p className="mt-2 text-xs leading-6 text-text-secondary">已带入当前剧情。可修改提示词、模型和参数，生成按当前生图价格收费。生成的图片会自动存入你的酒馆背景库。</p><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setStudioArea('tavern')} className="min-h-11 rounded-md border border-accent/40 px-3 text-xs text-accent">返回 AI 酒馆</button><button type="button" onClick={() => setTavernBackgroundTarget(null)} className="min-h-11 rounded-md px-3 text-xs text-text-muted">结束背景创作</button></div></div>}
               {classicWorkspace && <PresetLibrary activePresetId={activePreset?.id} onApplyPreset={handleApplyPreset} />}
               <PromptEditor
+                onCompare={mode === "create" && !tavernBackgroundTarget && !preparingReferences ? openCompare : undefined}
                 allowBlankPrompt={svgMode && referenceFiles.length > 0}
                 imageModel={activeImageModel}
                 imageResolution={imagePriceResolution}
@@ -1368,6 +1618,9 @@ export default function App() {
                 billingMode={billingMode}
                 prompt={prompt}
                 onPromptChange={setPrompt}
+                negativePrompt={negativePrompt}
+                onNegativePromptChange={setNegativePrompt}
+                negativeSupported={supportsNegativePrompt(activeImageModel, billingMode, providerConfig)}
                 onGenerate={handleGenerate}
                 onOpenProvider={() => setShowProviderSettings(true)}
                 isGenerating={false}
@@ -1414,6 +1667,9 @@ export default function App() {
             </section>
 
             <section ref={imageGalleryRef} tabIndex={-1} aria-label="当前生图结果与状态" className="flex min-h-[620px] min-w-0 scroll-mt-4 flex-col gap-3 outline-none lg:min-h-0">
+              {comparison?.owner === owner && !comparison.open && <button type="button" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 self-start rounded-lg border border-border-default bg-bg-secondary px-4 text-sm text-text-secondary hover:text-accent" onClick={openCompare}>
+                <Layers3 size={16}/>查看本轮对比
+              </button>}
               <Gallery
                 billingMode={selectedImageTask?.billingMode ?? billingMode}
                 images={images}
@@ -1453,11 +1709,15 @@ export default function App() {
           {!classicWorkspace && <div className={`studio-workspace-host ${studioArea === "image" ? "studio-is-hidden" : ""}`}>
             <Suspense fallback={<div className="flex flex-1 items-center justify-center p-16 text-text-muted">正在打开创作空间…</div>}>
               <StudioWorkspace key={session?.user?.id || "guest"} area={studioArea} onAreaChange={setStudioArea} topbarPreference={topbarPreference}
+                incoming={spatialImport} onImported={finishSpatialImport} onSpatialLogin={guest => {
+                  guestSpatial.current = {kind:studioArea,guest};
+                  setAuthOpen(true);
+                }}
                 communityImport={communityImport} onCommunityImportHandled={finishCommunityImport}
                 canvasGenerationContext={canvasGenerationContext} authReady={authReady}
                 onGuideResourcesChange={setGuideResourcesOpen}
                 communityAccess={communityAccess} communityPublished={communityPublished} onCommunityPublishedShown={setCommunityPublished}
-                username={account?.profile?.username} identity={session?.user?.id || "guest"} authHeaders={authHeaders} session={session} account={account} accountLoading={accountLoading} onLogin={() => setAuthOpen(true)} onAccountRefresh={refreshAccount} onTaskActivity={setMusicActiveCount} onVideoTaskActivity={setVideoActiveCount} musicHistoryRestore={musicHistoryRestore} videoHistoryRestore={videoHistoryRestore} onImportCompanion={importCompanion} presetLibrary={<PresetLibrary activePresetId={activePreset?.id} onApplyPreset={preset => { handleApplyPreset(preset); setMode("create"); setStudioArea("image"); }} />} onStartImage={handleStartImage} backgroundImport={tavernBackgroundImports[0]} onBackgroundImportHandled={handleBackgroundImportHandled} />
+                username={account?.profile?.username} identity={session?.user?.id || "guest"} authHeaders={authHeaders} session={session} account={account} accountLoading={accountLoading} onLogin={() => setAuthOpen(true)} onAccountRefresh={refreshAccount} musicHistoryRestore={musicHistoryRestore} videoHistoryRestore={videoHistoryRestore} onMediaDraft={recordMediaDraft} onImportCompanion={importCompanion} presetLibrary={<PresetLibrary activePresetId={activePreset?.id} onApplyPreset={preset => { handleApplyPreset(preset); setMode("create"); setStudioArea("image"); }} />} onStartImage={handleStartImage} backgroundImport={tavernBackgroundImports[0]} onBackgroundImportHandled={handleBackgroundImportHandled} />
             </Suspense>
           </div>}
         </main>
@@ -1480,7 +1740,7 @@ export default function App() {
       <ProviderSettings key={owner}
         open={showProviderSettings}
         config={providerConfig}
-        serverProviderConfigured={serverProvider.configured}
+        serverProviderConfigured={Boolean(serverProvider.configured)}
         serverProviderHost={visibleServerProviderHost}
         onSave={handleSaveProvider}
         onClear={handleClearProvider}
@@ -1495,6 +1755,10 @@ export default function App() {
       />
 
       <CommunityLoginLayer active={authOpen && Boolean(communityDraft)}><AuthModal open={authOpen} initialMode={authMode} initialInvitationCode={invitationCode} onRegistered={clearInvitation} onClose={signedInOwner => {
+        if (signedInOwner && guestSpatial.current) {
+          setSpatialImport({...guestSpatial.current,identity:signedInOwner,id:createRequestId()});
+        }
+        guestSpatial.current = null;
         if (signedInOwner) confirmGuestCanvasLogin(signedInOwner);
         else forgetGuestCanvasLogin();
         setAuthOpen(false);
@@ -1511,7 +1775,13 @@ export default function App() {
       <AdminMetricsPanel open={metricsOpen} authHeaders={authHeaders} onClose={() => setMetricsOpen(false)} />
       <RechargePanel key={`recharge:${session?.user?.id || "guest"}`} open={rechargeOpen} onClose={() => setRechargeOpen(false)} session={session} account={account} authHeaders={authHeaders} onLogin={() => {setRechargeOpen(false);setAuthOpen(true);}} onAccountRefresh={refreshAccount} />
       {referralsOpen && <Suspense fallback={<div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70"><div role="status" className="rounded-lg border border-border-default bg-bg-secondary p-5 text-sm text-text-secondary">正在打开邀请奖励…<button type="button" onClick={() => setReferralsOpen(false)} className="ml-4 min-h-11 text-accent">取消</button></div></div>}><ReferralRewardsPanel key={`referrals:${session?.user?.id || "guest"}`} session={session} authHeaders={authHeaders} onClose={() => setReferralsOpen(false)} onLogin={() => { setReferralsOpen(false); setAuthOpen(true); }} /></Suspense>}
-      <PromptHistoryPanel key={`history:${session?.user?.id || "guest"}`} open={historyOpen} onOpenImageTasks={() => {setHistoryOpen(false);setImageTasksOpen(true);}} userId={session?.user?.id} authHeaders={authHeaders} onClose={() => setHistoryOpen(false)} onUsePrompt={(value, item) => { if (item?.kind === "video") { setVideoHistoryRestore({ id: createRequestId(), identity: session?.user?.id || "guest", entry: item }); setStudioArea("video"); } else if (item?.kind === "music") { setMusicHistoryRestore({ id: createRequestId(), identity: session?.user?.id || "guest", entry: item }); setStudioArea("music"); } else { setPrompt(value); setActivePreset(null); setMode("create"); setStudioArea("image"); } setHistoryOpen(false); setNotice("历史提示词已填入，请核对模型与参数后生成"); }} />
+      {historyOpen && authReady && <Suspense fallback={<button className="pf-task-toast" onClick={() => setHistoryOpen(false)}>正在打开我的作品，点击取消</button>}>
+        <PromptHistoryPanel key={owner} imageTasks={imageTasks} onOpenProject={taskCenter ? (source, projectId) => {
+          taskCenter.openProject(source, projectId);
+          setStudioArea(source);
+          setHistoryOpen(false);
+        } : undefined} onOpenImageTasks={() => {setHistoryOpen(false);setImageTasksOpen(true);}} userId={session?.user?.id} authHeaders={authHeaders} onClose={() => setHistoryOpen(false)} onUsePrompt={handleUseWork} />
+      </Suspense>}
 
       <ImageTasksPanel key={`image-tasks:${imageTaskStore.identity}`} open={imageTasksOpen} tasks={imageTasks} loading={imageTasksLoading} warning={imageTasksWarning} onClose={closeImageTasks} onRefresh={() => void syncImageTasks()} onView={viewImageTask} onQuery={queryImageTask} />
 
@@ -1551,6 +1821,10 @@ export default function App() {
         </div>
       )}
     </div>
+    </ImageToolboxContext.Provider>
+    </SavedImageModelContext.Provider>
     </PromptAssistSession.Provider>
+    </TaskCenterContext.Provider>
+    </ModelOwnerContext.Provider>
   );
 }

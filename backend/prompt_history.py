@@ -70,6 +70,29 @@ def creation_result_metadata(job):
     return {'prompt': job.get('history_prompt') or '', 'parameters': parameters}
 
 
+def work_history_fields(row):
+    """Portable controls only. A pre-upgrade history row can be text-only."""
+    params = row.get("parameters")
+    if not isinstance(params, dict):
+        return {}
+    result = {}
+    try:
+        result["request_id"] = str(uuid.UUID(str(params.get("_request_id"))))
+    except ValueError:
+        pass
+    if row.get("kind") not in ("music", "video"):
+        model = params.get("model")
+        if isinstance(model, str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,100}", model):
+            result["model"] = model
+        settings = {key: value for key, value in params.items() if
+                    (key in ("size", "quality", "resolution", "output_format")
+                     and isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,40}", value))
+                    or (key in ("custom_width", "custom_height", "count") and type(value) is int and 0 < value <= 65535)}
+        if settings:
+            result["parameters"] = settings
+    return result
+
+
 def history_cursor(row):
     value = json.dumps({"before": row["created_at"], "id": row["id"]}, separators=(",", ":"))
     return base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")

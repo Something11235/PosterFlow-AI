@@ -179,3 +179,42 @@
 .studio-chat-entry .studio-feature-front i { width: 10%; aspect-ratio: 1; border-radius: 50%; background: #2455ac; }
 .studio-chat-entry .studio-feature-front i:nth-child(2) { opacity: .65; }
 .studio-chat-entry .studio-feature-front i:last-child { opacity: .35; }
+
+.studio-interactive-pair {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:18px;
+  margin-top:18px;
+}
+.studio-interactive-pair .studio-feature-entry {
+  grid-template-columns:1fr;
+  margin:0;
+  min-height:208px;
+  padding:22px clamp(18px,2vw,34px);
+  background:#101824;
+}
+.studio-interactive-pair .studio-feature-copy strong {font-size:clamp(26px,2.45vw,37px);}
+.studio-interactive-pair .studio-feature-description {font-size:clamp(12px,1vw,14px);}
+.studio-interactive-pair .studio-feature-deck {
+  position:absolute;
+  top:0;bottom:0;right:0;z-index:-1;
+  width:62%;height:100%;aspect-ratio:auto;
+  mask-image:linear-gradient(90deg,transparent,#0007 26%,#000 48%);
+}
+.studio-interactive-pair img {width:100%;height:100%;object-fit:cover;object-position:center;}
+.studio-interactive-pair .studio-feature-arrow {background:#0e1a30b3;border-color:#88addc91;}
+@media(prefers-reduced-motion:no-preference){
+  .studio-interactive-pair img {transition:transform .38s;}
+  .studio-interactive-pair .studio-feature-entry:is(:hover,:focus-visible) img {transform:scale(1.052);}
+}
+@media(max-width:1179px) and (min-width:1024px), (max-width:920px) {
+  .studio-interactive-pair {grid-template-columns:1fr;gap:14px;margin-top:14px;}
+  .studio-interactive-pair .studio-feature-entry {min-height:178px;}
+  .studio-interactive-pair .studio-feature-deck {width:min(64%,395px);}
+}
+@media(max-width:475px) {
+  .studio-interactive-pair .studio-feature-entry {min-height:153px;padding:16px;}
+  .studio-interactive-pair .studio-feature-deck {width:60%;mask-image:linear-gradient(90deg,transparent,#000 62%);}
+  .studio-interactive-pair .studio-feature-description {text-shadow:0 1px 4px #040e21;color:#d3e0f6;}
+  .studio-interactive-pair .studio-feature-copy strong {font-size:24px;}
+}

@@ -64,6 +64,48 @@ test('all six modules are tab-only by default, scoped by identity and do not sto
   assert.equal((await reload()).readProfile('a','music').key,undefined);
 });
 
+test('image profiles remember the opt-in only for the same endpoint and model, never the text', async t => {
+  browser(t);
+  const api = await reload();
+  for (const remember of [false, true]) {
+    const owner = remember ? 'saved' : 'tab';
+    await api.writeProfile(owner,'image',{...config,remember,supportsNegativePrompt:true,negative_prompt:'private text'});
+    await api.patchProfile(owner,'image',{mode:'platform'});
+    const restored = await reload();
+    await restored.prepareProfiles(owner);
+    const read = () => restored.readProfile(owner,'image');
+    assert.equal(read().supportsNegativePrompt,true);
+    assert.equal(read().negative_prompt,undefined);
+    await restored.patchProfile(owner,'image',remember ? {endpoint:'https://other.example'} : {model:'other'});
+    assert.equal(read().supportsNegativePrompt,false);
+  }
+});
+
+test('switching back from a built-in model restores the custom ID and opt-in only for this owner', async t => {
+  browser(t);
+  for (const remember of [false, true]) {
+    const api = await reload();
+    const owner = remember ? 'saved' : 'tab';
+    await api.writeProfile(owner,'image',{...config, remember, supportsNegativePrompt:true});
+    await api.patchProfile(owner,'image',{model:'gpt-image-2.6-flare'});
+    const restored = await reload();
+    await restored.prepareProfiles(owner);
+    const read = () => restored.readProfile(owner,'image');
+    assert.equal(read().customModel,config.model);
+    assert.equal(read().supportsNegativePrompt,false);
+    assert.equal(restored.readProfile('another','image').customModel,undefined);
+    await restored.patchProfile(owner,'image',{model:read().customModel});
+    assert.equal(read().supportsNegativePrompt,true);
+    await restored.patchProfile(owner,'image',{endpoint:config.endpoint + '/other'});
+    assert.equal(read().supportsNegativePrompt,false);
+    assert.equal(read().customModel,'');
+    await restored.patchProfile(owner,'image',{endpoint:config.endpoint});
+    assert.equal(read().supportsNegativePrompt,false);
+    restored.clearProfile(owner,'image');
+    assert.equal(read().customModel,undefined);
+  }
+});
+
 test('remembered profiles encrypt credentials, bind to owner and service and restore the last billing mode',async t => {
   const {localStorage,sessionStorage} = browser(t);
   const api = await reload();

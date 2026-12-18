@@ -1,3 +1,4 @@
+import { usePlatformStatus } from "../lib/modelBadges";
 import PromptAssistButton from "./PromptAssistButton";
 import React, { useRef } from "react";
 import ImageModelSelect from "./ImageModelSelect";
@@ -43,6 +44,7 @@ export default function CanvasAiPanel({
   onOpenProvider,
 }) {
   const promptRef = useRef(null);
+  const paused = usePlatformStatus(imageModel, billingMode) === "paused";
   const resolutionSpec = imageResolutionSpec(imageModel);
   const isFrameWorkflow = workflow === "frame";
   const hasTarget = (isFrameWorkflow ? Boolean(selection.holder) : Boolean(selection.image)) && canvasEditCapability(imageModel).kind !== "disabled";
@@ -304,7 +306,7 @@ export default function CanvasAiPanel({
           <button
             type="button"
             onClick={onGenerate}
-            disabled={busy || previewBusy || !hasTarget || !hasInstruction || referenceBlocked}
+            disabled={paused || busy || previewBusy || !hasTarget || !hasInstruction || referenceBlocked}
             className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy ? <Loader2 size={17} className="animate-spin-soft" /> : <Sparkles size={17} />}

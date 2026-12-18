@@ -15,12 +15,15 @@ import {
 } from "lucide-react";
 import {
   buildProviderHeaders,
+  customImageModelId,
   EMPTY_PROVIDER_CONFIG,
   isProviderConfigComplete,
   IMAGE_MODEL_OPTIONS,
   DEFAULT_PLATFORM_MODEL,
+  savedImageModelFields,
 } from "../lib/provider";
 import { CLIENT_HEADERS } from "../lib/client";
+import { canConfigureNegativePrompt } from "../lib/negativePrompt";
 
 const API_BASE = "/api";
 const CUSTOM_SELECT_VALUE = "__custom__";
@@ -97,14 +100,22 @@ export default function ProviderSettings({
   if (!open) return null;
 
   const updateDraft = (patch) => {
-    setDraft((current) => ({ ...current, ...patch }));
+    setDraft((current) => {
+      const next = { ...current, ...patch };
+      if ("model" in patch || "endpoint" in patch) {
+        next.supportsNegativePrompt = next.endpoint.trim() === config.customModelEndpoint
+          && next.model.trim() === config.customModel && config.customNegativePrompt === true;
+      }
+      return next;
+    });
     setError("");
     setChecked(false);
   };
 
   const handleModelChoiceChange = (value) => {
     setModelChoice(value);
-    updateDraft({ model: value === CUSTOM_SELECT_VALUE ? "" : value });
+    const saved = draft.endpoint.trim() === config.customModelEndpoint ? config.customModel : "";
+    updateDraft({ model: value === CUSTOM_SELECT_VALUE ? saved || "" : value });
   };
 
   const handleAuthChoiceChange = (value) => {
@@ -144,12 +155,17 @@ export default function ProviderSettings({
   const handleSave = async () => {
     const valid = checked || (await checkConfiguration());
     if (!valid) return;
+    const endpoint = draft.endpoint.trim();
+    const model = draft.model.trim();
     onSave({
       preset: draft.preset,
-      endpoint: draft.endpoint.trim(),
-      model: draft.model.trim(),
+      endpoint,
+      model,
       authType: draft.authType.trim(),
       apiKey: draft.apiKey.trim(),
+      ...(customImageModelId(model)
+        ? { supportsNegativePrompt: canConfigureNegativePrompt(draft) && draft.supportsNegativePrompt === true }
+        : savedImageModelFields({ ...config, model, endpoint })),
       remember: Boolean(draft.remember),
     });
   };
@@ -263,7 +279,7 @@ export default function ProviderSettings({
                 <label htmlFor="provider-model" className="text-sm font-medium text-text-secondary">
                   模型标识 <span className="text-error">*</span>
                 </label>
-                <ModelPicker id="provider-model" value={modelChoice} onChange={handleModelChoiceChange} className="mt-2 min-h-12" options={[
+                <ModelPicker billingMode="own_key" id="provider-model" value={modelChoice} onChange={handleModelChoiceChange} className="mt-2 min-h-12" options={[
                   {value: "", label: "请选择模型", disabled: true},
                   ...IMAGE_MODEL_OPTIONS,
                   {value: CUSTOM_SELECT_VALUE, label: "自定义模型"},
@@ -304,6 +320,19 @@ export default function ProviderSettings({
                 )}
               </div>
             </div>
+            {canConfigureNegativePrompt(draft) && (
+              <label className="flex cursor-pointer items-start gap-2 text-sm text-text-secondary">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-accent"
+                  checked={draft.supportsNegativePrompt === true}
+                  onChange={event => updateDraft({supportsNegativePrompt: event.target.checked})}
+                />
+                <span>该接口和模型支持独立负面提示词
+                  <span className="mt-1 block text-xs leading-5 text-text-muted">请确认生成或编辑接口接受 negative_prompt 后再勾选。</span>
+                </span>
+              </label>
+            )}
           </div>
           </>
           )}

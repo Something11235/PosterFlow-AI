@@ -1,0 +1,67 @@
+.pf-task-launch { position:relative; }
+.pf-task-launch > span { display:grid; place-items:center; flex:none; }
+.pf-task-launch strong { font:inherit; }
+.pf-task-launch b {
+  display:grid; place-items:center; min-width:21px; height:21px; padding-inline:5px;
+  color:#0b2549; background:#cde4ff; border-radius:12px;
+  font:750 12px/1 system-ui; font-variant-numeric:tabular-nums;
+}
+.pf-task-launch[data-mark="pending"] b { background:#ffce7d; color:#492802; }
+.pf-task-launch[data-mark="new"] b {
+  position:absolute; right:-6px; top:-7px; height:16px; padding-inline:5px;
+  border:1px solid #9d4a71; background:#522540; color:#ffabc6; font-size:10px; letter-spacing:.2px;
+}
+.pf-task-top, .studio-mobile-account .pf-task-top {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; gap:7px;
+  width:auto; min-height:44px; padding:0 14px; margin-right:12px;
+  white-space:nowrap; border-radius:9px; border:1px solid #406caa;
+  background:linear-gradient(180deg,#203e66,#192f50); color:#e1efff;
+  font-size:14px; line-height:1.3; font-weight:650;
+  box-shadow:inset 0 1px 0 #a7d1ff15;
+}
+.pf-task-top > span { color:#a3cdff; }
+.pf-task-top[data-mark="running"] { background:#234b86; border-color:#639dee; color:white; }
+.pf-task-top:hover, .pf-task-top[aria-expanded="true"] { background:#2a538a; border-color:#80b4ff; color:white; }
+.pf-task-top:focus-visible { outline:2px solid #9fcaff; outline-offset:3px; }
+.studio-nav-divider:has(.pf-task-top)::before, .studio-nav-divider:has(.pf-task-top)::after { content:none; }
+.studio-nav-divider .pf-task-top { flex:1; margin:0; padding-inline:6px; gap:5px; }
+.studio-nav.is-collapsed .studio-nav-divider { flex-direction:column; }
+.studio-nav.is-collapsed .studio-nav-divider .pf-task-top { width:44px; padding:0; }
+.studio-nav.is-collapsed .studio-nav-divider .pf-task-top strong { display:none; }
+.studio-mobile-account .pf-task-top { margin:0; }
+.studio-github-support span { text-wrap:balance; }
+@media (max-width:1023px) {
+  .workspace-topbar .pf-task-top { display:none; }
+}
+@media (min-width:1024px) {
+  .workspace-topbar-content > .studio-topbar { padding-right:13px; }
+  .workspace-topbar[data-folded="true"] .pf-task-top { min-height:32px; margin:5px 0 5px 10px; padding-inline:10px; }
+  .workspace-topbar[data-folded="true"] .pf-task-top[data-mark="new"] b,
+  .studio-workspace[data-studio-area="ppt"] .pf-task-top[data-mark="new"] b { top:-2px; right:-9px; }
+  .workspace-topbar[data-folded="true"] .workspace-topbar-toggle { margin-inline:8px; border-radius:6px; }
+}
+.studio-phone-dock button.pf-task-phone { color:#c0dcff; font-weight:600; }
+.studio-phone-dock button.pf-task-phone > span { color:#b1d5ff; background:#1c3354; border:1px solid #335985; }
+.studio-phone-dock button.pf-task-phone[data-mark="running"] > span { background:#285795; border-color:#5992df; color:white; }
+.pf-task-phone b, .studio-nav.is-collapsed .studio-nav-divider .pf-task-top b {
+  position:absolute; right:-5px; top:-5px; height:18px; min-width:18px; padding-inline:4px;
+  box-shadow:0 0 0 2px #101927; font-size:11px;
+}
+.studio-phone-dock .pf-task-phone b { top:2px; right:calc(50% - 30px); }
+.studio-phone-dock .pf-task-phone[data-mark="new"] b {
+  top:0; right:calc(50% - 32px); height:14px; font-size:9px; padding-inline:3px; box-shadow:none;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pf-task-top { transition:background-color .15s,border-color .15s,box-shadow .15s; }
+  .pf-task-top:hover { box-shadow:0 0 0 3px #5998f51c; }
+}
+.pf-task-toast {
+  z-index:75; position:fixed; bottom:24px; right:24px; display:flex; align-items:center;
+  max-width:calc(100vw - 24px); background:#182841; color:#ecf4ff; font-size:14px;
+  border:1px solid #395677; border-radius:13px; box-shadow:0 12px 40px #0005; padding:3px 6px;
+}
+.pf-task-toast button { display:flex; align-items:center; padding:0 10px; min-height:42px; gap:10px; }
+.pf-task-toast span, .pf-task-toast svg { color:#a6cbff; }
+@media (max-width:767px) {
+  .pf-task-toast { bottom:calc(70px + env(safe-area-inset-bottom, 0px)); right:12px; font-size:13px; }
+}

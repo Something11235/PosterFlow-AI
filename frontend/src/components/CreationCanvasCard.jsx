@@ -1,3 +1,4 @@
+import ImageToolButton from "./ImageToolButton";
 import { useEffect, useRef, useState } from "react";
 import { ASSIST_MODEL_NAME } from "../lib/creationCanvasText";
 import { createPortal } from "react-dom";
@@ -102,9 +103,11 @@ export default function CreationCanvasCard({
         {isPending || working ? <LoaderCircle className="cc-spin" size={21} /> : isFailed ? <CircleAlert size={21} /> : node.type === "video" ? <Film size={24} /> : node.type === "frame" ? <ScanLine size={25} /> : <Aperture size={24} />}
         <span>{staleFrame ? "视频已变化，请重新取帧" : badMedia && badMedia === media ? "素材暂时无法预览" : isPreparing ? "准备素材中" : isPending ? "等待原任务结果" : isFailed ? node.run?.message || "生成未完成" : node.type === "video" ? "视频预览" : node.type === "image" ? "分镜预览" : "视频末帧"}</span>
       </div>}
+      {hasMedia && !staleFrame && (node.type === "image" || node.type === "frame" || (node.type === "reference" && (node.assetKind || "image") === "image")) &&
+        <ImageToolButton className="absolute bottom-1.5 right-1.5" source={{ name: node.filename || node.title, url: media }} />}
     </div>
     {isGeneration && quote && <div className="cc-node-model">
-      <ModelPicker aria-label={`${node.title}的模型`} value={quote.model || ""} disabled={isPending || working || !quote.options.length}
+      <ModelPicker billingMode={quote.billingMode} aria-label={`${node.title}的模型`} value={quote.model || ""} disabled={isPending || working || !quote.options.length}
         onChange={model => onModelChange(node.id, model)} options={quote.options} className="cc-model-picker"/>
     </div>}
     {isGeneration && quote && <CanvasNodeParameters title={node.title} quote={quote} disabled={isPending || working}

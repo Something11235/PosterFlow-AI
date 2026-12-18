@@ -77,6 +77,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
   };
   const [service, setService] = useState(null);
   const [configRevision, setConfigRevision] = useState(0);
+  const configCheckedAt = useRef(0);
   const platformDisabled = service?.platform_configured === false || service?.pricing?.billing_enabled === false;
   const [contextOpen, setContextOpen] = useState(false);
   const [storyOpen, setStoryOpen] = useState(false);
@@ -139,12 +140,30 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
     // checks account and billing readiness even if the metadata request stalls.
     const timeout = setTimeout(() => request.abort(), 6000);
     let activeRequest = true;
+    configCheckedAt.current = Date.now();
     fetchTavernConfig(request.signal)
       .then(config => { if (activeRequest) setService(config); })
-      .catch(() => { if (activeRequest) setService({ loadFailed: true }); })
+      .catch(() => { if (activeRequest) setService(current => current || { loadFailed: true }); })
       .finally(() => clearTimeout(timeout));
     return () => { activeRequest = false; clearTimeout(timeout); request.abort(); };
   }, [configRevision]);
+  // Refresh an old rate card only while the pricing dialog is visible.
+  useEffect(() => {
+    if (!settingsOpen || !active) return;
+    const interval = 5 * 60 * 1000;
+    const refresh = () => {
+      if (!document.hidden && Date.now() - configCheckedAt.current >= interval) {
+        configCheckedAt.current = Date.now();
+        setConfigRevision(revision => revision + 1);
+      }
+    };
+    const timer = setTimeout(refresh, Math.max(0, configCheckedAt.current + interval - Date.now() + 50));
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [settingsOpen, active, configRevision]);
   useEffect(() => {
     if (!ready) return;
     setSaveStatus('保存中…');

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {DEFAULT_MODEL_BADGES, parseModelBadges, publishModelBadges, refreshModelBadges, useModelBadges} from '../src/lib/modelBadges.js';
+import {BADGE_LABELS, visibleModelBadge, DEFAULT_MODEL_BADGES, parseModelBadges, publishModelBadges, refreshModelBadges, useModelBadges} from '../src/lib/modelBadges.js';
 import {MODEL_BADGE_GROUPS,MODEL_BADGE_OPTIONS} from '../src/lib/modelBadgeCatalog.js';
 import {MUSIC_MODELS,VIDEO_MODELS} from '../src/lib/studioCatalog.js';
 
@@ -15,7 +15,7 @@ function currentSnapshot() {
 
 test('default badges mark the configured hot and new models', () => {
   assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'hot').map(([id]) => id), ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash']);
-  assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'new').map(([id]) => id), ['gemini-nano-banana-3', 'seedream-5-5', 'seedream-5-0-pro', 'seedream-5-0-flash','kling-v4.5-preview','happywan-prime','happywan','seed-audio-1.5']);
+  assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'new').map(([id]) => id), ['gemini-nano-banana-3', 'seedream-5-5', 'seedream-5-0-pro', 'seedream-5-0-flash','muse-video-2-ext','kling-v4.5-preview','happywan-prime','happywan','seed-audio-1.5']);
 });
 test('parser permits explicit removal, fills newly added models, and strips private fields', () => {
   const result = parseModelBadges({revision: 2, badges: {'seedream-5-0-pro': ''}, updated_by: 'private'});
@@ -25,16 +25,39 @@ test('parser permits explicit removal, fills newly added models, and strips priv
   assert.deepEqual(Object.keys(result), ['revision', 'badges']);
 });
 
-test('active image, music, video and audio models have unique editable badge slots',()=>{
-  assert.deepEqual(MODEL_BADGE_GROUPS.map(group=>[group.value,group.options.length]),[['image',11],['music',2],['video',13],['audio',1]]);
-  assert.equal(new Set(MODEL_BADGE_OPTIONS.map(option=>option.value)).size,27);
+test('active image, music, video, audio and text models have unique editable badge slots',()=>{
+  assert.deepEqual(MODEL_BADGE_GROUPS.map(group=>[group.value,group.options.length]),[['image',11],['music',2],['video',14],['audio',1],['text',3]]);
+  assert.equal(new Set(MODEL_BADGE_OPTIONS.map(option=>option.value)).size,31);
+  for (const model of ['gpt-6.3-astra','gpt-6.2-sol','deepseek-v4.1-flash']) assert.equal(DEFAULT_MODEL_BADGES[model],'');
   const models=[...MUSIC_MODELS,...VIDEO_MODELS.filter(model=>model.available)];
-  for(const model of models)assert.equal(DEFAULT_MODEL_BADGES[model.id],model.id==='seedance-2-5-flash'?'hot':model.id==='kling-v4.5-preview'||model.id.startsWith('happywan')?'new':'');
+  for(const model of models)assert.equal(DEFAULT_MODEL_BADGES[model.id],model.id==='seedance-2-5-flash'?'hot':model.id==='muse-video-2-ext'||model.id==='kling-v4.5-preview'||model.id.startsWith('happywan')?'new':'');
   const result=parseModelBadges({revision:5,badges:{'suno':'hot','flowmusic':'new','seedance-2.5':'hot','MiniMax-H3-Max':'new','seedream-5-0-pro':''}});
   assert.equal(result.badges.suno,'hot');assert.equal(result.badges.flowmusic,'new');
   assert.equal(result.badges['seedance-2.5'],'hot');assert.equal(result.badges['MiniMax-H3-Max'],'new');
   assert.equal(result.badges['seedream-5-0-pro'],'');assert.equal(result.badges['gpt-image-2.6-flare'],'hot');
   assert.throws(()=>parseModelBadges({revision:5,badges:{suno:'<script>'}}));
+});
+test('manual status labels are visible only on platform and in the editor preview', () => {
+  const labels = {healthy:'正常',down:'服务异常',unavailable:'暂不可用'};
+  assert.deepEqual(BADGE_LABELS, {'':'无', new:'NEW', hot:'HOT', ...labels});
+  for (const [tag,label] of Object.entries(labels)) {
+    const result = parseModelBadges({revision:1,badges:{'gpt-6.3-astra':tag}});
+    assert.equal(BADGE_LABELS[tag],label);
+    assert.equal(visibleModelBadge(result.badges['gpt-6.3-astra']),tag);
+    assert.equal(visibleModelBadge(tag,'preview'),tag);
+    assert.equal(visibleModelBadge(tag,'own_key'),'');
+  }
+  for (const tag of ['hot','new']) assert.equal(visibleModelBadge(tag,'own_key'),tag);
+  assert.equal(visibleModelBadge('paused'),'');
+  assert.throws(() => parseModelBadges({revision:1,badges:{suno:'paused'}}));
+});
+test('retired manual labels read as explicitly blank without hiding other tags', () => {
+  const data = {revision:3, badges:{'gpt-image-2.6-flare':'unstable','seedream-5-5':'insufficient',suno:'down','gpt-6.2-sol':'hot'}};
+  assert.deepEqual(parseModelBadges(data).badges, {
+    ...DEFAULT_MODEL_BADGES,'gpt-image-2.6-flare':'','seedream-5-5':'',suno:'down','gpt-6.2-sol':'hot',
+  });
+  assert.equal(visibleModelBadge('unstable'),'');
+  assert.equal(visibleModelBadge('insufficient','preview'),'');
 });
 test('only fixed badge values and valid revisions are accepted', () => {
   for (const data of [{revision: -1, badges: {}}, {revision: 1.2, badges: {}}, {revision: 1, badges: []}, {revision: 1, badges: 'bad'}, {revision: 1, badges: {'seedream-5-0-pro': '<script>'}}]) assert.throws(() => parseModelBadges(data));

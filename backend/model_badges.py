@@ -3,29 +3,37 @@ from flask import Blueprint, jsonify, request
 try:
     from backend.apimart_image_provider import ACTIVE_MODELS as MODELS
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
-    from backend.video_provider import KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
+    from backend.ppt_routes import MODELS as TEXT_MODELS
+    from backend.video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
 except ModuleNotFoundError:
     from apimart_image_provider import ACTIVE_MODELS as MODELS
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
-    from video_provider import KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
+    from ppt_routes import MODELS as TEXT_MODELS
+    from video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
 
 IMAGE_MODEL_IDS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", *(model for model in MODELS if not model.startswith("gpt-image-2.6-")))
 MUSIC_MODEL_IDS = ("suno", "flowmusic")
-VIDEO_MODEL_IDS = (KLING45, *HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
+VIDEO_MODEL_IDS = (MUSE_VIDEO, KLING45, *HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
 AUDIO_MODEL_IDS = ("seed-audio-1.5",)
-MODEL_IDS = (*IMAGE_MODEL_IDS, *MUSIC_MODEL_IDS, *VIDEO_MODEL_IDS, *AUDIO_MODEL_IDS)
+MEDIA_MODEL_IDS = (*IMAGE_MODEL_IDS, *MUSIC_MODEL_IDS, *VIDEO_MODEL_IDS, *AUDIO_MODEL_IDS)
+MODEL_IDS = (*MEDIA_MODEL_IDS, *TEXT_MODELS)
+HEALTH_MODEL_IDS = MODEL_IDS
+BADGE_VALUES = {"", "new", "hot", "healthy", "down", "unavailable"}
 DEFAULTS = {model: "hot" if model.startswith("gpt-image-2.6-") else "new" if model.startswith("seedream-") else "" for model in MODEL_IDS}
+DEFAULTS[MUSE_VIDEO] = "new"
 DEFAULTS[KLING45] = "new"
 DEFAULTS[SEEDANCE25_FLASH_MODEL] = "hot"
 DEFAULTS.update(dict.fromkeys(HAPPYWAN_MODELS, "new"))
 NANO_BANANA_3 = "gemini-nano-banana-3"
 DEFAULTS[NANO_BANANA_3] = "new"
 DEFAULTS[AUDIO_MODEL_IDS[0]] = "new"
-PRE_KLING_IDS = set(MODEL_IDS) - {KLING45}
+PRE_MUSE_IDS = set(MEDIA_MODEL_IDS) - {MUSE_VIDEO}
+PRE_KLING_IDS = PRE_MUSE_IDS - {KLING45}
 PRE_AUDIO_IDS = PRE_KLING_IDS - set(AUDIO_MODEL_IDS)
 PRE_NANO_3_IDS = PRE_AUDIO_IDS - {NANO_BANANA_3}
 PRE_HAPPYWAN_IDS = PRE_NANO_3_IDS - set(HAPPYWAN_MODELS)
-SUPPORTED_KEY_SETS = (set(MODEL_IDS), PRE_KLING_IDS, PRE_AUDIO_IDS, PRE_NANO_3_IDS, PRE_HAPPYWAN_IDS, PRE_HAPPYWAN_IDS - {SEEDANCE25_FLASH_MODEL},
+SUPPORTED_KEY_SETS = (set(MODEL_IDS), set(MEDIA_MODEL_IDS), set(MODEL_IDS) - {MUSE_VIDEO}, PRE_MUSE_IDS,
+                      PRE_KLING_IDS, PRE_AUDIO_IDS, PRE_NANO_3_IDS, PRE_HAPPYWAN_IDS, PRE_HAPPYWAN_IDS - {SEEDANCE25_FLASH_MODEL},
                       set(IMAGE_MODEL_IDS), set(IMAGE_MODEL_IDS) - {NANO_BANANA_3})
 
 
@@ -33,7 +41,7 @@ def validate_badges(data):
     if not isinstance(data, dict) or set(data) != {"revision", "badges"} or type(data["revision"]) is not int or not 1 <= data["revision"] < 2**53:
         raise ValueError()
     badges = data["badges"]
-    if not isinstance(badges, dict) or set(badges) not in SUPPORTED_KEY_SETS or any(type(value) is not str or value not in ("", "new", "hot") for value in badges.values()):
+    if not isinstance(badges, dict) or set(badges) not in SUPPORTED_KEY_SETS or any(type(value) is not str or value not in BADGE_VALUES for value in badges.values()):
         raise ValueError()
     return badges
 
@@ -57,19 +65,29 @@ def create_model_badge_blueprint(server):
         response.headers["Cache-Control"] = "public, max-age=300" if request.path == "/api/model-badges" and response.status_code == 200 else "private, no-store"
         return response
 
-    def read(gateway):
+    def read(gateway, *, include_health=False):
         result = gateway.rpc("get_model_badges", {})
         if not isinstance(result, dict) or not isinstance(result.get("badges"), dict) or type(result.get("revision")) is not int or not 1 <= result["revision"] < 2**53:
             raise ValueError()
-        badges = {key: result["badges"].get(key, DEFAULTS[key]) for key in MODEL_IDS}
+        # During rollout the database may still return retired badges. Preserve
+        # explicit blanks instead of falling back to the model's default tag.
+        badges = {}
+        for key in MODEL_IDS:
+            value = result["badges"].get(key, DEFAULTS[key])
+            badges[key] = "" if value in ("unstable", "insufficient") else value
         validate_badges({"revision": result["revision"], "badges": badges})
-        return {"success": True, "revision": result["revision"], "badges": badges}
+        public = {"success": True, "revision": result["revision"], "badges": badges}
+        health = result.get("health")
+        if include_health and isinstance(health, dict):
+            public["health"] = {model: health[model] for model in HEALTH_MODEL_IDS
+                                if health.get(model) == "paused"}
+        return public
 
     @bp.get("/api/model-badges")
     def public():
         if not is_supabase_configured():
             return jsonify(success=True, revision=0, badges=DEFAULTS)
-        return jsonify(read(SupabaseGateway()))
+        return jsonify(read(SupabaseGateway(), include_health=True))
 
     @bp.route("/api/admin/model-badges", methods=["GET", "POST"])
     def admin():
@@ -86,7 +104,7 @@ def create_model_badge_blueprint(server):
         try:
             badges = validate_badges(data)
         except ValueError:
-            return jsonify(success=False, error="请为每款模型选择无、NEW 或 HOT，并重新加载有效版本后保存。", code="MODEL_BADGES_INVALID"), 400
+            return jsonify(success=False, error="请重新加载模型角标并从列表中选择有效选项。", code="MODEL_BADGES_INVALID"), 400
         if set(badges) != set(MODEL_IDS):
             # Preserve badges that an older open admin page could not edit.
             current = read(gateway)

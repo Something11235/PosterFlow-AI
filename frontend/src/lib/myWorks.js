@@ -1,0 +1,123 @@
+import { HISTORY_PREVIEW_WINDOW_MS } from "./promptHistory.js";
+
+export const categories = { image:"图片", music:"音乐", video:"视频", canvas:"创作画布", ppt:"PPT" };
+const day = 86400000;
+const safeTime = value => Number.isFinite(new Date(value).getTime()) ? new Date(value).getTime() : 0;
+export function workDay(time) {
+  return time ? new Date(time + 8 * 3600000).toISOString().slice(0,10) : "";
+}
+
+function localRow(work) {
+  const type = work.kind === "audio" ? "music" : work.kind;
+  return { id:"file:"+work.id, type, local:work, time:safeTime(work.createdAt),
+    title:work.title || work.filename, prompt:work.prompt, parameters:work.parameters, model:work.model };
+}
+
+// A comparison knows the request ID before the server assigns its history ID.
+// Match the first (and only) output's local key, even before automatic saving.
+export const imageFavoriteId = request => "file:image:" + request + ":1";
+
+// A stored file is one output. Same text or timestamps are not a reliable identity.
+// Keep a multi-image history entry accessible when only some originals were archived.
+export function collectWorks({ entries, files, drafts, imageTasks = [], guest = false }, now = Date.now()) {
+  const rows = files.map(localRow);
+  const originals = new Map(rows.map(row => [row.local.id, row]));
+  const tasks = new Map(imageTasks.filter(t => t.status === "completed").map(t => [t.id, t]));
+  for (const item of entries) {
+    const type = item.kind || "image";
+    const request = item.request_id || item.id;
+    const kind = type === "music" ? "audio" : type;
+    const local = originals.get(kind + ":" + request + ":1");
+    const id = "history:" + type + ":" + item.id;
+    const task = type === "image" && tasks.get(request);
+    const entry = task ? { ...item, model:task.model || item.model, parameters:{ ...item.parameters, ...task.parameters } } : item;
+    const multiple = type === "image" && (item.preview_count > 1 || entry.parameters?.count > 1 || task?.images?.length > 1);
+    if (local && local.type === type && !multiple) {
+      local.history = entry;
+      local.alias = id;
+      if (!local.prompt) local.prompt = entry.prompt;
+      if (!local.model) local.model = entry.model || entry.parameters?.model;
+      local.parameters = { ...entry.parameters, ...local.parameters };
+      continue;
+    }
+    const time = safeTime(entry.created_at);
+    const expires = entry.preview_count && !guest ? Math.min(Date.parse(entry.preview_expires_at), time + HISTORY_PREVIEW_WINDOW_MS) : 0;
+    // Retain the previous history key as an alias for existing stars. Groups
+    // must keep a separate key from their first image, even after expiry.
+    const single = type === "image" && !multiple && (item.request_id || guest || task);
+    rows.push({ ...(single ? {id:imageFavoriteId(request), alias:id} : {id}), type, time, history:entry, model:entry.model || entry.parameters?.model, parameters:entry.parameters,
+      title:entry.parameters?.title || entry.prompt, prompt:entry.prompt, expires,
+      expired:!guest && type === "image" && time + HISTORY_PREVIEW_WINDOW_MS <= now });
+  }
+  for (const draft of drafts) {
+    rows.push({ id:draft.type + ":" + draft.id, type:draft.type, title:draft.title || draft.name,
+      time:safeTime(draft.updatedAt), draft });
+  }
+  return rows.sort((a,b) => b.time - a.time || a.id.localeCompare(b.id));
+}
+
+export function statusFor(row, now) {
+  if (row.local) return { text:"本机原件", tone:"saved" };
+  if (row.draft) return { text:"项目草稿", tone:"draft" };
+  if (row.expired || (row.expires && row.expires <= now)) return { text:"预览已过期", tone:"expired" };
+  if (row.expires > now) {
+    const minutes = Math.ceil((row.expires - now) / 60000);
+    return minutes <= 60 ? { text:"剩 " + minutes + " 分钟", tone:"urgent" } : { text:"临时预览", tone:"temp" };
+  }
+  return { text:"提示词记录", tone:"text" };
+}
+
+export function filterWorks(rows, { scope, type, date, query }, stars, now) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter(row => {
+    if (scope === "starred" && !stars.has(row.id) && !stars.has(row.alias)) return false;
+    if (scope === "local" && !row.local) return false;
+    if (scope === "temp" && !(row.expires > now)) return false;
+    if (scope === "draft" && !row.draft) return false;
+    if (scope === "history" && !row.history) return false;
+    if (type && row.type !== type) return false;
+    if (date && date !== workDay(row.time)) return false;
+    if (!words.length) return true;
+    const text = [row.title, row.prompt, row.local?.filename, row.model, categories[row.type]].join(" ").toLowerCase();
+    return words.every(word => text.includes(word));
+  });
+}
+
+export function headingFor(time, now) {
+  const date = workDay(time);
+  if (!date) return "日期未知";
+  return date === workDay(now) ? "今天" : date === workDay(now-day) ? "昨天" : date.replaceAll("-", " / ");
+}
+
+export function downloadable(row, now) {
+  return Boolean(row.local || (row.expires > now && row.history?.preview_count > 0));
+}
+
+export function downloadFiles(items, now) {
+  return items.flatMap(row => {
+    if (!downloadable(row, now)) throw new Error("所选文件已变更或过期，请重新选择。");
+    if (row.local) return [row.local];
+    const { id, preview_count:count } = row.history;
+    return Array.from({ length:count }, (_, index) => ({
+      id, index, count, temporary:true, gif:row.parameters?.output_format === "gif",
+    }));
+  });
+}
+
+// Store identifiers only. A favorite does not silently extend prompt or media retention.
+export const favoriteKey = owner => "posterflow.works.favorites.v1:" + owner;
+export function readStars(owner) {
+  try {
+    const ids = JSON.parse(localStorage.getItem(favoriteKey(owner)) || "[]");
+    return new Set(ids.filter(id => typeof id === "string"));
+  } catch { return new Set(); }
+}
+export function toggleFavorite(owner, stars, row) {
+  const next = new Set(stars);
+  if (stars.has(row.id) || stars.has(row.alias)) {
+    next.delete(row.id);
+    if (row.alias) next.delete(row.alias);
+  } else next.add(row.id);
+  localStorage.setItem(favoriteKey(owner), JSON.stringify([...next]));
+  return next;
+}

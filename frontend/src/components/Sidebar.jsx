@@ -1,10 +1,9 @@
 import { userCredits } from "../lib/credits";
-import { PROMPT_RESOURCES } from "../lib/promptResources";
+import { PROMPT_GROUPS } from "../lib/promptResources";
 import React from "react";
-import { BarChart3, BookOpen, CodeXml, CreditCard, ExternalLink, Gift, History, KeyRound, Settings2, Sparkles, UserRound, Users } from "lucide-react";
+import { BarChart3, BookOpen, CodeXml, CreditCard, ExternalLink, Gift, FolderHeart, History, KeyRound, Settings2, Sparkles, UserRound, Users } from "lucide-react";
 
 const GITHUB_REPOSITORY_URL = "https://github.com/Something11235/PosterFlow-AI";
-const PROMPT_REFERENCE_LINKS = PROMPT_RESOURCES;
 
 export default function Sidebar({
   mode,
@@ -94,7 +93,7 @@ export default function Sidebar({
             </button>
           );
         })}
-        <button type="button" onClick={onOpenHistory} className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary/65 px-2 text-xs font-medium text-text-secondary transition hover:border-border-default hover:bg-bg-elevated hover:text-text-primary lg:min-h-11 lg:justify-start lg:px-3 lg:text-sm"><History size={17} />历史记录</button>
+        <button type="button" onClick={onOpenHistory} className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary/65 px-2 text-xs font-medium text-text-secondary transition hover:border-border-default hover:bg-bg-elevated hover:text-text-primary lg:min-h-11 lg:justify-start lg:px-3 lg:text-sm"><FolderHeart size={17} />我的作品</button>
         <button type="button" onClick={onOpenImageTasks} className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-accent/30 bg-accent/10 px-2 text-xs font-medium text-accent lg:min-h-11 lg:justify-start lg:px-3 lg:text-sm"><History size={17} />生图任务</button>
         <button type="button" onClick={onOpenCommunity} className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary/65 px-2 text-xs font-medium text-text-secondary lg:min-h-11 lg:justify-start lg:px-3 lg:text-sm"><Users size={17} />QQ交流群</button>
         <button type="button" onClick={onOpenReferrals} className="flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary/65 px-2 text-xs font-medium text-text-secondary lg:min-h-11 lg:justify-start lg:px-3 lg:text-sm"><Gift size={17} />邀请奖励</button>
@@ -107,7 +106,9 @@ export default function Sidebar({
             <span id="prompt-reference-title">提示词参考</span>
           </div>
           <div className="mt-1 grid gap-1">
-            {PROMPT_REFERENCE_LINKS.map((link) => (
+            {PROMPT_GROUPS.map(group => <section key={group.label} aria-label={group.label}>
+              <h3 className="px-2 pt-2 text-xs text-text-secondary">{group.label}</h3>
+              {group.links.map((link) => (
               <a
                 key={link.href}
                 href={link.href}
@@ -118,7 +119,8 @@ export default function Sidebar({
                 <span className="min-w-0 truncate">{link.label}</span>
                 <ExternalLink size={13} className="flex-none" aria-hidden="true" />
               </a>
-            ))}
+              ))}
+            </section>)}
           </div>
         </div>
       </nav>

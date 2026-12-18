@@ -21,7 +21,7 @@ export default function GalleryImagePreview({ filename, index, authenticated, au
     && preview?.authHeaders === authHeaders && preview?.attempt === attempt ? preview : { state: 'loading', url: '' };
   return <>
     {current.url && <img src={current.url} alt={`AI生成图片 ${index + 1}`}
-      className={`h-full w-full object-cover transition duration-300 group-hover:scale-[1.025]${current.state === 'ready' ? '' : ' opacity-0'}`}
+      className={`h-full w-full object-contain transition duration-300${current.state === 'ready' ? '' : ' opacity-0'}`}
       decoding="async" referrerPolicy="no-referrer"
       onLoad={() => reader.current?.loaded(current.url)} onError={() => reader.current?.failed(current.url)} />}
     {current.state !== 'ready' && <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-bg-primary px-4 text-center">

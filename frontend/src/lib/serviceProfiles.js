@@ -1,3 +1,5 @@
+import { savedImageModelFields } from './provider.js';
+
 // Only connection fields belong here. Never serialize a workspace, auth headers or creative inputs.
 const fields = {
   image: ['preset', 'apiKey', 'endpoint', 'authType', 'model'],
@@ -29,6 +31,7 @@ function pick(area, input, remember) {
       if (Number.isFinite(value)) profile[key] = value;
     } else if (typeof value === 'string') profile[key] = value;
   }
+  if (area === 'image') Object.assign(profile, savedImageModelFields(input));
   return profile;
 }
 

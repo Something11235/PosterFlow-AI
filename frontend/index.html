@@ -8,6 +8,64 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="PosterFlow" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <style>
+      html { background: #090d14; }
+      #pf-start {
+        display: none; min-height: 100vh; min-height: 100dvh; place-content: center;
+        justify-items: center; gap: 18px; padding: 24px; box-sizing: border-box;
+        background: #090d14; color: #d9e6fc; font: 15px/1.65 system-ui, sans-serif; text-align: center;
+      }
+      html[data-boot] #pf-start { display: grid; }
+      #pf-start strong { font-size: 22px; letter-spacing: -.04em; color: #f3f7ff; }
+      #pf-start sup { font-size: .6em; color: #93baff; }
+      #pf-start button { font: inherit; font-weight: 600; color: #0b1932; cursor: pointer;
+        background: #a7c9ff; padding: 10px 24px; border-radius: 9px; border: 0; }
+      #pf-start button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+      #pf-start [data-retry], html[data-boot="failed"] #pf-start [data-loading] { display: none; }
+      html[data-boot="failed"] #pf-start [data-retry] { display: block; }
+      html[data-boot] body { margin: 0; background: #090d14; }
+    </style>
+    <script>
+      // The entry module and its static imports may never execute. Keep this
+      // recovery path independent of React, stylesheets, account and task APIs.
+      (() => {
+        const page = document.documentElement;
+        const retry = "posterflow.boot.retried";
+        let active = true;
+        const slow = setTimeout(() => { page.dataset.boot = "loading"; }, 850);
+        const limit = setTimeout(failed, 16000);
+        function clear() {
+          active = false;
+          clearTimeout(slow);
+          clearTimeout(limit);
+          window.removeEventListener("error", scriptFailure, true);
+        }
+        function failed() {
+          clear();
+          page.dataset.boot = "failed";
+        }
+        function scriptFailure(event) {
+          const tag = event.target;
+          if (!active || tag?.tagName !== "SCRIPT" || tag.type !== "module" || !tag.src) return;
+          try {
+            if (!sessionStorage.getItem(retry)) {
+              sessionStorage.setItem(retry, "1");
+              clear();
+              page.dataset.boot = "loading";
+              location.reload();
+              return;
+            }
+          } catch { /* No reliable retry marker. Offer a manual reload. */ }
+          failed();
+        }
+        window.addEventListener("error", scriptFailure, true);
+        window.addEventListener("posterflow:mounted", () => {
+          clear();
+          delete page.dataset.boot;
+          try { sessionStorage.removeItem(retry); } catch { /* Storage may be blocked. */ }
+        }, {once: true});
+      })();
+    </script>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="180x180" href="/pwa/posterflow-p-180.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/pwa/posterflow-p-32.png" />
@@ -15,7 +73,17 @@
     <title>PosterFlow AI - 多媒体创作工作台</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="pf-start" role="status" aria-live="polite">
+        <strong>PosterFlow <sup>AI</sup></strong>
+        <span data-loading>正在打开工作台…</span>
+        <span data-retry>页面加载未完成，请检查网络后重试</span>
+        <button data-retry type="button" id="pf-reload">重新加载</button>
+      </div>
+    </div>
+    <script>
+      document.getElementById("pf-reload").addEventListener("click", () => location.reload());
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

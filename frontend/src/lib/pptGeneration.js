@@ -5,7 +5,24 @@ export function isPptStep(action) {
 }
 
 function nextStep(generation, id = crypto.randomUUID()) {
-  return { id, action: generation.outline ? "page" : "outline", at: Date.now(), model: generation.settings.model };
+  return { id, dispatch: "ready", action: generation.outline ? "page" : "outline", at: Date.now(), model: generation.settings.model };
+}
+
+// Persist the dispatch fence before sending a paid request. A reload, a
+// second tab or a status lookup must not interpret a 404 as permission to
+// submit an already dispatched (or legacy) step again.
+export function claimPptStep(project, observed, confirmed = false) {
+  const task = project.pending;
+  if (!task || !isPptStep(task.action) || task.id !== observed.id || task.dispatch !== observed.dispatch ||
+      (!confirmed && task.dispatch !== "ready")) return project;
+  return { ...project, pending: { ...task, dispatch: Date.now() } };
+}
+
+function firstStep(generation) {
+  const pending = nextStep(generation);
+  // Keep a stable task for the whole deck. Per-step billing and lookup still
+  // use the individual pending.id, never the group ID.
+  return { generation: { ...generation, groupId: pending.id, startedAt: pending.at }, pending };
 }
 
 function generationSettings(project, topic, count) {
@@ -22,7 +39,7 @@ export function startPptGeneration(project, topic) {
     settings: generationSettings(project, topic.trim(), project.autoPageCount ? "auto" : project.pageCount),
     templateFile: project.template?.file || project.template?.template || null,
   };
-  return { ...project, topic, lastTask: null, view: "preview", generation, pending: nextStep(generation) };
+  return { ...project, topic, lastTask: null, view: "preview", ...firstStep(generation) };
 }
 
 function excerpt(text, limit) {
@@ -121,7 +138,7 @@ export function startPptMotion(project) {
   });
   const generation = { mode: "motion", status: "running", outline, completed: 0, chargedUnits: 0, releasedSteps: 0,
     targets, settings: { model: project.model, page_count: project.deck.slides.length } };
-  return { ...project, generation, motionEnabled: true, pending: nextStep(generation), view: "preview", lastTask: null };
+  return { ...project, ...firstStep(generation), motionEnabled: true, view: "preview", lastTask: null };
 }
 
 function originalPageTarget(slide, index, elementIds) {
@@ -180,16 +197,17 @@ export function pptStepBody(project) {
   return body;
 }
 
-export function pausePptStep(project, id, message, retrySameId) {
+export function pausePptStep(project, id, message, retrySameId, billingStatus) {
   if (project.pending?.id !== id || !isPptStep(project.pending.action)) return project;
   return { ...project, pending: null, generation: { ...project.generation, status: "paused",
-    error: message, retryId: retrySameId ? id : undefined } };
+    groupId: project.generation.groupId || id, startedAt: project.generation.startedAt || project.pending.at,
+    failedStepBilling: billingStatus, error: message, retryId: retrySameId ? id : undefined } };
 }
 
 export function resumePptGeneration(project) {
   if (project.pending || project.generation?.status !== "paused") return project;
   const { retryId, ...generation } = project.generation;
-  return { ...project, generation: { ...generation, status: "running", error: "" }, pending: nextStep(generation, retryId) };
+  return { ...project, generation: { ...generation, status: "running", error: "", failedStepBilling: undefined }, pending: nextStep(generation, retryId) };
 }
 
 function finishedRun(run, status) {
@@ -225,17 +243,17 @@ export function endPausedGeneration(project) {
   if (!run.outline) return { ...project, generation: null };
   // Keep the already delivered outline available even when no pages were finished.
   return { ...project, generation: finishedRun(run, "ended"),
-    lastTask: { action: "partial", status: "succeeded", billing: { status: "settled", charged_credits: run.chargedUnits / CREDIT_SCALE } } };
+    lastTask: { id: run.groupId, at: run.startedAt, model: run.settings.model, action: "partial", status: "succeeded", billing: { status: "settled", charged_credits: run.chargedUnits / CREDIT_SCALE } } };
 }
 
 export function finishPptStep(project, id, result) {
   const { pending, generation } = project;
   if (pending?.id !== id || !isPptStep(pending.action)) return project;
-  if (result.status === "failed") return pausePptStep(project, id, result.error?.message || "这一步未能完成。", false);
+  if (result.status === "failed") return pausePptStep(project, id, result.error?.message || "这一步未能完成。", false, result.billing?.status);
   if (result.status !== "succeeded") return project;
   const settled = result.billing?.status === "settled";
   const chargedUnits = generation.chargedUnits + (settled ? creditUnits(result.billing.charged_credits) : 0);
-  const next = { ...generation, chargedUnits, releasedSteps: generation.releasedSteps + (settled ? 0 : 1) };
+  const next = { ...generation, groupId: generation.groupId || id, startedAt: generation.startedAt || pending.at, chargedUnits, releasedSteps: generation.releasedSteps + (settled ? 0 : 1) };
   if (pending.action === "outline") {
     if (!result.outline?.slides?.length) throw new Error("大纲尚不完整，请查询原任务。");
     next.outline = result.outline;
@@ -282,7 +300,7 @@ export function finishPptStep(project, id, result) {
     ...project, deck, ...(!generation.targets && { deckTemplate: generation.templateFile, deckFont: generation.settings.template?.font || null }),
     generation: done ? finishedRun(next, "done") : next,
     pending: done ? null : nextStep(next),
-    lastTask: done ? { id, action: generation.mode || "generate", status: "succeeded",
+    lastTask: done ? { id, groupId: next.groupId, at: next.startedAt, model: generation.settings.model, action: generation.mode || "generate", status: "succeeded",
       billing: { status: "settled", charged_credits: chargedUnits / CREDIT_SCALE },
       ...(next.releasedSteps > 0 && { note: "部分步骤的用量未能核实，已释放对应预留积分" }) } : null,
   };

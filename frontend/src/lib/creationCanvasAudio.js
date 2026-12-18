@@ -1,3 +1,4 @@
+import { acceptPauseResponse } from "./modelBadges.js";
 import { incomingNodes, needsFrameUpdate } from "../components/creationCanvasLayout.js";
 import { canvasAudioOutput, canvasInputInfo, readCanvasMediaDuration, readCanvasReference } from "./creationCanvasMedia.js";
 import { getCanvasAsset } from "./creationCanvasProject.js";
@@ -149,6 +150,7 @@ export async function submitCanvasAudio({ owner, project, node, requestId, conne
     const data = await seedAudioApi("/generations", { ...connection, body: { request_id: requestId, ...body } });
     return canvasAudioResult(data);
   } catch (error) {
+    if (dispatched) acceptPauseResponse(canvasAudioValues(node).model, connection.mode, error);
     const uncertain = dispatched && (error.submission_unknown || !error.status);
     return { status: uncertain ? "pending" : "failed", quoteChanged: error.code === "SEED_AUDIO_QUOTE_CHANGED", message: error.message || "音频提交状态待确认。" };
   }

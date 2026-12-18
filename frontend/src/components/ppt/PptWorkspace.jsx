@@ -1,8 +1,10 @@
 import PromptAssistButton from "../PromptAssistButton";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, FileUp, Layers, LoaderCircle, MessageSquare, MousePointer2, Paperclip, Presentation, RefreshCw, Sparkles, X } from "lucide-react";
 import { saveBrowserFile } from "../../lib/browserSave";
 import { userCredits } from "../../lib/credits";
+import { useTaskSource } from "../../lib/taskCenter";
+import { pptTaskRows } from "../../lib/localCenter";
 import { accessPptProject, continueGuestOriginal, createPptPresentation, deletePptPresentation, finishPptRequest, getPptChat, isPptPreflightError, LEGACY_PPT_PROJECT_ID, newPptChatSession, newPptProject, openPptLibrary, pptChatContext, PPT_MODEL_NAMES, requestPpt, selectPptPresentation, setPptChatDraft } from "../../lib/pptProject";
 import PptChat from "./PptChat";
 import PptSlide from "./PptSlide";
@@ -15,6 +17,11 @@ import PptGenerationProgress from "./PptGenerationProgress";
 import usePptGeneration from "./usePptGeneration";
 import { endPausedGeneration, finishPptStep, isPptStep, pptStepPageIndex, resumePptGeneration, startPptGeneration, startPptMotion, startPptRegeneration } from "../../lib/pptGeneration";
 import "./ppt.css";
+
+import ModelPicker from "../ModelPicker";
+import ModelBadge from "../ModelBadge";
+import { recordModelUse } from "../../lib/modelChoices";
+import { MODEL_WARNINGS, usePlatformStatus } from "../../lib/modelBadges";
 
 const high = "gpt-6.3-astra";
 const middle = "gpt-6.2-sol";
@@ -58,6 +65,7 @@ function BillingNote({ task }) {
 
 export default function PptWorkspace(props) {
   const { owner } = props;
+  const taskTarget = useRef(null);
   const [library, setLibrary] = useState(null);
   const [libraryError, setLibraryError] = useState("");
   const refreshLibrary = useCallback(async () => {
@@ -81,11 +89,11 @@ export default function PptWorkspace(props) {
   if (!library) return <main className="studio-page ppt-workspace">
     {libraryError ? <div className="ppt-alert" role="alert">{libraryError}<button onClick={refreshLibrary}>重试</button></div> : <p role="status">正在打开演示稿…</p>}
   </main>;
-  return <PptEditor key={library.activeId} {...props} projectId={library.activeId} library={library}
+  return <PptEditor taskTarget={taskTarget} key={library.activeId} {...props} projectId={library.activeId} library={library}
     onLibraryChange={setLibrary} onPresentationMissing={refreshLibrary} />;
 }
 
-function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, projectId, library, onLibraryChange, onPresentationMissing }) {
+function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHeaders, onLogin, onAccountRefresh, projectId, library, onLibraryChange, onPresentationMissing }) {
   const [project, setProject] = useState(newPptProject);
   const [ready, setReady] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -186,6 +194,8 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
     return () => { active = false; mounted.current = false; window.removeEventListener("focus", synchronize); };
   }, [owner, signedIn, patch, loadAttempt]);
 
+  const status = usePlatformStatus(project.model);
+  const paused = status === "paused";
   const run = project.generation;
   const original = Boolean(project.originalPptx);
   const producing = run?.status === "running" || run?.status === "paused";
@@ -232,7 +242,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
       refresh.current?.();
     }
   }, [patch]);
-  const { live, reconnect } = usePptGeneration(project.pending, signedIn, patch, headers, finish);
+  const { live, reconnect, resubmit } = usePptGeneration(project.pending, signedIn, patch, headers, finish);
   const provisional = !original && !planningMotion && followGeneration && project.pending?.action === "page" && live?.elements.length > 0
     ? { title: run.outline.slides[targetIndex].title, background: live.background || run.settings.template?.background,
         elements: regenerating ? live.elements.map(el => el.type === "image" ? { ...el, src: page.elements.find(item => item.id === el.id)?.src } : el) : live.elements }
@@ -293,12 +303,15 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
       if (pending.action === "generate" && result.status === "succeeded" && mounted.current) setIndex(0);
     } catch (error) {
       if (isPptPreflightError(error)) {
-        await patch(current => current.pending?.id === pending.id ? { ...current, pending: null } : current);
+        await patch(current => current.pending?.id === pending.id ? { ...current, pending: null,
+          lastTask: { id: pending.id, action: pending.action, model: pending.model, at: pending.at,
+            chatId: pending.chatId, status: "failed", error: error.message } } : current);
         if (mounted.current) setAlert(error.message);
       } else if (mounted.current) setAlert("尚未收到最终结果，将按原任务编号查询。");
     }
   }
   async function submit(action, retry = false) {
+    if (!retry && paused) { setAlert(MODEL_WARNINGS.paused.detail); return; }
     if ((!retry && locked) || submitting.current || (retry && !project.pending?.body)) return;
     if (original && action === "edit") {
       try { await regeneratePages({ ids: [page.id], revision: project.revision, elementIds: selected }, instruction); }
@@ -316,6 +329,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
     if (!retry && action === "generate" && !topic.trim()) { setAlert("请填写演示主题。"); return; }
     if (!retry && action === "edit" && (!instruction.trim() || !selected.length)) { setAlert("请先选中元素并填写修改要求。"); return; }
     if (!retry && action === "chat" && !chatText.trim()) return;
+    if (!retry) recordModelUse(owner, "platform", project.model);
     submitting.current = true;
     setBusy({ chat: "正在等待 AI 回复…", edit: "正在修改…", generate: "正在生成…" }[action]); setAlert(""); setMissingId("");
     try {
@@ -349,6 +363,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
   }
   const currentTitle = project.name || project.deck?.title || project.topic.trim() || library.projects.find(item => item.id === projectId)?.title;
   async function regeneratePages(selection, requirements) {
+    if (paused) throw new Error(MODEL_WARNINGS.paused.detail);
     if (!signedIn) { onLogin(); return; }
     let started = false;
     await patch(current => {
@@ -361,6 +376,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
     setFollowGeneration(true); setSelected([]); setInstruction(""); setAlert("");
   }
   async function planMotion() {
+    if (paused) { setAlert(MODEL_WARNINGS.paused.detail); return; }
     if (locked || needsMetadata || submitting.current) return;
     if (!signedIn) { onLogin(); return; }
     submitting.current = true;
@@ -433,6 +449,52 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
       if (mounted.current) setBusy("");
     }
   }
+  const projectDate = library.projects.find(item => item.id === projectId)?.updatedAt;
+  const interrupted = Boolean(live?.reconnect || missingId === project.pending?.id);
+  const taskRows = useMemo(() => pptTaskRows(project, projectId, projectDate, interrupted),
+    [project, projectId, projectDate, interrupted]);
+
+  async function openTask(action, row) {
+    if (!ready || !row.projectId) return "请在原浏览器打开这份演示稿。";
+    if (row.projectId !== projectId) {
+      if (locked) return "请先处理当前演示稿中的任务，再切换演示稿。";
+      taskTarget.current = { action, row };
+      if (!await changePresentation("select", row.projectId)) {
+        taskTarget.current = null;
+        return "无法切换演示稿，请检查本机是否仍保存这份文件。";
+      }
+      return;
+    }
+    if (action === "project") return;
+    if (taskRows[0]?.id !== row.id) return "这份演示稿已有新任务，当前显示最新版本。";
+    const task = project.pending || project.lastTask;
+    if (task?.action === "chat" && task.chatId) {
+      await selectChat(task.chatId);
+      await switchView("chat");
+    } else {
+      await switchView("preview");
+      if (producing) setFollowGeneration(true);
+      const at = task?.slideId && pages.findIndex(slide => slide.id === task.slideId);
+      if (Number.isInteger(at) && at >= 0) setIndex(at);
+    }
+    preview.current?.scrollIntoView({ block: "nearest" });
+    if (action === "query" && project.pending && signedIn && mounted.current) {
+      if (isPptStep(project.pending.action)) void reconnect();
+      else await check(project.pending, true);
+    }
+    if (action === "retry") return run?.status === "paused"
+      ? "请在演示稿内确认继续，从暂停步骤接着处理。"
+      : "请核对原对话草稿后手动发送。";
+  }
+  useTaskSource("ppt", taskRows, openTask, ready || Boolean(loadError));
+  useEffect(() => {
+    const target = taskTarget.current;
+    if (ready && target?.row.projectId === projectId) {
+      taskTarget.current = null;
+      void openTask(target.action, target.row).then(message => { if (message && mounted.current) setAlert(message); });
+    }
+  });
+  if (!visible) return null;
   const pageActions = !original && <PptPageActions page={page} count={pages.length} maxPages={maxPages}
     locked={locked} patch={patch} onSelectPage={switchPage} onError={setAlert} />;
 
@@ -476,10 +538,15 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
               const value = Math.max(1, Math.min(maxPages, Math.round(Number(event.target.value) || 6))); event.target.value = value; update({ pageCount: value });
             }}/></label>}
         </fieldset>}
-        <fieldset className="ppt-models" disabled={locked}><legend>生成模型</legend><div className="ppt-segments">
-          <button aria-pressed={project.model !== economy} onClick={() => update({ model: high })}>高级模型</button>
-          <button aria-pressed={project.model === economy} onClick={() => update({ model: economy })}>性价比模型</button>
-        </div>{project.model === economy ? <p>{PPT_MODEL_NAMES[economy]}</p> : <select aria-label="高级模型" value={project.model} onChange={event => update({ model: event.target.value })}><option value={high}>{PPT_MODEL_NAMES[high]} · 高级</option><option value={middle}>{PPT_MODEL_NAMES[middle]} · 均衡</option></select>}
+        <fieldset className="ppt-models" disabled={locked}><legend>生成模型</legend>
+          <div className="ppt-segments">
+            <button aria-pressed={project.model !== economy} onClick={() => update({ model: high })}>高级模型</button>
+            <button aria-pressed={project.model === economy} onClick={() => update({ model: economy })}>性价比模型</button>
+          </div>
+          {project.model === economy ? <p>{PPT_MODEL_NAMES[economy]}<ModelBadge model={economy}/>
+            {status && <small className="block pt-1 text-text-secondary">{MODEL_WARNINGS[status].detail}</small>}</p> :
+            <ModelPicker aria-label="高级模型" value={project.model} disabled={locked} onChange={model => update({model})}
+              options={[high, middle].map(id => ({value:id, label:PPT_MODEL_NAMES[id]}))}/>}
         </fieldset>
         <fieldset className="ppt-attachments" disabled={locked}><legend>{original ? "补充资料" : "模板与参考资料"}</legend>
           <label className="ppt-upload"><FileUp size={16}/>{project.template ? "更换 PPT 模板" : "添加 PPT 模板"}<input type="file" accept=".pptx" aria-label="上传 PPT 模板" onChange={event => { const files = [...event.target.files]; event.target.value = ""; importFiles(files, "template"); }}/><small>.pptx</small></label>
@@ -489,7 +556,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
           {project.references.map((source, i) => <div className="ppt-file" key={i}><FileText size={14}/><span>{source.name}</span><button aria-label={"移除 " + source.name} onClick={() => patch(current => current.pending ? current : { ...current, references: current.references.filter((_, n) => n !== i) }).catch(error => setAlert(error.message))}><X size={14}/></button></div>)}
           <details className="ppt-format-help"><summary>支持的格式与大小<ChevronDown size={14} aria-hidden="true"/></summary><p>支持 PPTX、DOCX、XLSX、PDF、TXT、MD 和 CSV，单个文件最多 24 MB。每份参考资料读取前 12,000 字，PDF 最多读取前 100 页。</p></details>
         </fieldset>
-        {!original && <button className="ppt-primary" disabled={locked || !topic.trim()} onClick={async () => { await switchView("preview"); await submit("generate"); }}><Sparkles size={17}/>{producing ? (planningMotion ? (run.status === "paused" ? "动效编排已暂停" : "正在编排动效") : run.status === "paused" ? "生成已暂停" : regenerating ? "正在重做指定页" : "正在生成演示稿") : project.deck ? "重新生成演示稿" : "生成演示稿"}</button>}
+        {!original && <button className="ppt-primary" disabled={paused || locked || !topic.trim()} onClick={async () => { await switchView("preview"); await submit("generate"); }}><Sparkles size={17}/>{producing ? (planningMotion ? (run.status === "paused" ? "动效编排已暂停" : "正在编排动效") : run.status === "paused" ? "生成已暂停" : regenerating ? "正在重做指定页" : "正在生成演示稿") : project.deck ? "重新生成演示稿" : "生成演示稿"}</button>}
         {!original && <small className="ppt-format-help">技能 · PPT Master{!producing && "　大纲和每页按实际 Token 分别结算。"}</small>}
       </section>
       <section ref={preview} className="ppt-editor" aria-label={showChat ? "AI 对话" : "演示稿预览"}>
@@ -504,7 +571,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
           <div className="ppt-preview-actions"><PptRegeneratePages project={project} page={page} locked={locked} onStart={regeneratePages}/>
             <button className="ppt-export" disabled={!page || Boolean(busy)} onClick={download}><ArrowDownToLine size={16}/>{producing && !regenerating && run.completed ? "导出已完成页" : "导出 PPTX"}</button></div>
         </header>
-        <PptGenerationProgress generation={run} live={live} following={followGeneration} onFollow={() => setFollowGeneration(true)} onReconnect={reconnect}
+        <PptGenerationProgress generation={run} live={live} following={followGeneration} onFollow={() => setFollowGeneration(true)} onReconnect={reconnect} onResubmit={resubmit}
           onResume={() => patch(resumePptGeneration).catch(error => setAlert(error.message))}
           onEnd={() => patch(endPausedGeneration).catch(error => setAlert(error.message))} />
         {page || provisional ? <>
@@ -529,7 +596,7 @@ function PptEditor({ owner, signedIn, authHeaders, onLogin, onAccountRefresh, pr
             {original && selected.length === 1 && <PptOriginalTextEditor page={page} element={page.elements.find(el => el.id === selected[0])} locked={locked} patch={patch}/>}
             <label className="ppt-field"><span className="sr-only">修改要求</span><textarea disabled={locked} rows={2} maxLength={6000} value={instruction} onChange={event => setInstruction(event.target.value)} placeholder="希望怎样修改选中的内容？"/></label>
             <div className="ppt-field-tools"><PromptAssistButton purpose="ppt" fieldLabel="演示稿局部修改要求" value={instruction} onApply={setInstruction} maxLength={6000} disabled={locked} />
-            <span className="ppt-action-with-skill">{!original && <small className="ppt-format-help">技能 · PPT Master</small>}<button className="ppt-secondary" disabled={locked || !instruction.trim() || !selected.length} onClick={() => submit("edit")}><Sparkles size={15}/>应用 AI 修改</button></span></div>
+            <span className="ppt-action-with-skill">{!original && <small className="ppt-format-help">技能 · PPT Master</small>}<button className="ppt-secondary" disabled={paused || locked || !instruction.trim() || !selected.length} onClick={() => submit("edit")}><Sparkles size={15}/>应用 AI 修改</button></span></div>
           </section>}
         </> : producing ? null : <div className="ppt-empty">
           <div className="ppt-empty-stack" aria-hidden="true">

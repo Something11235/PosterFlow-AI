@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Film, Folder, FolderOpen, Layers, LoaderCircle, PanelsTopLeft, Plus, Save, Workflow, X } from "lucide-react";
 import {
   cancelPreparingCanvasRun, claimCanvasRun, connectCanvasNodes, createCanvasProject, extractCanvasTailFrame, finishCanvasRun,
@@ -15,7 +15,10 @@ import { canvasAudioInputs, queryCanvasAudio, submitCanvasAudio } from "../lib/c
 import { buildSeedAudioParameters, loadSeedAudioConnection, seedAudioAccess, seedAudioConnectionScope } from "../lib/seedAudio";
 import { queueLocalWork } from "../lib/localWorksCapture";
 import { checkedMediaBlob, readWorkMedia, workDate, workParameters } from "../lib/localWorkMedia";
-import { useModelBadges } from "../lib/modelBadges";
+import { useTaskSource } from "../lib/taskCenter";
+import { recordModelUse } from "../lib/modelChoices.js";
+import { canvasTaskRows, claimCanvasPolling } from "../lib/localCenter";
+import { pausedModelMessage, useModelBadges } from "../lib/modelBadges";
 import CreationCanvasGraph from "./CreationCanvasGraph";
 import CreationCanvasAudio from "./CreationCanvasAudio";
 import CreationCanvasTour from "./CreationCanvasTour";
@@ -56,13 +59,14 @@ async function remoteBlob(url, mime) {
 }
 
 export default function CreationCanvasWorkspace({
-  ownerId = "guest", user, generationContext: connection = {}, onOpenAccount, onBalanceChange,
+  active = true, ownerId = "guest", user, generationContext: connection = {}, onOpenAccount, onBalanceChange,
 }) {
-  const { badges } = useModelBadges();
-  const generationContext = { ...connection, modelBadges: badges };
+  const { badges, health } = useModelBadges();
+  const generationContext = { ...connection, modelBadges: badges, modelHealth: health };
   const owner = ownerId || "guest";
   const [project, setProject] = useState(null);
-  const { tourOpen, openTour, closeTour } = useCanvasGuide(owner, user, Boolean(project));
+  const [taskFocus, setTaskFocus] = useState(null);
+  const { tourOpen, openTour, closeTour } = useCanvasGuide(owner, user, active && Boolean(project));
   const projectRef = useRef(null);
   const [notice, setNotice] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -236,7 +240,8 @@ export default function CreationCanvasWorkspace({
     const options = canvasModelOptions(node.type, context);
     const pendingRun = node.run?.status === "pending" ? node.run : null;
     const chosen = pendingRun?.model || node.model;
-    let result = { model: chosen, options };
+    const billingMode = node.type === "video" ? context.videoConnection?.mode : context.billingMode;
+    let result = { model: chosen, billingMode, options };
     try {
       const settings = canvasGenerationSettings({ kind: node.type, context, params: node.params, ...(pendingRun || {}), model: chosen });
       const capabilities = canvasModelCapabilities(node.type, settings.model, settings.params, settings);
@@ -247,6 +252,8 @@ export default function CreationCanvasWorkspace({
       if (!pendingRun && !options.some(option => option.value === settings.model)) {
         throw new Error("当前服务配置无法使用此模型，请重新选择。");
       }
+      const pause = !pendingRun && pausedModelMessage(settings.model, settings.billingMode, context.modelHealth);
+      if (pause) throw new Error(pause);
       validateCanvasInputs({ ...settings, kind: node.type }, info);
       result.needsDuration = !pendingRun && info.some(i => ["video","audio"].includes(i.kind) && !i.duration_ms);
       if (result.needsDuration) return result;
@@ -352,7 +359,10 @@ export default function CreationCanvasWorkspace({
       activeRuns.current.add(requestId);
       const result = await submitCanvasGeneration({ ...settings, kind: node.type, requestId, prompt, references, context, expectedCredits: displayed.credits, expectedReservedCredits: displayed.reservedCredits,
         onUploadProgress: progress => { if (alive.current) setUploads(prev => ({ ...prev, [marker]: progress.stage === "complete" ? null : progress })); },
-        beforeDispatch: async () => receive(await markCanvasRunDispatched(owner, current.id, node.id, requestId)),
+        beforeDispatch: async () => {
+          receive(await markCanvasRunDispatched(owner, current.id, node.id, requestId));
+          recordModelUse(owner, settings.billingMode, settings.model);
+        },
       });
       await commitResult(source.id, nodeId, requestId, result);
       return result.status;
@@ -481,6 +491,8 @@ export default function CreationCanvasWorkspace({
       const access = seedAudioAccess(connection, user);
       if (access.needsEndpoint || access.needsKey) throw new Error("请先配置音频服务的接口地址和 API Key。");
       const inputs = canvasAudioInputs(current, node);
+      const pause = pausedModelMessage(inputs.values.model, connection.mode);
+      if (pause) throw new Error(pause);
       if (inputs.signature !== displayed.signature) { receive(current); throw new Error("音频参数或连线已变化，请核对后生成。"); }
       if (inputs.unavailable.length) throw new Error("请先为「" + inputs.unavailable.join("、") + "」准备好素材。");
       buildSeedAudioParameters(inputs.values, inputs.references);
@@ -498,6 +510,7 @@ export default function CreationCanvasWorkspace({
             throw new Error("准备期间音频服务配置已变化，请核对后重新生成。");
           }
           receive(await markCanvasRunDispatched(owner, projectId, nodeId, requestId));
+          recordModelUse(owner, connection.mode, inputs.values.model);
         } });
       await commitResult(projectId, nodeId, requestId, result);
       if (Object.keys(result.confirmedDurations || {}).length) {
@@ -551,6 +564,53 @@ export default function CreationCanvasWorkspace({
     setNotice("");
   }
 
+  const taskRows = useMemo(() => canvasTaskRows(project, textAI.missing, activeRuns.current), [project, textAI.missing]);
+  useLayoutEffect(() => claimCanvasPolling(owner, taskRows), [owner, taskRows]);
+
+  useTaskSource("canvas", taskRows, async (action, row) => {
+    if (!project || !row.projectId) return "此任务需要在原浏览器打开对应的画布项目。";
+    await queuedWrites.current;
+    const current = await loadCanvasProject(owner, row.projectId);
+    if (!current) return "本机已找不到对应的画布项目。";
+    if (!alive.current || projectRef.current?.id !== project.id) return;
+    const same = project.id === current.id;
+    if (action === "project") {
+      if (!same) select(await setLastCanvasProject(owner, current.id));
+      else receive(current);
+      setPicker(null);
+      setNotice("");
+      return;
+    }
+    const node = current.nodes.find(item => item.id === row.nodeId);
+    const text = row.type === "canvas";
+    const task = text && (current.textRequest || current.textProposal || current.textReceipt);
+    if (text ? task?.id !== row.id : node?.run?.requestId !== row.id) {
+      return "原节点已移除或有了新的任务，请从「我的项目」查看当前内容。";
+    }
+    if (!same) select(await setLastCanvasProject(owner, current.id));
+    else receive(current);
+    if (!alive.current || projectRef.current?.id !== current.id) return;
+    setPicker(null);
+    setNotice("");
+    const view = text && !node ? "storyboard" : "graph";
+    if ((current.canvasView || "graph") !== view) {
+      await edit(p => ({ ...p, canvasView: view }), [], current.id);
+    }
+    if (!alive.current || projectRef.current?.id !== current.id) return;
+    if (node) setTaskFocus({ projectId: current.id, nodeId: node.id });
+    if (text && node && current.textProposal) setWriter({ projectId: current.id, id: node.id });
+    if (action === "query") {
+      // A newly selected project already checks its pending IDs on mount.
+      if (same && text && current.textRequest) await textAI.query();
+      else if (same && !text && node.run.status === "pending") await recover(current, node);
+    }
+    if (action === "retry" && node?.run?.status === "failed") {
+      if (node.type === "audio") setAudioEditor({ projectId: current.id, id: node.id });
+      return "已定位失败节点，请核对素材、模型和报价后再生成。";
+    }
+  }, Boolean(project || loadError));
+
+  if (!active) return null;
   if (!project) return <section className="cc-loading" aria-live="polite"><Workflow size={22} />{loadError || "正在打开创作画布…"}{loadError && <button onClick={() => { setLoadError(""); setRetry(n => n + 1); }}>重新打开</button>}</section>;
 
   const downloadScope = { owner, projectId: project.id, imageOptions: { authenticated: generationContext.authenticated, headers: generationContext.authHeaders } };
@@ -625,7 +685,7 @@ export default function CreationCanvasWorkspace({
         <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}
           onStoryboard={() => switchView("storyboard")}/>}
     </Suspense> :
-    <CreationCanvasGraph key={project.id} onLibrary={() => switchView("library")}
+    <CreationCanvasGraph key={project.id} taskFocus={taskFocus?.projectId === project.id ? taskFocus : null} onLibrary={() => switchView("library")}
       workspaceActions={[
         [PanelsTopLeft, "流程模板", () => setTemplatesOpen(true)],
         [Layers, "项目素材库", () => switchView("library")],

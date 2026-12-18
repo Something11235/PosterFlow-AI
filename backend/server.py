@@ -1,4 +1,6 @@
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import io
 import ipaddress
 import json
@@ -46,18 +48,19 @@ from flask_cors import CORS
 
 try:
     from backend import announcement_images
-    from backend.prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters
+    from backend.prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters, work_history_fields
     from backend.provider_errors import describe_provider_rejection
     from backend.password_recovery import password_recovery
     from backend.image_preview import create_image_preview, preview_filename
     from backend.image_edit_mask import validate_edit_mask
     from backend.credits import credit_amount, credit_text
     from backend import image_tier_pricing as image_tiers
-    from backend.apimart_image_provider import NANO3, NANO3_REFERENCE_BYTES, NANO3_REFERENCE_COUNT
+    from backend.apimart_image_provider import MODELS as APIMART_IMAGE_MODELS, NANO3, NANO3_REFERENCE_BYTES, NANO3_REFERENCE_COUNT
     from backend.reference_upload_parts import ReferenceUploadParts
     from backend.admin_multimedia import enrich_overview
     from backend.supabase_service import (
         AuthenticatedUser,
+        ModelPaused,
         SupabaseError,
         SupabaseGateway,
         authenticate_access_token,
@@ -67,18 +70,19 @@ try:
     from backend.payment_service import PaymentError, configured_payment_channels, create_checkout, parse_alipay_callback, parse_wechat_callback
 except ModuleNotFoundError:  # Allows `python backend/server.py` in local development.
     import announcement_images
-    from prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters
+    from prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters, work_history_fields
     from provider_errors import describe_provider_rejection
     from password_recovery import password_recovery
     from image_preview import create_image_preview, preview_filename
     from image_edit_mask import validate_edit_mask
     from credits import credit_amount, credit_text
     import image_tier_pricing as image_tiers
-    from apimart_image_provider import NANO3, NANO3_REFERENCE_BYTES, NANO3_REFERENCE_COUNT
+    from apimart_image_provider import MODELS as APIMART_IMAGE_MODELS, NANO3, NANO3_REFERENCE_BYTES, NANO3_REFERENCE_COUNT
     from reference_upload_parts import ReferenceUploadParts
     from admin_multimedia import enrich_overview
     from supabase_service import (
         AuthenticatedUser,
+        ModelPaused,
         SupabaseError,
         SupabaseGateway,
         authenticate_access_token,
@@ -1097,6 +1101,8 @@ RPC_ERROR_MESSAGES = {
 def as_provider_error(error):
     if isinstance(error, ProviderError):
         return error
+    if isinstance(error, ModelPaused):
+        return ProviderError("MODEL_PAUSED", error.description, 423, error.description)
     if isinstance(error, PaymentError):
         return ProviderError(error.code, error.message, error.status, error.detail)
     if isinstance(error, SupabaseError):
@@ -1584,14 +1590,34 @@ def provider_request_timeout_seconds(count):
     )
 
 
-def generate_images(provider, prompt, ref_b64=None, strength=0.65, size="", quality="auto", count=1, custom_size=None, mask_b64=None, resolution="1K"):
+def custom_negative_prompt_fields(provider, value):
+    # Mirror negativePrompt.js. Never forward the extension to a built-in route,
+    # even if a stale client supplies a value after switching providers.
+    if value is None or provider.source != "browser":
+        return {}
+    model = provider.model.lower()
+    if model in PLATFORM_IMAGE_MODELS or model in APIMART_IMAGE_MODELS or model == "gpt-image-2":
+        return {}
+    if urlsplit(provider.endpoint).scheme != "https" or provider.host.rstrip(".") in {
+        "api.apimart.ai", "api.buytoken.work", "api.openai.com", "openrouter.ai"
+    }:
+        return {}
+    value = value.strip() if isinstance(value, str) else None
+    if value is None or len(value) > 6000:
+        raise ProviderError("NEGATIVE_PROMPT_INVALID", "负面提示词须为 6000 字以内的文本。", 400)
+    return {"negative_prompt": value} if value else {}
+
+
+def generate_images(provider, prompt, ref_b64=None, strength=0.65, size="", quality="auto", count=1, custom_size=None, mask_b64=None, resolution="1K", negative_prompt=None):
     # Keep the provider request aligned with the product default even for legacy callers.
     quality = "auto"
     request_timeout_seconds = provider_request_timeout_seconds(count)
     size_cfg = custom_size or SIZE_OPTIONS.get(size)
+    negative_fields = custom_negative_prompt_fields(provider, negative_prompt)
     payload = {
         "model": provider.model,
         "prompt": prompt,
+        **negative_fields,
         "n": count,
         "quality": quality,
     }
@@ -1641,6 +1667,7 @@ def generate_images(provider, prompt, ref_b64=None, strength=0.65, size="", qual
                     data={
                         "model": provider.model,
                         "prompt": prompt,
+                        **negative_fields,
                         "n": str(count),
                         **({"size": payload["size"]} if "size" in payload else {}),
                         "response_format": "b64_json",
@@ -1939,6 +1966,9 @@ def prompt_history():
                          if key in {"model", "version", "parameter_format", "custom", "instrumental", "prompt", "sound_prompt", "lyrics", "title", "style", "negative_tags", "operation"} and isinstance(value, (str, bool))}}
                        if row.get("kind") == "music" else {"kind": "video", "parameters": video_history_parameters(row.get("parameters"))}
                        if row.get("kind") == "video" else {})} for row in page]
+        if request.args.get("works") == "1":
+            for entry, row in zip(entries, page):
+                entry.update(work_history_fields(row))
         now = datetime.now(timezone.utc)
         preview_ids = [entry["id"] for entry in entries if entry.get("kind") not in {"music", "video"}
                        and history_preview_expiry(entry["created_at"], now)]
@@ -2008,8 +2038,9 @@ def prompt_history_previews(job_id):
 def require_admin_user():
     user = require_authenticated_user()
     gateway = SupabaseGateway()
-    profile = gateway.account_snapshot(user.id).get("profile") or {}
-    if not is_admin_account(user.id, profile):
+    profile = gateway.admin_profile(user.id)
+    if (not is_admin_account(user.id, profile) or profile.get("status") != "active"
+            or profile.get("deleted_at") is not None):
         raise ProviderError("ADMIN_REQUIRED", "没有管理员权限", 403, "该操作仅对管理员开放。")
     return user, gateway
 
@@ -2029,19 +2060,41 @@ def admin_console():
         if from_date > to_date or to_date > today or (to_date - from_date).days > 89:
             raise ProviderError("METRICS_DATE_INVALID", "统计日期范围无效", 400, "请选择今天之前且不超过 90 天的日期范围。")
         search = request.args.get("search", "")
-        snapshot = gateway.admin_console_snapshot(from_date, to_date, search, 100)
-        try:
-            snapshot["music"] = enrich_overview(gateway.admin_music_overview(from_date, to_date, search, 100))
-        except SupabaseError:
-            snapshot["music_error"] = "音乐、视频与活跃统计暂时不可用，请刷新重试。其他管理功能仍可使用。"
-        try:
-            snapshot["ppt"] = gateway.admin_ppt_overview(from_date, to_date, search, 100)
-        except SupabaseError:
-            snapshot["ppt_error"] = "PPT 统计暂时不可用，请重新查询。"
-        try:
-            snapshot["audio"] = gateway.admin_audio_overview(from_date, to_date, search, 100)
-        except SupabaseError:
-            snapshot["audio_error"] = "音频统计暂时不可用，请重新查询。"
+        # Unversioned callers still receive a complete report. The dashboard
+        # asks for the first screen only, then requests individual tabs on demand.
+        section = request.args.get("section", "all")
+        reports = {
+            "3d": (partial(gateway.admin_studio_overview, "3d"), "3D 创作"),
+            "game": (partial(gateway.admin_studio_overview, "game"), "游戏创作"),
+            "ai_chat": (gateway.admin_ai_chat_overview, "AI 对话"),
+            "ppt": (gateway.admin_ppt_overview, "PPT"),
+            "audio": (gateway.admin_audio_overview, "音频"),
+        }
+        if section not in ("all", "overview") and section not in reports:
+            raise ProviderError("METRICS_SECTION_INVALID", "无效的统计类型", 400, "请选择有效的统计类型。")
+        args = (from_date, to_date, search, 100)
+        snapshot = {}
+        if section in ("all", "overview"):
+            with ThreadPoolExecutor(max_workers=1) as worker:
+                media = worker.submit(gateway.admin_music_overview, *args)
+                snapshot = gateway.admin_overview_fast(*args) if section == "overview" else gateway.admin_console_snapshot(*args)
+                try:
+                    snapshot["music"] = enrich_overview(media.result())
+                except SupabaseError:
+                    if section == "overview" and "usage" not in snapshot:
+                        try:
+                            snapshot["usage"] = gateway.admin_console_snapshot(*args).get("usage", [])
+                        except SupabaseError:
+                            snapshot["usage"] = []
+                    snapshot["music_error"] = "音乐、视频与活跃统计暂时不可用，请刷新重试。其他管理功能仍可使用。"
+            if section == "overview" and "image_jobs" in snapshot.get("music", {}):
+                snapshot.pop("usage", None)  # Already included with richer diagnostics.
+        for key, (read, label) in reports.items():
+            if section in ("all", key):
+                try:
+                    snapshot[key] = read(*args)
+                except SupabaseError:
+                    snapshot[key + "_error"] = label + "统计暂时不可用，请重新查询。"
         response = jsonify({"success": True, "from": from_date.isoformat(), "to": to_date.isoformat(), **snapshot})
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["Vary"] = "Authorization, Cookie"
@@ -2762,7 +2815,8 @@ def generate():
             requested_count=count,
             prompt=prompt,
             generate_callback=lambda provider: generate_images(
-                provider, prompt, reference_b64, strength, size, quality, count, custom_size, resolution=data.get("resolution", "1K")
+                provider, prompt, reference_b64, strength, size, quality, count, custom_size,
+                resolution=data.get("resolution", "1K"), negative_prompt=data.get("negative_prompt")
             ),
         )
     except (ProviderError, SupabaseError) as error:
@@ -2831,7 +2885,8 @@ def modify():
             requested_count=1,
             prompt=prompt,
             generate_callback=lambda provider: generate_images(
-                provider, prompt, ref_b64, strength, size, quality, 1, custom_size, mask_b64=mask_b64, resolution=data.get("resolution", "1K")
+                provider, prompt, ref_b64, strength, size, quality, 1, custom_size, mask_b64=mask_b64,
+                resolution=data.get("resolution", "1K"), negative_prompt=data.get("negative_prompt")
             ),
         )
     except (ProviderError, SupabaseError) as error:
@@ -3095,6 +3150,22 @@ try:
 except ModuleNotFoundError:
     from model_badges import create_model_badge_blueprint
 app.register_blueprint(create_model_badge_blueprint(sys.modules[__name__]))
+try:
+    from backend.model_health import create_health_blueprint
+except ModuleNotFoundError:
+    from model_health import create_health_blueprint
+app.register_blueprint(create_health_blueprint(sys.modules[__name__]))
+
+
+@app.errorhandler(ModelPaused)
+def model_paused(error):
+    response = jsonify(code="MODEL_PAUSED", error_code="MODEL_PAUSED", message=error.description,
+                       error=error.description, submission_unknown=False, generation_submitted=False,
+                       submission="not_submitted", submission_phase="validation")
+    response.headers["Cache-Control"] = "private, no-store"
+    return response, 423
+
+
 try:
     from backend.tavern_routes import create_tavern_blueprint
 except ModuleNotFoundError:

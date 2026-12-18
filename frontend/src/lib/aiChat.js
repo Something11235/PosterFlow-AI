@@ -55,7 +55,7 @@ function fileInstruction(turn) {
 
 export function contentFor(turn, instructions = true) {
   const sources = turn.files?.map(file => "参考资料 " + JSON.stringify(file.name) + "\n" + file.text) || [];
-  return [turn.text, instructions && fileInstruction(turn), ...sources].filter(Boolean).join("\n\n");
+  return [instructions && turn.context, turn.text, instructions && fileInstruction(turn), ...sources].filter(Boolean).join("\n\n");
 }
 
 // Redistribute the unused share of short documents, without splitting UTF-8 characters.
@@ -351,7 +351,7 @@ export async function chatRequest(headers, rid, body, onDelta, connection) {
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     if (own || response.status < 500 || data.code === "AI_CHAT_MODEL_UNAVAILABLE") {
-      throw Object.assign(new Error(data.message || "请求未完成，请检查登录状态。"), {rejected:true});
+      throw Object.assign(new Error(data.message || "请求未完成，请检查登录状态。"), {rejected:true, code:data.code});
     }
     throw new Error("暂时无法确认结果。");
   }

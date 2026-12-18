@@ -17,12 +17,12 @@ try:
     from backend.music_provider import pinned_custom_response, safe_media_url
     from backend.music_references import MusicReferences
     from backend.video_provider import KLING45, VideoError, validate_image_dimensions
-    from backend import happywan, seedance25
+    from backend import happywan, seedance25, muse_video
 except ModuleNotFoundError:
     from music_provider import pinned_custom_response, safe_media_url
     from music_references import MusicReferences
     from video_provider import KLING45, VideoError, validate_image_dimensions
-    import happywan, seedance25
+    import happywan, seedance25, muse_video
 
 LIMITS={'image':16*1024*1024,'audio':20*1024*1024,'video':50*1024*1024}
 TYPES={'png':('image','image/png'),'jpg':('image','image/jpeg'),'jpeg':('image','image/jpeg'),
@@ -48,6 +48,8 @@ def image_formats(model):
 
 
 def media_limits(model):
+    if model == muse_video.MODEL:
+        return {'image': muse_video.MAX_IMAGE_BYTES}
     if model in happywan.MODELS:return happywan.LIMITS
     if model==seedance25.FLASH_MODEL:return seedance25.FLASH_MEDIA_LIMITS
     if model=='wan3.0-video':
@@ -157,6 +159,8 @@ def happywan_wav_duration(data):
 
 def reference_metadata(data,extension,model='seedance-2.0-mini'):
     kind,mime=TYPES[extension]
+    if model == muse_video.MODEL and kind != 'image':
+        raise VideoError('VIDEO_REFERENCE_TYPE', 'Muse Video 仅支持 JPG、PNG、WebP 图片。')
     wan=model=='wan3.0-video'
     happy=model in happywan.MODELS
     flux=model=='flux-3-video'
@@ -193,7 +197,7 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
                 try:from backend.minimax_h3 import validate_image
                 except ModuleNotFoundError:from minimax_h3 import validate_image
                 validate_image(width,height)
-            elif not omni and not flux:validate_image_dimensions(width, height)
+            elif not omni and not flux and model != muse_video.MODEL:validate_image_dimensions(width, height)
         elif kind=='video':
             info=mp4_metadata(data,identify_container=happy)
             if happy:
@@ -267,9 +271,11 @@ class VideoReferences(MusicReferences):
         return value
 
     def issue(self,owner,filename,size,content_type='',model='seedance-2.0-mini'):
-        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,KLING45,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,muse_video.MODEL,KLING45,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         if not isinstance(filename,str):raise VideoError('VIDEO_REFERENCE_TYPE','请选择有效文件。')
         name=re.sub(r'[\x00-\x1f\x7f]','',re.split(r'[\\/]',filename)[-1])[:120];ext=name.rsplit('.',1)[-1].lower()
+        if model == muse_video.MODEL and ext not in image_formats(model):
+            raise VideoError('VIDEO_REFERENCE_TYPE', 'Muse Video 仅支持 JPG、PNG、WebP 图片。')
         if ext not in TYPES:raise VideoError('VIDEO_REFERENCE_TYPE','支持 PNG/JPG/WebP、MP4/MOV、MP3/WAV。')
         kind,mime=TYPES[ext]
         if model==KLING45 and kind!='image':raise VideoError('VIDEO_REFERENCE_TYPE','Kling 仅支持首尾帧图片。')
@@ -278,6 +284,8 @@ class VideoReferences(MusicReferences):
         if model!='wan3.0-video' and kind=='document':raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持该素材格式。')
         if model=='gemini-omni-1.1-flash' and kind=='audio':raise VideoError('VIDEO_REFERENCE_TYPE','Omni 不支持参考音频。')
         if type(size) is not int or not 0<size<=media_limits(model)[kind]:
+            if model == muse_video.MODEL:
+                raise VideoError('VIDEO_REFERENCE_SIZE', 'Muse Video 所有参考图片合计不得超过 11 MiB。')
             if model==seedance25.FLASH_MODEL and kind=='image':raise VideoError('VIDEO_REFERENCE_SIZE','Flash 图片须小于 30 MB。')
             raise VideoError('VIDEO_REFERENCE_SIZE',f'当前模型的{dict(image="图片",video="视频",audio="音频")[kind]}素材上限 {media_limits(model)[kind]//(1024*1024)} MB。')
         now=int(time.time());value={'v':1,'stage':'upload','owner':hashlib.sha256(owner.encode()).hexdigest(),
@@ -322,9 +330,11 @@ class VideoReferences(MusicReferences):
         return self._verified(value,b''.join(chunks))
 
     def import_url(self,owner,url,filename,model='seedance-2.0-mini'):
-        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,KLING45,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
+        if model not in {'seedance-2.0-mini','seedance-2.0','seedance-2.0-fast',*seedance25.MODELS,muse_video.MODEL,KLING45,*happywan.MODELS,'gemini-omni-1.1-flash','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:raise VideoError('INVALID_VIDEO_MODEL','该视频模型尚未接入。')
         if not safe_media_url(url):raise VideoError('VIDEO_REFERENCE_URL','请填写可公开读取的 HTTPS 素材链接。')
         ext=filename.rsplit('.',1)[-1].lower() if isinstance(filename,str) else ''
+        if model == muse_video.MODEL and ext not in image_formats(model):
+            raise VideoError('VIDEO_REFERENCE_TYPE', 'Muse Video 仅支持 JPG、PNG、WebP 图片。')
         if ext not in TYPES:raise VideoError('VIDEO_REFERENCE_TYPE','链接需要对应支持的素材文件名。')
         if model==KLING45 and TYPES[ext][0]!='image':raise VideoError('VIDEO_REFERENCE_TYPE','Kling 仅支持首尾帧图片。')
         if TYPES[ext][0]=='image' and ext not in image_formats(model):raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持该图片格式。')

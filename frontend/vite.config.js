@@ -4,6 +4,32 @@ import tailwindcss from "@tailwindcss/vite";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { rolldown } from "rolldown";
+
+// Bundle the frame's own copy of Three.js. No CDN, host access or module
+// requests are needed inside a sandbox or a downloaded HTML file.
+function threeFrame() {
+  const entry = fileURLToPath(new URL("./src/lib/spatial/threeFrame.js", import.meta.url));
+  const notice = fileURLToPath(new URL("./public/licenses/three.txt", import.meta.url));
+  const id = "virtual:posterflow-three-frame";
+  return {
+    name: "posterflow-three-frame",
+    resolveId(source) { if (source === id) return "\0" + id; },
+    async load(moduleId) {
+      if (moduleId !== "\0" + id) return;
+      this.addWatchFile(entry);
+      this.addWatchFile(notice);
+      // The downloaded standalone HTML also redistributes this runtime.
+      const license = await readFile(notice, "utf8");
+      const bundle = await rolldown({ input: entry });
+      try {
+        const { output } = await bundle.generate({ format: "iife", minify: true });
+        return "export default " + JSON.stringify("/*!\n" + license + "\n*/\n" + output[0].code);
+      } finally { await bundle.close(); }
+    },
+  };
+}
 
 function offlineLibrary() {
   return {
@@ -47,7 +73,7 @@ export default defineConfig({
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": '""',
     },
   } : {}),
-  plugins: [react(), tailwindcss(), offlineLibrary()],
+  plugins: [react(), tailwindcss(), offlineLibrary(), threeFrame()],
   server: {
     port: 3001,
     proxy: {
@@ -64,6 +90,12 @@ export default defineConfig({
         // Shared Lucide symbols otherwise become dozens of tiny HTTP requests per visit.
         codeSplitting: {
           groups: [
+            // Keep the entry button with image setup code. Load the editor only on demand.
+            { name: "provider", test: /[\\/](?:lib[\\/](?:provider|referenceImage|imageToolboxContext)\.js|components[\\/]ImageToolButton\.jsx)$/, includeDependenciesRecursively: false },
+            // Prompt reversal and writing share the same session and request client.
+            { name: "PromptAssistButton", test: /[\\/](?:lib[\\/](?:creationCanvasText|pptProject|promptAssistSession)\.js|components[\\/]PromptAssistButton\.jsx)$/, includeDependenciesRecursively: false },
+            // Shared by every creative workspace. Keep status checks in one cached module.
+            { name: "modelBadges", test: /[\\/](?:lib[\\/](?:modelBadges|modelBadgeCatalog|studioCatalog|taskPolling|taskCenter|localCenter|mediaCenter)|components[\\/]studio[\\/]useMediaTasks)\.js$/, includeDependenciesRecursively: false },
             { name: "icons", test: /[\\/]lucide-react[\\/]/, includeDependenciesRecursively: false },
           ],
         },

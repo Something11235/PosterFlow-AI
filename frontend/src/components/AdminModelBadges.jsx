@@ -72,8 +72,8 @@ export default function AdminModelBadges({authHeaders}) {
       if (next.revision <= saved.revision) throw new Error('未收到有效保存结果，请重新加载确认。');
       setSaved(next);
       setDraft(next.badges);
-      publishModelBadges(next);
-      setSuccess('角标已保存。其他用户将在刷新页面或稍后自动更新时看到。');
+      publishModelBadges(next, {broadcast: true});
+      setSuccess('角标已保存。');
     } catch (reason) {
       if (!controller.signal.aborted) setError(reason.message || '模型角标保存失败。');
     } finally {
@@ -87,10 +87,10 @@ export default function AdminModelBadges({authHeaders}) {
       <button type="button" onClick={load} disabled={busy} className="ml-auto inline-flex min-h-10 items-center gap-1 rounded px-2 text-xs text-accent disabled:opacity-50"><RefreshCw size={14}/>{dirty ? '重新加载并放弃修改' : '重新加载角标'}</button>
     </div>
     <form onSubmit={save} className="p-4">
-      <p className="mb-3 text-xs leading-5 text-text-muted">设置图片、音乐和视频模型名称后面的红色提示，同步显示在各自的模型选择器与模型一览中。</p>
+      <p className="mb-3 text-xs leading-5 text-text-muted">手动设置模型名称旁的角标。中文状态仅在平台服务中显示，监控结果不会自动更新角标。要暂停调用，请前往模型健康监控。</p>
       {error && <p role="alert" className="mb-3 rounded-md border border-red-400/30 bg-red-400/10 p-3 text-sm text-red-400">{error}</p>}
       {success && <p role="status" className="mb-3 text-sm text-mint">{success}</p>}
-      {!saved ? <p className="py-4 text-sm text-text-muted">{busy ? '正在加载角标…' : '加载后即可编辑。'}</p> : <div className="grid grid-cols-[minmax(0,1fr)_90px] items-end gap-3 sm:grid-cols-[130px_minmax(0,1fr)_110px]">
+      {!saved ? <p className="py-4 text-sm text-text-muted">{busy ? '正在加载角标…' : '加载后即可编辑。'}</p> : <div className="grid grid-cols-[minmax(0,1fr)_112px] items-end gap-3 sm:grid-cols-[130px_minmax(0,1fr)_128px]">
         <div className="col-span-2 sm:col-span-1"><label htmlFor={`${editorId}-type`} className="mb-2 block text-xs text-text-secondary">模型类型</label><select id={`${editorId}-type`} value={modelType} disabled={busy} onChange={event=>{const group=MODEL_BADGE_GROUPS.find(item=>item.value===event.target.value);setModelType(group.value);setSelectedModel(group.options[0].value);}} className="min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary disabled:opacity-50">{MODEL_BADGE_GROUPS.map(group=><option key={group.value} value={group.value}>{group.label}</option>)}</select></div>
         <div className="min-w-0"><label htmlFor={`${editorId}-model`} className="mb-2 block text-xs text-text-secondary">选择模型</label>
           <ModelPicker id={`${editorId}-model`} options={options} value={selectedModel} onChange={setSelectedModel} badges={draft} disabled={busy}/>
@@ -101,7 +101,7 @@ export default function AdminModelBadges({authHeaders}) {
           </select>
         </div>
       </div>}
-      {saved && <p className="mt-3 text-xs text-text-muted">预览：{MODEL_BADGE_OPTIONS.find(model => model.value === selectedModel)?.label}<ModelBadge value={draft[selectedModel] || ''}/>{dirty && <span className="ml-2 text-gold">有未保存的修改</span>}</p>}
+      {saved && <p className="mt-3 text-xs text-text-muted">预览：{MODEL_BADGE_OPTIONS.find(model => model.value === selectedModel)?.label}<ModelBadge billingMode="preview" value={draft[selectedModel] || ''}/>{dirty && <span className="ml-2 text-gold">有未保存的修改</span>}</p>}
       <button type="submit" disabled={!dirty || busy || conflict} className="mt-3 inline-flex min-h-11 items-center justify-center gap-2 rounded-md border border-accent/35 bg-accent/10 px-4 text-sm font-medium text-accent disabled:opacity-50"><Save size={15}/>{busy && saved ? '正在保存…' : '保存模型角标'}</button>
     </form>
   </section>;

@@ -15,7 +15,9 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual({model for model, tag in badges.DEFAULTS.items() if tag == 'hot'},
                          {'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash'})
         self.assertEqual(badges.DEFAULTS['gemini-nano-banana-3'], 'new')
-        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 8)
+        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 9)
+        self.assertEqual(badges.DEFAULTS['muse-video-2-ext'], 'new')
+        self.assertEqual(badges.VIDEO_MODEL_IDS[0], 'muse-video-2-ext')
         self.assertEqual(badges.DEFAULTS['seed-audio-1.5'], 'new')
         with patch.object(badges, 'is_supabase_configured', return_value=False), patch.object(badges, 'SupabaseGateway') as gateway:
             response = self.client.get('/api/model-badges')
@@ -24,8 +26,8 @@ class ModelBadgeTests(unittest.TestCase):
         gateway.assert_not_called()
 
     def test_music_video_and_legacy_image_reads_preserve_existing_tags(self):
-        self.assertEqual(len(badges.MODEL_IDS),27)
-        self.assertEqual(len(set(badges.MODEL_IDS)),27)
+        self.assertEqual(len(badges.MEDIA_MODEL_IDS),28)
+        self.assertEqual(len(set(badges.MODEL_IDS)),31)
         self.gateway.rpc.return_value={'revision':7,'badges':{model:('new' if model=='gpt-image-2.6-flare' else '') for model in badges.IMAGE_MODEL_IDS}}
         with patch.object(badges,'is_supabase_configured',return_value=True),patch.object(badges,'SupabaseGateway',return_value=self.gateway):
             response=self.client.get('/api/model-badges')
@@ -50,7 +52,7 @@ class ModelBadgeTests(unittest.TestCase):
             gateway.assert_not_called()
 
     def test_normal_user_rejected_by_existing_admin_gate(self):
-        self.gateway.account_snapshot.return_value = {'profile': {'role': 'user'}}
+        self.gateway.admin_profile.return_value = {'status': 'active', 'role': 'user'}
         with patch.object(server, 'require_authenticated_user', return_value=self.user), patch.object(server, 'SupabaseGateway', return_value=self.gateway), patch.object(server, 'ADMIN_USER_IDS', set()):
             response = self.client.post('/api/admin/model-badges', json={'revision': 1, 'badges': badges.DEFAULTS})
         self.assertEqual(response.status_code, 403)
@@ -65,6 +67,37 @@ class ModelBadgeTests(unittest.TestCase):
             with self.subTest(body=body):
                 self.assertEqual(self.post(body).status_code, 400)
         self.gateway.rpc.assert_not_called()
+
+    def test_retired_tags_read_as_blank_and_cannot_be_written(self):
+        stored = {'gpt-image-2.6-flare': 'unstable', 'seedream-5-5': 'insufficient',
+                  'gpt-6.3-astra': 'down', 'suno': 'hot'}
+        self.gateway.rpc.return_value = {'revision': 5, 'badges': stored}
+        expected = {**badges.DEFAULTS, **stored, 'gpt-image-2.6-flare': '', 'seedream-5-5': ''}
+        with patch.object(badges, 'is_supabase_configured', return_value=True), \
+             patch.object(badges, 'SupabaseGateway', return_value=self.gateway), \
+             patch.object(server, 'require_admin_user', return_value=(self.user, self.gateway)):
+            for path in ('/api/model-badges', '/api/admin/model-badges'):
+                data = self.client.get(path).json
+                self.assertEqual(data['badges'], expected)
+                self.assertEqual(data['revision'], 5)
+        self.gateway.rpc.reset_mock()
+        for tag in ('unstable', 'insufficient'):
+            rejected = self.post({'revision': 5, 'badges': {**expected, 'suno': tag}})
+            self.assertEqual(rejected.status_code, 400)
+            self.assertEqual(rejected.json['code'], 'MODEL_BADGES_INVALID')
+        self.gateway.rpc.assert_not_called()
+
+    def test_manual_status_badges_remain_independent_of_service_pauses(self):
+        for value in ('healthy', 'down', 'unavailable'):
+            changed = {**badges.DEFAULTS, 'gpt-6.3-astra': value, 'suno': value}
+            self.gateway.rpc.return_value = {'ok': True, 'revision': 2, 'badges': changed}
+            self.assertEqual(self.post({'revision': 1, 'badges': changed}).json['badges'], changed)
+        self.assertTrue(all(call.args[0] == 'update_model_badges' for call in self.gateway.rpc.call_args_list))
+        old = {model: changed[model] for model in badges.MEDIA_MODEL_IDS}
+        self.gateway.rpc.side_effect = [{'revision': 2, 'badges': changed}, {'ok': True, 'revision': 3, 'badges': changed}]
+        self.assertEqual(self.post({'revision': 2, 'badges': old}).json['badges'], changed)
+        self.assertEqual(self.gateway.rpc.call_args.args[1]['p_badges'], changed)
+        self.assertEqual(self.post({'revision': 3, 'badges': {**changed, 'suno': 'paused'}}).status_code, 400)
 
     def test_foreign_origin_never_writes(self):
         response = self.post({'revision': 1, 'badges': badges.DEFAULTS}, headers={'Origin': 'https://untrusted.invalid'})
@@ -104,7 +137,7 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_flash_admin_save_preserves_current_flash_badge(self):
         current = {**badges.DEFAULTS, badges.SEEDANCE25_FLASH_MODEL: 'new'}
-        edits = {model: tag for model, tag in current.items() if model not in (badges.KLING45, *badges.AUDIO_MODEL_IDS, *badges.HAPPYWAN_MODELS, badges.SEEDANCE25_FLASH_MODEL, badges.NANO_BANANA_3)}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.TEXT_MODELS, badges.MUSE_VIDEO, badges.KLING45, *badges.AUDIO_MODEL_IDS, *badges.HAPPYWAN_MODELS, badges.SEEDANCE25_FLASH_MODEL, badges.NANO_BANANA_3)}
         edits['seedance-2.5'] = 'hot'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
@@ -116,7 +149,7 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_happywan_admin_save_preserves_manually_changed_video_badges(self):
         current = {**badges.DEFAULTS, 'happywan-prime': '', 'happywan': 'hot'}
-        edits = {model: tag for model, tag in current.items() if model not in (badges.KLING45, *badges.AUDIO_MODEL_IDS, *badges.HAPPYWAN_MODELS, badges.NANO_BANANA_3)}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.TEXT_MODELS, badges.MUSE_VIDEO, badges.KLING45, *badges.AUDIO_MODEL_IDS, *badges.HAPPYWAN_MODELS, badges.NANO_BANANA_3)}
         edits['suno'] = 'new'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
@@ -125,16 +158,26 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_nano3_admin_save_preserves_its_current_badge(self):
         current = {**badges.DEFAULTS, badges.NANO_BANANA_3: ''}
-        edits = {model: tag for model, tag in current.items() if model not in (badges.KLING45, *badges.AUDIO_MODEL_IDS, badges.NANO_BANANA_3)}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.TEXT_MODELS, badges.MUSE_VIDEO, badges.KLING45, *badges.AUDIO_MODEL_IDS, badges.NANO_BANANA_3)}
         edits['gemini-nano-banana-2.1'] = 'hot'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
                                         {'ok': True, 'revision': 9, 'badges': expected}]
         self.assertEqual(self.post({'revision': 8, 'badges': edits}).json['badges'], expected)
 
+    def test_pre_muse_admin_saves_preserve_explicit_blank_muse_badge(self):
+        current = {**badges.DEFAULTS, badges.MUSE_VIDEO: ''}
+        for keys in (badges.MODEL_IDS, badges.MEDIA_MODEL_IDS):
+            edits = {key: current[key] for key in keys if key != badges.MUSE_VIDEO}
+            edits[badges.KLING45] = 'hot'
+            expected = {**current, **edits}
+            self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
+                                            {'ok': True, 'revision': 9, 'badges': expected}]
+            self.assertEqual(self.post({'revision': 8, 'badges': edits}).json['badges'], expected)
+
     def test_pre_kling_admin_save_preserves_custom_kling_badge(self):
         current = {**badges.DEFAULTS, badges.KLING45: 'hot'}
-        edits = {model: tag for model, tag in current.items() if model != badges.KLING45}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.TEXT_MODELS, badges.MUSE_VIDEO, badges.KLING45)}
         edits['suno'] = 'new'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
@@ -143,7 +186,7 @@ class ModelBadgeTests(unittest.TestCase):
 
     def test_pre_audio_admin_save_preserves_current_audio_badge(self):
         current = {**badges.DEFAULTS, 'seed-audio-1.5': 'hot'}
-        edits = {model: tag for model, tag in current.items() if model not in (badges.KLING45, *badges.AUDIO_MODEL_IDS)}
+        edits = {model: tag for model, tag in current.items() if model not in (*badges.TEXT_MODELS, badges.MUSE_VIDEO, badges.KLING45, *badges.AUDIO_MODEL_IDS)}
         edits['suno'] = 'new'
         expected = {**current, **edits}
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},

@@ -13,14 +13,14 @@ except ModuleNotFoundError:
 
 try:
     from backend.credits import credit_amount
-    from backend.supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
+    from backend.supabase_service import ModelPaused, SupabaseError, SupabaseGateway, is_supabase_configured
     from backend.tavern_stream import run_without_deltas
-    from backend.tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, reserve_tavern_credits
+    from backend.tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, tavern_bounds
 except ModuleNotFoundError:
     from credits import credit_amount
-    from supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
+    from supabase_service import ModelPaused, SupabaseError, SupabaseGateway, is_supabase_configured
     from tavern_stream import run_without_deltas
-    from tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, reserve_tavern_credits
+    from tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, tavern_bounds
 
 
 DEFAULT_ENDPOINT = "https://api.buytoken.work/v1/chat/completions"
@@ -162,7 +162,7 @@ class TavernStore:
         except Exception:
             return False
 
-    def begin(self, user_id, request_id, kind, body, endpoint, reserved):
+    def begin(self, user_id, request_id, kind, body, endpoint):
         fingerprint = hashlib.sha256(json.dumps({"body": body, "kind": kind, "endpoint": endpoint,
                                                 "pricing_version": PRICING_VERSION}, sort_keys=True,
                                                ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -171,9 +171,10 @@ class TavernStore:
         # PostgreSQL text rejects NUL; leave the provider request and its
         # fingerprint untouched while making the retained copy representable.
         input_text = body["messages"][-1]["content"].replace("\x00", "\ufffd")
-        return self.rpc("begin_tavern_request_with_input", {"p_user_id": user_id, "p_request_id": request_id,
+        incoming, outgoing = tavern_bounds(body)
+        return self.rpc("begin_tavern_request_with_bounds", {"p_user_id": user_id, "p_request_id": request_id,
                         "p_fingerprint": fingerprint, "p_model": body["model"], "p_kind": kind,
-                        "p_reserved_credits": reserved, "p_input_text": input_text})
+                        "p_input_bound": incoming, "p_output_bound": outgoing, "p_input_text": input_text})
 
     def apply(self, user_id, request_id, outcome, usage=None, content=None, error_code=None):
         # PostgreSQL text cannot represent NUL. Preserve real usage for billing
@@ -233,9 +234,6 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     user = _authenticated(server)
     _rate(server, "tavern-platform-ip", request.remote_addr or "unknown", 20)
     _rate(server, "tavern-platform-user", user.id)
-    reserved = reserve_tavern_credits(body)
-    if reserved is None:
-        raise TavernPlatformError("TAVERN_RESERVATION_INVALID", "无法为本次对话预留足额积分。", 400)
     try:
         store = TavernStore()
     except SupabaseError:
@@ -243,19 +241,21 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     if not store.ready():
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话账务服务尚未就绪。", 503)
     try:
-        begun = store.begin(user.id, request_id, kind, body, settings["endpoint"], reserved)
+        begun = store.begin(user.id, request_id, kind, body, settings["endpoint"])
     except TavernPlatformError as error:
         if error.status < 500:
             raise
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "预留结果暂未确认；本次不会继续提交模型，请保留请求编号查询。", 503, True,
-                                  _unknown(request_id, reserved)) from None
+                                  _unknown(request_id)) from None
+    except ModelPaused:
+        raise
     except Exception:
         # A transaction may have committed despite a lost HTTP response.
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "预留结果暂未确认；本次不会继续提交模型，请保留请求编号查询。", 503, True,
-                                  _unknown(request_id, reserved)) from None
+                                  _unknown(request_id)) from None
     record = begun.get("request")
     if not isinstance(record, dict) or record.get("request_id") != request_id:
-        raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务响应无效，请保留请求编号查询。", 503, True, _unknown(request_id, reserved))
+        raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务响应无效，请保留请求编号查询。", 503, True, _unknown(request_id))
     if begun.get("leader") is not True:
         saved = public_request(record)
         if saved["content"] is not None and saved["request_status"] == "completed":
@@ -265,7 +265,8 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
         uncertain = saved["status"] in {"held", "awaiting_review"}
         raise TavernPlatformError("TAVERN_REQUEST_PENDING" if uncertain else "TAVERN_REQUEST_FINISHED",
                                   "该请求已存在，请查询账单；原请求不会再次提交模型。", 409, uncertain, saved["billing"], usage=saved["usage"])
-    if record.get("billing_status") != "held" or record.get("status") != "reserved":
+    reserved = _credit(record.get("reserved_credits"))
+    if record.get("billing_status") != "held" or record.get("status") != "reserved" or reserved is None:
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务状态无效，请保留请求编号查询。", 503, True, billing_fields(record))
     work = _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit)
     return work if stream_submit else run_without_deltas(work)

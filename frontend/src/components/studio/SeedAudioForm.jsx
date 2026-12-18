@@ -54,10 +54,10 @@ export default function SeedAudioForm({values,onChange,references=[],onReference
   function changeTranslation(kind) {setTranslationInput(kind);update({custom_subtitle:'',glossaries:kind==='glossary'?[{source:'',target:''}]:[]});}
   return <fieldset className="seed-form" disabled={disabled}><legend className="sr-only">音频设置</legend>
     <div className="seed-fields"><label htmlFor={id+'model'}>音频模型</label>
-      <ModelPicker id={id+'model'} aria-label="音频模型" value={modelId} disabled={disabled} onChange={changeModel}
+      <ModelPicker billingMode={connection.mode} id={id+'model'} aria-label="音频模型" value={modelId} disabled={disabled} onChange={changeModel}
         options={[
           ...(!model?.available ? [{value:modelId,label:'原模型暂不可用',disabled:true}] : []),
-          ...AUDIO_MODELS.filter(item=>item.available).map(item=>({value:item.id,label:item.name,description:item.summary})),
+          ...AUDIO_MODELS.filter(item=>item.available).map(item=>({value:item.id,label:item.name})),
         ]}/></div>
     <div className="seed-modes" role="group" aria-label="音频创作模式">{modes.filter(([id])=>model?.modes.includes(id)).map(([mode,name,Icon])=><button key={mode} type="button" aria-pressed={v.mode===mode} onClick={()=>changeMode(mode)}><Icon size={18}/>{name}</button>)}</div>
     {v.mode!=='text'&&(mediaSlot??<SeedAudioMedia key={v.mode} kinds={localKinds} references={references} onChange={onReferencesChange}

@@ -1,0 +1,135 @@
+import { checkScene, validName } from './scene.js';
+import { checkGame, gameProject } from './game.js';
+import { checkFreeProject, isFree, sourceProject } from './free.js';
+
+export const kindLabel = {'3d':'3D 创作',game:'游戏创作'};
+
+export function checkProject(kind, data, editing=false) {
+  if (isFree(data)) return checkFreeProject(kind,data,editing);
+  if (kind === '3d') return checkScene(data,editing);
+  if (kind === 'game') return checkGame(data,editing);
+  throw new Error('无法识别此工程类型。');
+}
+
+export function projectTitle(value) {
+  const title = typeof value === 'string' ? value.trim().slice(0,36) : '';
+  return validName(title) ? title : '未命名作品';
+}
+
+export function newProject(kind,title,project,source='') {
+  checkProject(kind,project,true);
+  return {
+    id:crypto.randomUUID(), title:projectTitle(title), project, source, prompt:'', modify:false, updated:Date.now(),
+  };
+}
+
+export function blankProject(kind,free=false) {
+  if (free) return newProject(kind,kind==='3d'?'未命名场景':'未命名游戏',sourceProject(kind));
+  return kind==='3d'
+    ? newProject(kind,'未命名场景',{version:1,world:'harbor',light:1,objects:[]})
+    : newProject(kind,'未命名游戏',gameProject('platform',{blank:true}));
+}
+
+export function exportFile(kind,draft) {
+  return JSON.stringify({
+    format:'posterflow', kind, title:draft.title, project:checkProject(kind,draft.project,true),
+    ...(draft.source ? {source:draft.source} : {}),
+  },null,2);
+}
+
+export function importFile(kind,text) {
+  if (text.length>524288) throw new Error('工程文件过大，请选择 512 KB 以内的 JSON。');
+  const file=JSON.parse(text);
+  if (file?.format!=='posterflow' || file.kind!==kind) throw new Error('请选择从「'+kindLabel[kind]+'」导出的工程文件。');
+  const source=typeof file.source==='string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(file.source) ? file.source : '';
+  const draft=newProject(kind,file.title,file.project,source);
+  if (isFree(file.project))draft.modify=!!(file.project.html || file.project.code);
+  return draft;
+}
+
+export function downloadBlob(title,extension,blob) {
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download=projectTitle(title).replace(/[\\/:*?"<>|]/g,'_')+'.'+extension;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+}
+
+export function thumbnail(canvas) {
+  if (!canvas?.width || !canvas.height) throw new Error('请等预览加载完再发布。');
+  const small=document.createElement('canvas');
+  small.width=640;
+  small.height=384;
+  const ctx=small.getContext('2d');
+  ctx.drawImage(canvas,0,0,640,384);
+  const cover=small.toDataURL('image/jpeg',0.82);
+  return cover.length<=200000 ? cover : small.toDataURL('image/jpeg',0.52);
+}
+
+export async function readReference(file) {
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type) || file.size>16*1024*1024)
+    throw new Error('请选择不超过 16 MB 的 PNG、JPG 或 WebP 图片。');
+  const bitmap=await createImageBitmap(file);
+  try {
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,960/Math.max(bitmap.width,bitmap.height));
+    canvas.width=Math.max(1,Math.round(bitmap.width*scale));
+    canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#fff';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    for (const quality of [0.86,0.68,0.5,0.32]) {
+      const encoded=canvas.toDataURL('image/jpeg',quality);
+      if (encoded.length<285000) return encoded;
+    }
+    throw new Error('图片细节过多，请先裁剪主体再添加。');
+  } finally { bitmap.close(); }
+}
+
+// The object-store key always contains the owner's ID and workspace. Neither
+// reference images nor service credentials are persisted in a project.
+let opened;
+function database() {
+  if (!opened) {
+    opened=new Promise((resolve,reject)=>{
+      const req=indexedDB.open('posterflow.interactive',1);
+      req.onupgradeneeded=()=>{
+        const store=req.result.createObjectStore('projects',{keyPath:['owner','kind','id']});
+        store.createIndex('byOwner',['owner','kind']);
+      };
+      req.onsuccess=()=>{
+        const db=req.result;
+        db.onversionchange=()=>{db.close();opened=null;};
+        resolve(db);
+      };
+      req.onerror=()=>reject(req.error);
+    }).catch(error=>{opened=null;throw error;});
+  }
+  return opened;
+}
+
+async function transaction(mode,operation) {
+  const db=await database();
+  return new Promise((resolve,reject)=>{
+    const tx=db.transaction('projects',mode);
+    const req=operation(tx.objectStore('projects'));
+    tx.oncomplete=()=>resolve(req.result);
+    tx.onabort=()=>reject(tx.error);
+  });
+}
+
+export async function fetchProjects(owner,kind) {
+  const rows=await transaction('readonly',s=>s.index('byOwner').getAll([owner,kind]));
+  return rows.sort((a,b)=>b.updated-a.updated);
+}
+
+export function saveProject(owner,kind,draft) {
+  return transaction('readwrite',s=>s.put({...draft,owner,kind}));
+}
+
+export function removeProject(owner,kind,id) {
+  return transaction('readwrite',s=>s.delete([owner,kind,id]));
+}

@@ -1,8 +1,9 @@
+import ImageToolButton, { ReversePromptButton } from "./ImageToolButton";
+import { usePlatformStatus } from "../lib/modelBadges";
 import CommunityPublishButton from "./community/CommunityPublishButton";
 import PromptAssistButton from "./PromptAssistButton";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Clipboard, ExternalLink, FileImage, FileText, Loader2, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
-import { IMAGE_PROMPT_RESOURCE } from "../lib/promptResources";
+import { Clipboard, FileImage, FileText, Loader2, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
 import { MAX_REFERENCE_IMAGES } from "../lib/provider";
 import { MAX_REFERENCE_FILE_BYTES } from "../lib/referenceImage";
 import { REFERENCE_FILE_ACCEPT, referenceFileKey } from "../lib/referenceSelection";
@@ -34,9 +35,13 @@ export default function PromptEditor({
   imageOutputFormat,
   shareParameters,
   onImageModelChange,
+  onCompare,
   billingMode,
   prompt,
   onPromptChange,
+  negativePrompt = "",
+  onNegativePromptChange,
+  negativeSupported,
   onGenerate,
   onOpenProvider,
   isGenerating,
@@ -65,7 +70,8 @@ export default function PromptEditor({
   const promptTooLong = charCount > PROMPT_CHARACTER_LIMIT;
   const referencesDisabled = referenceLimit === 0;
   const tooManyReferences = !referencesDisabled && referenceFiles.length > referenceLimit;
-  const generationDisabled = preparingReferences || providerConfigured && (isGenerating || generationLimitReached || (!allowBlankPrompt && !prompt.trim()) || promptTooLong || tooManyReferences);
+  const paused = usePlatformStatus(imageModel, billingMode) === "paused";
+  const generationDisabled = paused || preparingReferences || providerConfigured && (isGenerating || generationLimitReached || (!allowBlankPrompt && !prompt.trim()) || promptTooLong || tooManyReferences);
   const promptQuality = useMemo(() => {
     if (charCount > PROMPT_CHARACTER_LIMIT) return "超出限制";
     if (charCount > 180) return "信息充分";
@@ -100,12 +106,12 @@ export default function PromptEditor({
         </div>
       </div>
 
-      <ImageModelSelect model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
+      <ImageModelSelect onCompare={onCompare} model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
 
       <div className="mb-4">
         <div className="mb-2 flex items-center justify-between gap-3">
           <label htmlFor="prompt" className="text-sm font-medium text-text-secondary">
-            提示词
+            {mode === "create" ? "正面提示词" : "提示词"}
           </label>
           <div className="flex items-center gap-2">
             <span id="prompt-character-count" className={`text-xs tabular-nums ${promptTooLong ? "text-error" : "text-text-muted"}`} title="最多6000个字符，首尾空白不计入限制">{charCount}/{PROMPT_CHARACTER_LIMIT}<span className="sr-only"> 字符</span></span>
@@ -133,14 +139,32 @@ export default function PromptEditor({
           className="min-h-52 w-full resize-y rounded-lg border border-border-default bg-bg-primary/78 px-4 py-3 text-base leading-7 text-text-primary placeholder:text-text-muted transition focus:border-accent/65"
         />
         {promptTooLong && <p id="prompt-length-warning" role="alert" className="mt-2 text-xs leading-5 text-error">提示词最多 6000 个字符，请精简后再生成。</p>}
+        {mode === "create" && <div className="mt-1">
+          <details className="group/negative">
+            <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-sm text-text-secondary hover:text-accent [&::-webkit-details-marker]:hidden">
+              <span className="transition-transform group-open/negative:rotate-90" aria-hidden="true">▸</span>
+              负面提示词（可选）
+              {negativePrompt.trim() && <span className="rounded bg-accent/10 px-1.5 py-0.5 text-xs text-accent">已填写</span>}
+            </summary>
+            <textarea value={negativePrompt} aria-label="负面提示词" rows={3}
+              maxLength={PROMPT_CHARACTER_LIMIT} onChange={e => onNegativePromptChange(e.target.value)}
+              placeholder="希望画面中避免的内容，如行人、车辆"
+              className="w-full resize-y rounded-lg border border-border-default bg-bg-primary/80 px-4 py-3 leading-6 text-text-primary placeholder:text-text-muted focus:border-accent/65" />
+            {!negativeSupported && !negativePrompt.trim() && <p className="text-xs leading-5 text-text-muted">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
+          </details>
+          {!negativeSupported && negativePrompt.trim() && <p role="status" className="text-xs leading-5 text-amber-300">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
+        </div>}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} maxLength={PROMPT_CHARACTER_LIMIT} />
         {prompt.trim() && <CommunityPublishButton draft={{kind:"prompt", prompt, model:imageModel, parameters:shareParameters, title:prompt.trim().slice(0,50)}}>分享提示词</CommunityPublishButton>}
-        <a href={IMAGE_PROMPT_RESOURCE.href} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-md border border-border-subtle px-3 text-xs text-accent transition hover:border-accent/40 hover:bg-accent/10">{IMAGE_PROMPT_RESOURCE.label}<ExternalLink size={14} aria-hidden="true" /></a>
+        <ReversePromptButton files={files}/>
+        </div>
       </div>
 
         <div className="mb-4" role="group" aria-label="参考图片管理">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium text-text-secondary"><Paperclip size={16} />参考素材</span>
+            <ImageToolButton label="图片工具箱" source={files.length === 1 ? {file:files[0]} : null} />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-muted"><span className="tabular-nums">{referencesDisabled ? "当前模型仅支持文生图" : `${files.length}/${referenceLimit} 张`}</span><span>单张最多 {maxReferenceBytes / 1024 / 1024} MB{Number.isFinite(maxTotalReferenceBytes) && `，合计最多 ${maxTotalReferenceBytes / 1024 / 1024} MB`}</span></div>
           </div>
           {referenceUploads.map(item => <ReferenceUploadProgress key={item.requestId} progress={item} />)}
@@ -157,11 +181,11 @@ export default function PromptEditor({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={preparingReferences || referenceLimitReached}
-            className={`flex w-full items-center justify-center rounded-lg border border-dashed border-border-default bg-bg-tertiary/70 p-3 text-text-muted transition hover:border-accent/45 hover:bg-bg-elevated disabled:cursor-not-allowed disabled:opacity-55 ${files.length ? "min-h-12" : "min-h-24"}`}
+            className="flex min-h-12 w-full items-center justify-center rounded-lg border border-dashed border-border-default bg-bg-tertiary/70 p-3 text-text-muted transition hover:border-accent/45 hover:bg-bg-elevated disabled:cursor-not-allowed disabled:opacity-55"
           >
             {referencesDisabled ? <span className="text-sm">当前模型不支持上传参考图</span> : files.length ? <span className="inline-flex items-center gap-2 text-sm"><Plus size={17} />{referenceLimitReached ? `已达 ${referenceLimit} 张上限` : "继续添加参考图"}</span> : (
-              <div className="flex flex-col items-center gap-2 text-text-muted">
-                <FileImage size={24} />
+              <div className="flex items-center gap-2 text-text-muted">
+                <FileImage size={17} />
                 <span className="text-sm">上传参考图片</span>
               </div>
             )}
@@ -193,7 +217,7 @@ export default function PromptEditor({
               清空全部参考图
             </button>
           )}
-          <p className="mt-1 text-xs leading-5 text-text-muted">{referencesDisabled ? "仅按文字生成。已选素材暂不参与本次生成，切回支持参考图的模型后可继续使用。" : `最多 ${referenceLimit} 张，可分次追加，按顺序对应 @图1、@图2……。点击图片插入引用，点击右上角 × 单独删除。`}</p>
+          <p className="mt-1 text-xs leading-5 text-text-muted">{referencesDisabled ? "仅按文字生成。已选素材暂不参与本次生成，切回支持参考图的模型后可继续使用。" : "可分次添加，点击缩略图插入 @图1 等引用。"}</p>
           {tooManyReferences && <p className="mt-1 text-xs text-gold" role="alert">当前模型最多支持 {referenceLimit} 张，请先删除多余参考图。</p>}
           {referenceFeedback?.text && <p className={`mt-2 break-words text-xs leading-5 ${referenceFeedback.warning ? "text-gold" : "text-text-muted"}`} role={referenceFeedback.warning ? "alert" : "status"}>{referenceFeedback.text}</p>}
           {mentionHint && <p className="mt-1 text-xs text-mint" role="status">{mentionHint}</p>}

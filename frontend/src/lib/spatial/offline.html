@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>__TITLE__</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(#283a5b,#09101e);color:#eef5ff;font:15px system-ui,sans-serif}
+main{width:min(96vw,1200px,calc((100dvh - 134px)*1.66667));min-width:min(94vw,300px)}
+header,footer,nav{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:12px 0}
+strong{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header output{margin-left:auto}#sound{background:#ffffff16;color:#edf5ff;padding:7px 9px;font-size:12px}
+output{font-variant-numeric:tabular-nums;white-space:nowrap}
+canvas{display:block;width:100%;border-radius:12px;box-shadow:0 5px 36px #08122266;outline:1px solid #a3c4ff44;touch-action:none;cursor:pointer}
+small{font-size:13px;line-height:1.5;color:#bccbe5}
+button{font:inherit;cursor:pointer;touch-action:none;color:#0c1f37;background:#acceff;border:0;padding:10px 15px;border-radius:9px;white-space:nowrap}
+button:active{background:#fff}
+nav{display:none}
+@media (any-pointer:coarse),(max-width:740px){
+ main{width:min(94vw,calc((100dvh - 208px)*1.66));}
+ nav{display:flex;padding-top:0}nav button{flex:1;font-size:17px;background:#ffffff16;color:white;border:1px solid #fff4}
+ footer{flex-wrap:wrap}strong{font-size:14px}output,button{font-size:12px}
+}
+@media (max-height:510px) and (orientation:landscape){
+ main{width:min(95vw,calc((100dvh - 84px)*1.66))}
+ header,footer{padding-block:4px}nav{position:absolute;bottom:40px;left:5px;top:45px;flex-direction:column}
+ nav button{max-height:60px}small{font-size:11px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><strong>__TITLE__</strong><output></output><button type="button" id="sound" title="静音切换 (M)">静音</button></header>
+<canvas width="1200" height="720" tabindex="0" aria-label="游戏画面"></canvas>
+<footer><small role="status"></small><button type="button">开始游戏</button></footer>
+<nav></nav>
+</main>
+<script>
+"use strict";
+__ENGINE__
+const config=__DATA__;
+const canvas=document.querySelector('canvas'),toggle=document.querySelector('footer button');
+const pad=document.querySelector('nav'), score=document.querySelector('output'),hint=document.querySelector('small');
+const soundButton=document.getElementById('sound');
+let playing=false;
+const player=mountPlayer(canvas,config,state=>{
+  playing=state.phase==='playing';
+  soundButton.hidden=!state.hasAudio;
+  soundButton.textContent=state.muted?'开启声音':'静音';
+  const phase=state.phase;
+  score.textContent='♥ '+state.lives+'　◆ '+state.got+'/'+state.count+'　'+state.seconds+' s';
+  hint.textContent=({won:'挑战成功！',lost:'挑战结束，再试一次吧',paused:'已暂停'})[phase]||state.hint||gameHint(config.mode);
+  toggle.textContent=({won:'再玩一次',lost:'重新挑战',paused:'继续游戏',ready:'开始游戏',playing:'暂停'})[phase];
+});
+soundButton.onpointerdown=e=>e.preventDefault();
+soundButton.onclick=()=>player.toggleMute();
+toggle.onpointerdown=e=>e.preventDefault();
+toggle.onclick=()=>playing?player.pause():player.start();
+const moves={left:'←',right:'→',...(config.mode==='maze'?{up:'↑',down:'↓'}:{action:config.mode==='breaker'?'发球':'跳跃'})};
+for(const [key,text] of Object.entries(moves)) {
+  const button=document.createElement('button');
+  button.textContent=text;button.type='button';
+  button.onpointerdown=e=>{e.preventDefault();button.setPointerCapture(e.pointerId);player.press(key);};
+  button.onlostpointercapture=()=>player.release(key);
+  button.oncontextmenu=e=>e.preventDefault();
+  pad.appendChild(button);
+}
+</script>
+</body>
+</html>

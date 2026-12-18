@@ -20,6 +20,7 @@ from typing import Any
 import jwt
 import requests
 from jwt import PyJWKClient
+from werkzeug.exceptions import Locked
 
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").strip().rstrip("/")
@@ -29,6 +30,12 @@ SUPABASE_SERVICE_ROLE_KEY = (
 SUPABASE_JWT_SECRET = os.getenv("SUPABASE_JWT_SECRET", "").strip()
 SUPABASE_JWT_AUDIENCE = os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated").strip() or "authenticated"
 REQUEST_TIMEOUT_SECONDS = 12
+
+
+class ModelPaused(Locked):
+    """A model was paused before the new request could reserve credits."""
+
+    description = "该模型暂时无法使用，请选择其他模型。"
 
 
 class SupabaseError(Exception):
@@ -157,6 +164,8 @@ class SupabaseGateway:
             except ValueError:
                 response_data = {}
             code = str(response_data.get("code") or "SUPABASE_REQUEST_FAILED")
+            if response.status_code == 423 and code == "PT423" and response_data.get("message") == "MODEL_PAUSED":
+                raise ModelPaused()
             raise SupabaseError(code, "账户数据处理失败，请稍后重试", 503)
         if response.status_code == 204 or not response.content:
             return None
@@ -445,6 +454,24 @@ class SupabaseGateway:
     def admin_metrics(self, from_date: date, to_date: date) -> dict[str, Any]:
         return self.rpc("get_admin_metrics", {"p_from": from_date.isoformat(), "p_to": to_date.isoformat()})
 
+    def admin_profile(self, user_id: str) -> dict[str, Any]:
+        """Read the current role, without fetching transactions or updating the account."""
+        rows = self._request("GET", "/rest/v1/profiles", params={
+            "id": f"eq.{user_id}", "select": "role,status,deleted_at", "limit": "1",
+        })
+        return rows[0] if isinstance(rows, list) and rows and isinstance(rows[0], dict) else {}
+
+    def admin_overview_fast(self, from_date: date, to_date: date, search: str = "", limit: int = 100) -> dict[str, Any]:
+        try:
+            return self.rpc("get_admin_overview_fast", {
+                "p_from": from_date.isoformat(), "p_to": to_date.isoformat(),
+                "p_search": search[:80], "p_limit": max(1, min(limit, 100)),
+            })
+        except SupabaseError as error:
+            if error.code not in {"PGRST202", "42883"}:
+                raise
+            return self.admin_console_snapshot(from_date, to_date, search, limit)
+
     def admin_console_snapshot(self, from_date: date, to_date: date, search: str = "", limit: int = 50) -> dict[str, Any]:
         return self.rpc(
             "get_admin_console_snapshot",
@@ -490,6 +517,26 @@ class SupabaseGateway:
         result = self.rpc("get_admin_music_overview", {"p_from": from_date.isoformat(), "p_to": to_date.isoformat(), "p_search": search[:160], "p_limit": min(max(limit, 1), 100)})
         if not isinstance(result, dict):
             raise SupabaseError("MUSIC_METRICS_UNAVAILABLE", "音乐统计暂时不可用", 503)
+        return result
+
+    def admin_ai_chat_overview(self, from_date: date, to_date: date, search: str = "", limit: int = 100) -> dict[str, Any]:
+        result = self.rpc("get_admin_ai_chat_overview", {
+            "p_from": from_date.isoformat(), "p_to": to_date.isoformat(),
+            "p_search": search[:160], "p_limit": min(max(limit, 1), 100),
+        })
+        if not isinstance(result, dict) or not isinstance(result.get("metrics"), dict):
+            raise SupabaseError("AI_CHAT_METRICS_UNAVAILABLE", "AI 对话统计暂时不可用", 503)
+        return result
+
+    def admin_studio_overview(self, kind: str, from_date: date, to_date: date, search: str = "", limit: int = 100) -> dict[str, Any]:
+        if kind not in ("3d", "game"):
+            raise SupabaseError("METRICS_SECTION_INVALID", "无效的统计类型", 400)
+        result = self.rpc("get_admin_studio_overview", {
+            "p_kind": kind, "p_from": from_date.isoformat(), "p_to": to_date.isoformat(),
+            "p_search": search[:160], "p_limit": min(max(limit, 1), 100),
+        })
+        if not isinstance(result, dict) or not isinstance(result.get("metrics"), dict):
+            raise SupabaseError("STUDIO_METRICS_UNAVAILABLE", "创作统计暂时不可用", 503)
         return result
 
     def admin_ppt_overview(self, from_date: date, to_date: date, search: str = "", limit: int = 100) -> dict[str, Any]:

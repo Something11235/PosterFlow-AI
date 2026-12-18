@@ -1,9 +1,9 @@
 import React, {useId, useLayoutEffect, useRef, useState} from 'react';
-import { AudioLines, BookOpen, Bookmark, Heart, Image, Layers3, MessageCircle, Quote, Users, Video, X } from 'lucide-react';
+import { AudioLines, Box, Gamepad2, BookOpen, Bookmark, Heart, Image, Layers3, MessageCircle, Quote, Users, Video, X } from 'lucide-react';
 import { CommunityArtwork } from './CommunityArtwork';
-import { COMMUNITY_KINDS, communityDate, communitySourceUrl } from '../../lib/community.js';
+import { COMMUNITY_KINDS, communityDate, communitySourceUrl, isCommunityProject } from '../../lib/community.js';
 
-const KIND_ICONS = {image: Image, music: AudioLines, video: Video, character: Users, worldbook: BookOpen, prompt: Quote};
+const KIND_ICONS = {'3d':Box,game:Gamepad2,image: Image, music: AudioLines, video: Video, character: Users, worldbook: BookOpen, prompt: Quote};
 
 export function KindIcon({kind, ...props}) {
   const Icon = KIND_ICONS[kind] || Layers3;
@@ -46,7 +46,7 @@ export function WorkCover({post, detail = false}) {
   const url = post.media_url;
   let media;
   if (!failed && url) {
-    if (post.kind === 'image') media = <img src={url} alt={detail ? post.title : ''} loading={detail ? 'eager' : 'lazy'} decoding="async"
+    if (post.kind === 'image' || isCommunityProject(post.kind)) media = <img src={url} alt={detail ? post.title : ''} loading={detail ? 'eager' : 'lazy'} decoding="async"
       onLoad={detail ? event => {
         const {naturalWidth, naturalHeight} = event.currentTarget;
         setDimensions({width: naturalWidth, height: naturalHeight});
@@ -63,7 +63,7 @@ export function WorkCover({post, detail = false}) {
     </div>}
     {media}
     {detail && media && dimensions && <small className="community-image-size">原图 {dimensions.width} × {dimensions.height} px</small>}
-    {!detail && <span className="community-kind"><Icon size={13}/>{COMMUNITY_KINDS[post.kind]}</span>}
+    {!detail && <span className="community-kind"><Icon size={13}/>{post.kind==='game'?'游戏 · 在线试玩':COMMUNITY_KINDS[post.kind]}</span>}
     {detail && post.kind === 'music' && url && !failed && <audio aria-label={post.title} controls preload="none" src={url} onError={() => setFailed(true)}/>}
     {detail && failed && <div className="community-media-error" role="status">
       媒体暂时无法播放或加载<button type="button" onClick={() => setFailed(false)}>重新加载</button>
@@ -101,7 +101,7 @@ export function WorkCard({post, onOpen, onReact, reactionState, loading, fetched
 
 const PARAM_NAMES = {
   size:'尺寸', quality:'画质', strength:'强度', resolution:'分辨率', duration:'时长', duration_seconds:'时长（秒）',
-  aspect_ratio:'画幅比例', ratio:'画幅比例', version:'版本', seed:'随机种子', style:'风格', instrumental:'纯音乐',
+  aspect_ratio:'画幅比例', generation_type: "图片用途", ratio:'画幅比例', version:'版本', seed:'随机种子', style:'风格', instrumental:'纯音乐',
   mode:'模式', operation:'创作方式', custom:'自定义模式', output_format:'输出格式', n:'数量', width:'宽度', height:'高度',
   image_resolution:'图像分辨率', image_size:'图像尺寸', model_version:'模型版本', title:'名称', lyrics:'歌词',
   custom_width:'自定义宽度（像素）', custom_height:'自定义高度（像素）', count:'生成张数',

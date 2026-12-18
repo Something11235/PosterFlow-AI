@@ -1,0 +1,43 @@
+.chat-composer .chat-model[role="combobox"] {
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  background: #152133;
+  border: 1px solid var(--chat-line);
+}
+.chat-composer .chat-model[role="combobox"] > span {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  white-space: normal;
+  row-gap: 3px;
+}
+.model-status {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  margin-left: 6px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.model-status-healthy { background: #4be1b11c; color: #82e7c8; }
+.model-status-down { background: #ff6b7a22; color: #ff9aa6; }
+.model-status-unavailable { background: #f69b6324; color: #ffb48c; }
+.model-status-tip {
+  position: fixed;
+  pointer-events: none;
+  z-index: 10001;
+  color: #e6eefb;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 8px 12px;
+  border: 1px solid #374961;
+  border-radius: 10px;
+  background: #192638;
+  box-shadow: 0 4px 16px #0004;
+}

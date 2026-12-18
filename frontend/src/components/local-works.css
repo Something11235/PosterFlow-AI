@@ -50,6 +50,20 @@
   background: var(--color-bg-elevated);
   border-radius: 8px;
 }
+.works-install {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f223f;
+  background: #a6caff;
+}
+.works-install:hover:enabled { background: #c1dbff; }
 .works-switch { position: relative; flex: 0 0 44px; height: 44px; border-radius: 7px; }
 .works-switch::before, .works-switch span { position: absolute; display: block; border-radius: 100px; }
 .works-switch::before { content: ""; inset: 10px 0; border: 1px solid #718197; background: var(--color-bg-primary); }
@@ -108,6 +122,7 @@
   .local-works { padding: 14px; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .works-settings, .works-location { padding: 12px; }
   .works-setting-row { gap: 8px; }
+  .works-settings .works-setting-row:has(.works-install) { flex-direction: column; align-items: stretch; gap: 12px; }
   .works-setting-icon { display: none; }
   .works-actions button { padding-inline: 10px; }
 }

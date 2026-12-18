@@ -1,3 +1,5 @@
+import { videoCost } from './videoPricing.js';
+
 export const MINIMAX_H3 = 'MiniMax-H3';
 export const MINIMAX_H3_MAX = 'MiniMax-H3-Max';
 export const isMinimaxH3 = model => [MINIMAX_H3,MINIMAX_H3_MAX].includes(model);
@@ -29,17 +31,15 @@ export function validateH3References(refs,model=MINIMAX_H3) {
   for(const group of [videos,audios])if(group.some(r=>!Number.isInteger(r.duration_ms)||r.duration_ms<2000||r.duration_ms>15000)||group.reduce((s,r)=>s+r.duration_ms,0)>15000)throw new Error('H3 视频和音频每段须为 2–15 秒，两类素材各自合计最多 15 秒。');
   if(videos.some(r=>!Number.isFinite(r.fps)||r.fps<23.976||r.fps>60||!['avc1','avc3','hvc1','hev1'].includes(r.codec)||model!==MINIMAX_H3_MAX&&(!Array.isArray(r.audio_codecs)||(r.audio_codecs || []).some(c=>!['mp4a','.mp3','mp3 ','mp3'].includes(c)))))throw new Error(model===MINIMAX_H3_MAX?'H3 Max 参考视频须为 H.264 / H.265、23.976–60 FPS。':'H3 参考视频须为 H.264 / H.265、23.976–60 FPS，音轨仅支持 AAC / MP3。');
 }
-export function minimaxH3Quote(values,refs=[],verified=true) {
-  // Integer nanodollars keep half-credit rounding exact, even with millisecond inputs.
+export function minimaxH3Quote(values,refs=[],verified=true,rates) {
   const body=buildMinimaxH3({...values,prompt:values.prompt || '费用预估'});
   if(verified)validateH3References(refs,values.model);
   const referenceMs=refs.filter(r=>r.kind==='video').reduce((s,r)=>s+r.duration_ms,0);
   const maximum=body.model===MINIMAX_H3_MAX;
   const extraImages=Math.max(0,refs.filter(r=>r.kind==='image').length-(maximum?2:5));
-  const generationRate=(maximum?{'480p':37680,'768p':57120,'1080p':128000}:{'768p':57120,'2k':91440})[body.resolution];
-  const referenceRate=maximum?{'480p':42320,'768p':110880,'1080p':119360}[body.resolution]:generationRate;
-  const nanoUsd=BigInt(body.duration*1000)*BigInt(generationRate)+BigInt(referenceMs)*BigInt(referenceRate)+BigInt(extraImages)*BigInt(maximum?57120000:22880000);
-  const ceil=(a,b)=>(a+b-1n)/b;
-  const halves=Number(ceil(nanoUsd*840n,19000000000n)),reserved=Number(ceil(nanoUsd*840n*8n,19000000000n*5n));
-  return {units:halves*5000,text:String(halves/2),reservedUnits:reserved*5000,reservedText:String(reserved/2),referenceSeconds:referenceMs/1000,generatedSeconds:body.duration,extraImages};
+  const tier = body.resolution.toUpperCase();
+  const estimate = videoCost(body.model, rates, {
+    tier, outputMs: body.duration * 1000, referenceMs, inputTier: tier + '-input', extraImages,
+  });
+  return { ...estimate, referenceSeconds: referenceMs / 1000, generatedSeconds: body.duration, extraImages };
 }

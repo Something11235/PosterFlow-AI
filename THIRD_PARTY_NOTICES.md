@@ -19,6 +19,8 @@
 | `lucide-react` | 1.29.0 | ISC；Feather 派生部分另含 MIT 声明 |
 | `qrcode.react` | 4.2.0 | ISC；内嵌 Project Nayuki `qrcodegen` 为 MIT |
 | `react`、`react-dom` | 19.2.8 | MIT |
+| `three` | 0.187.0 | [MIT](frontend/public/licenses/three.txt) |
+| `rolldown` | 1.2.3 | MIT |
 | `@types/react` / `@types/react-dom` | 19.2.18 / 19.2.4 | MIT |
 | `@vitejs/plugin-react` | 6.0.5 | MIT |
 | `oxlint` | 1.77.0 | MIT |

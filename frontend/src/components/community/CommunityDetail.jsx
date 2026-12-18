@@ -1,9 +1,12 @@
-import React, {useEffect, useRef, useState} from 'react';
+import React, {lazy, Suspense, useEffect, useRef, useState} from 'react';
 import { Bookmark, Copy, Download, ExternalLink, EyeOff, Heart, MessageCircle, Send, Trash2, WandSparkles } from 'lucide-react';
-import { COMMUNITY_KINDS, communityDate, communityRequest, isCommunityBook, isCommunityMedia } from '../../lib/community.js';
+import { COMMUNITY_KINDS, communityDate, communityRequest, communityPostUrl, isCommunityBook, isCommunityMedia, isCommunityProject } from '../../lib/community.js';
 import { AccessControls, Attribution, BookPreview, CommunityDialog, PromptParameters, WorkCover } from './CommunityParts';
 
+const ProjectPreview=lazy(()=>import('../spatial/ProjectPreview'));
+
 function PublicFileLink({post}) {
+  if (isCommunityProject(post.kind)) return null;
   if (isCommunityBook(post.kind)) {
     const name = post.title.replace(/[<>:"/\\|?*]/g, '_').slice(0,100);
     return <a className="community-secondary" href={'/api/community/posts/' + encodeURIComponent(post.id) + '/file'} download={name + '.json'}
@@ -85,16 +88,22 @@ export default function CommunityDetail({id, headers, access, reactions, summary
       {error && <div className="community-error" role="alert">{error} {!data && <button type="button" onClick={() => setRevision(n => n + 1)}>重试</button>}</div>}
       {post && <article className={'community-detail-content community-detail-' + post.kind}>
         {isCommunityMedia(post.kind) && <WorkCover key={post.id} post={post} detail/>}
+        {data && isCommunityProject(post.kind) && <Suspense fallback={<WorkCover post={post} detail/>}>
+          <ProjectPreview key={post.id} post={post}/>
+        </Suspense>}
         <div className="community-detail-notes">
         <div className="community-detail-heading"><h3>{post.title}</h3><p>{post.author_name} · <time dateTime={post.created_at}>{communityDate(post.created_at)}</time></p></div>
         {post.description && <p className="community-prose">{post.description}</p>}
         <Attribution value={post.attribution}/>
-        {!data ? <p role="status" className="community-muted">正在加载作品详情和评论…</p> : isCommunityBook(post.kind)
+        {!data ? <p role="status" className="community-muted">正在加载作品详情和评论…</p> : isCommunityProject(post.kind)
+          ? post.remix && <a className="community-project-credit" href={communityPostUrl(post.remix.id)} target="_blank" rel="noopener noreferrer">
+            复刻自 {post.remix.author_name} 的《{post.remix.title}》 ↗</a>
+          : isCommunityBook(post.kind)
           ? <section className="community-detail-section"><h4>{COMMUNITY_KINDS[post.kind]}内容</h4><BookPreview kind={post.kind} content={post.content}/></section>
           : <section className="community-detail-section"><h4>{post.kind === 'prompt' ? '提示词内容' : '公开提示词与参数'}</h4>
             <PromptParameters prompt={post.kind === 'prompt' ? post.content : post.prompt} model={post.model} parameters={post.parameters}/></section>}
         <div className="community-detail-actions">
-          {data && <><button type="button" className="community-primary" onClick={remix}><WandSparkles size={16}/>{post.kind === 'character' ? '导入角色卡' : post.kind === 'worldbook' ? '导入世界书' : '做同款'}</button>
+          {data && <><button type="button" className="community-primary" onClick={remix}><WandSparkles size={16}/>{isCommunityProject(post.kind) ? '一键复刻' : post.kind === 'character' ? '导入角色卡' : post.kind === 'worldbook' ? '导入世界书' : '做同款'}</button>
           {post.kind === 'prompt' ? <button type="button" className="community-secondary" onClick={copyPrompt}><Copy size={15}/>复制提示词</button>
             : <PublicFileLink post={post}/>}</>}
           <button type="button" className="community-secondary community-like" aria-pressed={post.liked} aria-busy={!!reactionState?.like?.pending}

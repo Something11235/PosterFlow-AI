@@ -1,3 +1,5 @@
+import { acceptPauseResponse, pausedModelMessage } from "./modelBadges.js";
+
 const storeName = "projects";
 const initialChatId = "initial";
 export const LEGACY_PPT_PROJECT_ID = "initial";
@@ -70,12 +72,12 @@ function database() {
   return opening;
 }
 
-async function beginTransaction() {
+async function beginTransaction(mode = "readwrite") {
   for (let attempt = 0; ; attempt++) {
     const opening = database();
     const db = await opening;
     try {
-      return db.transaction(storeName, "readwrite");
+      return db.transaction(storeName, mode);
     } catch (error) {
       // An explicit close() does not emit a close event. No transaction has
       // started here, so reopening once cannot replay any reads or writes.
@@ -140,6 +142,16 @@ async function withLibrary(owner, operate) {
     try { tx.abort(); } catch { /* Already completed or aborted. */ }
     throw error;
   }
+}
+
+// Looking at My Works must not create an empty deck or change the active project.
+export async function listPptDrafts(owner) {
+  if (!owner) return [];
+  const store = (await beginTransaction("readonly")).objectStore(storeName);
+  const library = await readRow(store, [owner, "library"]);
+  if (library) return library.projects;
+  const old = await readRow(store, owner);
+  return old ? [describeProject(LEGACY_PPT_PROJECT_ID, old, old.updatedAt)] : [];
 }
 
 export function openPptLibrary(owner) {
@@ -283,17 +295,15 @@ export function finishPptRequest(project, requestId, result) {
     }
   }
   return { ...project, deck, deckTemplate, deckFont, chatSessions, pending: null,
-    lastTask: { id: requestId, action: pending.action, ...(chatId && { chatId }), model: pending.model,
+    lastTask: { id: requestId, at: pending.at, slideId: pending.slideId, action: pending.action, ...(chatId && { chatId }), model: pending.model,
       status: result.status, billing: result.billing, error: result.error?.message, note: result.note?.message } };
 }
 
-export const PPT_MODEL_NAMES = {
-  "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol", "deepseek-v4.1-flash": "DeepSeek 4.1 Flash",
-};
+export { TEXT_MODEL_NAMES as PPT_MODEL_NAMES } from "./modelBadgeCatalog.js";
 
 export function isPptPreflightError(error) {
   return ["INSUFFICIENT_CREDITS", "ACCOUNT_FROZEN", "EMAIL_UNVERIFIED", "PPT_INPUT_INVALID",
-    "PPT_PENDING_LIMIT", "PPT_MODEL_UNAVAILABLE"].includes(error.code) || Boolean(error.code && error.status === 401);
+    "PPT_PENDING_LIMIT", "PPT_MODEL_UNAVAILABLE", "MODEL_PAUSED"].includes(error.code) || Boolean(error.code && error.status === 401);
 }
 
 function pptError(data, status) {
@@ -330,6 +340,10 @@ async function readPptEvents(response, onFrame) {
 }
 
 export async function requestPpt(path, headers, body, onFrame, signal) {
+  // Multi-page runs can span a manual pause. Close the next unsent step
+  // locally, but leave the normal GET-by-ID recovery path untouched.
+  const paused = body && pausedModelMessage(body.model);
+  if (paused) throw pptError({code:"MODEL_PAUSED",message:paused},423);
   const outbound = new Headers(headers);
   if (body) outbound.set("Content-Type", "application/json");
   if (onFrame && typeof ReadableStream !== "undefined") outbound.set("Accept", "application/x-ndjson");
@@ -343,6 +357,10 @@ export async function requestPpt(path, headers, body, onFrame, signal) {
     return readPptEvents(response, onFrame);
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data) throw pptError(data, response.status);
+  if (!response.ok || !data) {
+    const error = pptError(data, response.status);
+    acceptPauseResponse(body?.model, "platform", error);
+    throw error;
+  }
   return data;
 }

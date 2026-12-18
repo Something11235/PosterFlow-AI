@@ -46,6 +46,29 @@ class VideoRouteTests(unittest.TestCase):
     def tearDown(self):
         for p in reversed(self.stack):p.stop()
 
+    def test_mini_passes_provider_usd_cost_and_waits_for_verified_settlement(self):
+        begin = self.store.rpc = Mock(wraps=self.store.rpc)
+        with patch.object(r, 'submit_video', return_value=TASK):
+            self.assertEqual(self.client.post('/api/video/generations',json=self.input).status_code,202)
+        self.assertEqual(begin.call_args.args[0], 'begin_seedance_mini_job')
+        row = next(iter(self.store.rows.values()))
+        row['model'] = r.MODEL
+        payload = {'code':200,'data':{'id':TASK,'status':'completed','progress':100,
+            'result':{'videos':[{'url':['https://cdn.example.org/mini.mp4']}]}}}
+        apply = self.store.apply = Mock(return_value={'job':row,'billing_pending':True})
+        with patch.object(r, 'video_request', return_value=payload):
+            result = self.client.get('/api/video/tasks/'+RID)
+            self.assertEqual(result.json['videos'], [])
+            self.assertIsNone(apply.call_args.kwargs['cost'])
+            payload['data'].update(cost='0.2',credits_cost=2,usage={'completion_tokens':1000})
+            row.update(status='completed',billing_status='settled',charged_credits=4.5)
+            apply.return_value = {'job':row}
+            result = self.client.get('/api/video/tasks/'+RID)
+            self.assertEqual(str(apply.call_args.kwargs['cost']),'0.2')
+            self.assertEqual(apply.call_args.kwargs['tokens'],1000)
+            self.assertEqual(result.json['job']['charged_credits'],4.5)
+            self.assertTrue(result.json['videos'])
+
     def test_seedance25_legacy_fixed_duration_auto_is_rejected_before_reservation_and_provider_post(self):
         self.ref.update(kind='video',width=854,height=480,duration_ms=8000,fps=30,codec='avc1',audio_codecs=[])
         self.input['parameters'].update(model='seedance-2.5',duration=8,omni_reference_task_type='auto')

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Maximize, X } from "lucide-react";
+import { isInstalledApp } from "../lib/localWorksCapture";
 
 function installGuide() {
   const ua = navigator.userAgent;
@@ -54,13 +55,9 @@ function installGuide() {
 
 const appWindowModes = ["standalone", "minimal-ui", "fullscreen"];
 
-function inAppWindow() {
-  return navigator.standalone || appWindowModes.some(mode => window.matchMedia(`(display-mode: ${mode})`).matches);
-}
-
 function canEnterFullscreen() {
   if (window.matchMedia("(pointer: coarse)").matches && !document.fullscreenEnabled && !document.webkitFullscreenEnabled) return false;
-  return inAppWindow() &&
+  return isInstalledApp() &&
     !window.matchMedia("(display-mode: fullscreen)").matches &&
     !document.fullscreenElement && !document.webkitFullscreenElement;
 }
@@ -104,7 +101,7 @@ export default function PwaInstallDialog() {
   const [showHelp, setShowHelp] = useState(false);
   const dialog = useRef(null);
   useEffect(() => {
-    if (inAppWindow()) {
+    if (isInstalledApp()) {
       document.documentElement.dataset.pwaInstalled = "true";
     }
     let pendingPrompt;
@@ -118,7 +115,7 @@ export default function PwaInstallDialog() {
       setShowHelp(false);
     }
     async function install() {
-      if (inAppWindow()) return;
+      if (isInstalledApp()) return;
       const prompt = pendingPrompt;
       pendingPrompt = null;
       if (prompt) {

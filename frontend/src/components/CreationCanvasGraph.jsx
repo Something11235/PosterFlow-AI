@@ -20,7 +20,7 @@ function frameView(nodes, width, height) {
   return { x: (width + inset - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k - 8, k };
 }
 
-export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
+export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTour, onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
   const board = useRef(null);
   const stage = useRef(null);
   const viewRef = useRef({ x: 50, y: 85, k: 1 });
@@ -84,6 +84,21 @@ export default function CreationCanvasGraph({ workspaceActions, onTour, onLibrar
     observer.observe(el);
     return () => observer.disconnect();
   }, [list, updateView]);
+
+  useLayoutEffect(() => {
+    if (!taskFocus) return;
+    const node = projectRef.current.nodes.find(item => item.id === taskFocus.nodeId);
+    const el = board.current;
+    if (!node || !el) return;
+    setSelected(node.id);
+    setMenu("");
+    const card = el.querySelector(`[data-node-id="${CSS.escape(node.id)}"]`);
+    if (el.classList.contains("cc-list-view")) card?.scrollIntoView({ block: "center" });
+    else {
+      updateView(frameView([node], el.clientWidth, el.clientHeight));
+      card?.querySelector("[data-node-handle]")?.focus({ preventScroll: true });
+    }
+  }, [taskFocus, updateView]);
 
   function zoom(multiplier, origin) {
     const el = board.current;

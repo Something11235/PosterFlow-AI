@@ -6,8 +6,9 @@ import { cleanupReferencePaths, uploadReferenceBlobs } from './referenceUpload.j
 import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, seedance25AutoVideo } from './seedance25.js';
 import { FLUX3 } from './flux3.js';
 import { isHappyWan } from './happywan.js';
-import { BADGE_LABELS, DEFAULT_MODEL_BADGES } from './modelBadges.js';
+import { acceptPauseResponse, DEFAULT_MODEL_BADGES, pausedModelMessage, visibleModelBadge } from './modelBadges.js';
 import { OMNI_FLASH } from './omniFlash.js';
+import { MUSE_VIDEO, validateMuseImages } from './museVideo.js';
 import { KLING45 } from './kling45.js';
 import { WAN30 } from './wan30.js';
 import { isMinimaxH3 } from './minimaxH3.js';
@@ -36,8 +37,8 @@ function imageEndpoint(headers) {
 
 export function canvasModelOptions(kind, context = {}) {
   const option = (value, name) => {
-    const badge = (context.modelBadges ?? DEFAULT_MODEL_BADGES)[value];
-    return { value, label: name, ...(badge && Object.hasOwn(BADGE_LABELS,badge) && { badge }) };
+    const badge = visibleModelBadge((context.modelBadges ?? DEFAULT_MODEL_BADGES)[value], billingFor(kind, context));
+    return { value, label: name, ...(badge && { badge }) };
   };
   if (kind === 'video') {
     const connection = context.videoConnection || {};
@@ -105,7 +106,7 @@ function imageRoles(settings, refs) {
   const mixed = images.length !== refs.length;
   const frames = settings.model === KLING45 || mode === 'frames' || (mode === 'auto' && !mixed && images.length === 1);
   return refs.map(ref => {
-    if (inputKind(ref) !== 'image' || settings.model === FLUX3) return undefined;
+    if (inputKind(ref) !== 'image' || settings.model === FLUX3 || settings.model === MUSE_VIDEO) return undefined;
     if (ref.role) return ref.role;
     if (isHappyWan(settings.model) && mode === 'last_frame') return 'last_frame';
     if (frames) return images.indexOf(ref) === 0 ? 'first_frame' : 'last_frame';
@@ -132,6 +133,7 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
     }
   }
   if (kind !== 'video') return;
+  if (model === MUSE_VIDEO) return validateMuseImages(refs,params.generation_type,partial);
   const roles = imageRoles(settings, refs);
   const frames = roles.filter(role => role === 'first_frame' || role === 'last_frame');
   const mixFrames = frames.length && frames.length !== refs.length;
@@ -204,12 +206,14 @@ function videoParameters(settings, prompt, refs) {
 
 export function canvasGenerationQuoteDetails(options) {
   const settings = canvasGenerationSettings(options);
+  const pause = pausedModelMessage(settings.model, settings.billingMode, options.context?.modelHealth);
+  if (pause) throw new Error(pause);
   const refs = options.referenceInfo ?? Array.from({length: options.referenceCount || 0}, () => ({kind:'image'}));
   validateCanvasInputs(settings, refs, {partial:true});
   if (settings.billingMode === 'own_key') return {credits:0,reservedCredits:0};
   if (options.kind === 'video') {
     if (refs.some(r => inputKind(r) === 'video' && !(Number.isSafeInteger(r.duration_ms) && r.duration_ms > 0))) throw new Error('请等待读取参考视频时长后核对报价。');
-    const result = videoQuote(videoParameters(settings,'费用预估',refs),refs,undefined,{verified:false});
+    const result = videoQuote(videoParameters(settings,'费用预估',refs),refs,undefined,{verified:false,rates:options.context?.videoPricing?.config?.video_rates});
     return {credits:Number(result.text),reservedCredits:Number(result.reservedText ?? result.text)};
   }
   const credits = imageCreditCost(settings.model, refs.length, settings.resolution);
@@ -289,7 +293,7 @@ async function cacheMedia(url, kind, signal) {
 
 async function videoResult(data, signal) {
   const job = data?.job;
-  if (job?.status === 'failed' || job?.status === 'not_submitted') return failed(data.failure_reason || job.failure_reason);
+  if (job?.status === 'failed' || job?.status === 'not_submitted') return { ...failed(data.failure_reason || job.failure_reason), ...(job.billing_status && { billingStatus: job.billing_status }) };
   const media = data?.videos?.[0];
   const url = mediaUrl(media?.url);
   if (job?.status !== 'completed' || !['settled', 'not_applicable'].includes(job.billing_status) || !url) {
@@ -305,7 +309,7 @@ async function videoResult(data, signal) {
 
 async function imageResult(data, context, settings) {
   const refund = imageRefundError(data, settings.billingMode);
-  if (refund) return failed(refund.message);
+  if (refund) return { ...failed(refund.message), billingStatus: 'refunded' };
   const status = data?.job?.status || data?.status;
   if (status === 'failed' || status === 'refunded') return failed(data.job?.failure_reason || data.error || data.failure_reason);
   const filename = data?.images?.[0]?.filename || data?.job?.image_keys?.[0];
@@ -353,7 +357,8 @@ async function submitImage({ context, settings, prompt, requestId, references, s
     const response = await imageGenerationFetch('/api/generate', { method: 'POST', credentials: 'same-origin', signal,
       headers: { ...headers, 'Content-Type': 'application/json', 'X-Request-Id': requestId }, body: JSON.stringify(body) }, { maxWait: 0 });
     const data = await response.json();
-    if (!response.ok && data?.error && !data.refunded && !data.job) {
+    if (!response.ok && data?.error && !imageRefundError(data, settings.billingMode) && !data.job) {
+      acceptPauseResponse(settings.model, settings.billingMode, data);
       if (data.submission_unknown || data.code === 'REQUEST_ALREADY_PROCESSED') return pending(data.detail || data.error);
       if (data.generation_submitted === false || data.submission_unknown === false || (response.status < 500 && response.status !== 408)) return failed(data.detail || data.error);
       return pending(data.detail || data.error);
@@ -366,6 +371,7 @@ async function submitImage({ context, settings, prompt, requestId, references, s
 async function submitVideo({ context, settings, prompt, requestId, references, signal, beforeDispatch, expectedCredits, expectedReservedCredits }) {
   validateCanvasInputs(settings,references);
   if (!references.length && !prompt && !settings.params.link_url) return failed('请连接提示词或添加参考素材后再生成。');
+  if (settings.model === MUSE_VIDEO && !prompt?.trim()) return failed('Muse Video 图生视频也需要连接提示词。');
   if (settings.model === KLING45 && !prompt?.trim()) return failed('Kling 图生视频也需要连接提示词。');
   const fallback = !isHappyWan(settings.model) && references.length && references.every(ref => inputKind(ref) === 'image')
     ? '延续参考图的画面内容和风格，生成自然连贯的镜头。' : '';
@@ -396,7 +402,9 @@ async function submitVideo({ context, settings, prompt, requestId, references, s
   }
   const refs = videoReferenceInput(items, 'unified', settings.model, parameters);
   if (settings.billingMode === 'platform' && (expectedCredits != null || expectedReservedCredits != null)) {
-    const verified = videoQuote(parameters,items.map(item => item.reference));
+    const pricing = context.videoPricing;
+    const rates = pricing?.currentRates ? await pricing.currentRates() : pricing?.config?.video_rates;
+    const verified = videoQuote(parameters,items.map(item => item.reference),undefined,{rates});
     const reserved = Number(verified.reservedText ?? verified.text);
     if (expectedCredits != null && Number(verified.text) !== expectedCredits || expectedReservedCredits != null && reserved !== expectedReservedCredits) {
       return failed('素材校验后预计使用 ' + verified.text + ' 积分，需预留 ' + reserved + ' 积分。请重新核对素材时长和报价。');
@@ -408,6 +416,7 @@ async function submitVideo({ context, settings, prompt, requestId, references, s
     const data = await videoApi('/generations', { ...options, body: { request_id: requestId, parameters, references: refs } });
     return await videoResult(data, signal);
   } catch (error) {
+    acceptPauseResponse(settings.model, settings.billingMode, error);
     const state = videoSubmissionFailure({}, error);
     return state.status === 'submission_unknown' ? pending(state.failure_reason) : failed(state.failure_reason);
   }
@@ -416,6 +425,8 @@ async function submitVideo({ context, settings, prompt, requestId, references, s
 export async function submitCanvasGeneration(options) {
   try {
     const settings = canvasGenerationSettings(options);
+    const pause = pausedModelMessage(settings.model, settings.billingMode);
+    if (pause) return failed(pause);
     if (!options.requestId) return failed('项目尚未保存任务编号。');
     const context = options.context || {};
     if ((settings.billingMode === 'platform' || options.kind === 'video') && !context.authenticated) return failed('请先登录并完成邮箱验证。');
@@ -450,7 +461,7 @@ export async function queryCanvasGeneration(options) {
       ? await readImageTask(requestId, headers, signal, settings.model, route, { timeoutMs: 30000, allowLegacyFallback: settings.billingMode === 'platform' })
       : await readLegacyImageTask(requestId, context.authHeaders);
     const refund = imageRefundError(data, settings.billingMode);
-    if (refund) return failed(refund.message);
+    if (refund) return { ...failed(refund.message), billingStatus: 'refunded' };
     const state = imageTaskPendingState(data.job, route);
     return state ? pending(state.message) : await imageResult(data, context, settings);
   } catch (error) {

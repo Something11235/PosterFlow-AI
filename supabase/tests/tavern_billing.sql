@@ -18,7 +18,8 @@ begin
  assert private.quote_tavern_credits('deepseek-v4.1-flash',u||'{"cache_read_tokens":8000,"cache_miss_tokens":2000,"reasoning_tokens":500}')=0.0370;
  assert private.quote_tavern_credits('deepseek-v4.1-flash','{"status":"confirmed","input_tokens":1,"output_tokens":1,"total_tokens":2,"cache_read_tokens":0}')=0.0001;
  assert private.quote_tavern_credits('deepseek-v4.1-flash','{"status":"confirmed","input_tokens":0,"output_tokens":0,"total_tokens":0,"cache_read_tokens":0}')=0;
- assert private.quote_tavern_credits('deepseek-v4.1-flash',u-'cache_read_tokens') is null;
+ -- A supplied miss count determines the read count, even on old requests.
+ assert private.quote_tavern_credits('deepseek-v4.1-flash',u-'cache_read_tokens')=0.0840;
  assert private.quote_tavern_credits('deepseek-v4.1-flash',u||'{"status":"partial"}') is null;
  assert private.quote_tavern_credits('deepseek-v4.1-flash',u||'{"total_tokens":11001}') is null;
  assert private.quote_tavern_credits('deepseek-v4.1-flash',u||'{"cache_read_tokens":10001}') is null;
@@ -84,14 +85,16 @@ begin
  assert public.list_tavern_billing_reviews(a)->>'code'='ADMIN_REQUIRED';
  assert public.resolve_tavern_request(a,a,rid,'refund',null,'synthetic unauthorized')->>'code'='ADMIN_REQUIRED';
 
- -- Missing cache is not zero cost. Completed response survives pending review.
+ -- Missing total input requires review. The reply survives and a new chat can proceed.
  rr:='bb000000-0000-4000-8000-000000000002';
  perform public.begin_tavern_request(a,rr,repeat('b',64),'deepseek-v4.1-flash','summary',1);
- r:=public.apply_tavern_request(a,rr,'completed',usage-'cache_read_tokens','synthetic summary');
+ r:=public.apply_tavern_request(a,rr,'completed',usage-'input_tokens','synthetic summary');
  assert r#>>'{request,billing_status}'='awaiting_review' and r#>'{request,charged_credits}'='null'::jsonb;
  assert r#>>'{request,response_text}'='synthetic summary';
- r:=public.begin_tavern_request(a,gen_random_uuid(),repeat('c',64),'deepseek-v4.1-flash','chat',1);
- assert r->>'code'='TAVERN_REVIEW_REQUIRED';
+ r:=public.begin_tavern_request(a,'bb000000-0000-4000-8000-000000000099',repeat('c',64),'deepseek-v4.1-flash','chat',1);
+ assert r->>'leader'='true';
+ r:=public.apply_tavern_request(a,'bb000000-0000-4000-8000-000000000099','not_submitted');
+ assert r#>>'{request,billing_status}'='refunded';
  r:=public.apply_tavern_request(a,rr,'rejected');
  assert r#>>'{request,billing_status}'='awaiting_review';
  r:=public.resolve_tavern_request(admin_id,null,rr,'settle',usage,'synthetic provider verification');
@@ -149,7 +152,8 @@ begin
   assert r->>'leader'='true';
   r:=public.apply_tavern_request(u,rid,'completed',sample);
   assert r#>>'{request,billing_status}'='awaiting_review' and r#>'{request,charged_credits}'='null'::jsonb;
-  r:=public.apply_tavern_request(u,rid,'completed','{"status":"confirmed","input_tokens":0,"output_tokens":0,"total_tokens":0,"cache_read_tokens":0}');
+  -- Replaying the same incomplete report must never create a debit.
+  r:=public.apply_tavern_request(u,rid,'completed',sample);
   assert r#>>'{request,billing_status}'='awaiting_review';
   r:=public.resolve_tavern_request(admin_id,u,rid,'refund',null,'synthetic missing usage verified');
   assert r#>>'{request,billing_status}'='refunded';
@@ -157,6 +161,8 @@ begin
  -- A real, confirmed zero-token result is distinguishable from missing usage.
  rid:=gen_random_uuid();
  perform public.begin_tavern_request(u,rid,repeat('b',64),'deepseek-v4.1-flash','chat',0.01);
+ r:=public.apply_tavern_request(u,rid,'completed',null);
+ assert r#>>'{request,billing_status}'='awaiting_review';
  r:=public.apply_tavern_request(u,rid,'completed','{"status":"confirmed","input_tokens":0,"output_tokens":0,"total_tokens":0,"cache_read_tokens":0}');
  assert r#>>'{request,billing_status}'='settled' and r#>>'{request,charged_credits}'='0.0000';
  assert (r->>'balance')::numeric=9.9260;

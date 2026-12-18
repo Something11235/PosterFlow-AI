@@ -1,11 +1,11 @@
+import {MUSE_VIDEO, MUSE_IMAGE_BYTES, buildMuseVideo, defaultMuseVideo, museReferences, museQuote} from './museVideo.js';
 import {KLING45, buildKling45, defaultKling45, klingReferences, klingQuote} from './kling45.js';
 import {FLUX3,defaultFlux3,buildFlux3,flux3Quote,validateFluxReferences} from './flux3.js';
 import {isHappyWan, defaultHappyWan, buildHappyWan, happyWanQuote, validateHappyWanDimensions, validateHappyWanReferences} from './happywan.js';
 import {WAN30,WAN_DOCUMENTS,defaultWan30,buildWan30,wan30Quote,validateWanReferences,validateWanDimensions} from './wan30.js';
 import { isMinimaxH3, buildMinimaxH3, defaultMinimaxH3, minimaxH3Quote, validateH3References, validateH3Dimensions } from './minimaxH3.js';
-import { creditText } from './credits.js';
 import { SEEDANCE25_FLASH, isSeedance25, buildSeedance25, defaultSeedance25, seedance25Quote } from './seedance25.js';
-import { isSeedance20, buildSeedance20, defaultSeedance20, seedance20Quote } from './seedance20.js';
+import { isSeedance20, buildSeedance20, defaultSeedance20, seedance20Quote, seedanceMiniQuote } from './seedance20.js';
 import { OMNI_FLASH, buildOmniFlash, defaultOmniFlash, omniFlashQuote, validateOmniReferences } from './omniFlash.js';
 
 export const VIDEO_MODEL = 'seedance-2.0-mini';
@@ -14,6 +14,7 @@ export const defaultVideo = () => ({ model: VIDEO_MODEL, prompt: '', resolution:
 export const videoStatus = { submitting:'正在提交', submitted:'已受理', pending:'等待生成', processing:'生成中', completed:'已完成', failed:'生成失败', not_submitted:'提交未受理', unknown:'状态待确认', submission_unknown:'提交结果待确认' };
 
 export function buildVideoParameters(values) {
+  if (values.model===MUSE_VIDEO) return buildMuseVideo(values);
   if (values.model===KLING45) return buildKling45(values);
   if (isHappyWan(values.model)) return buildHappyWan(values);
   if(values.model===FLUX3)return buildFlux3(values);
@@ -38,6 +39,7 @@ export function buildVideoParameters(values) {
 }
 
 export function defaultVideoForModel(model){
+  if (model===MUSE_VIDEO) return defaultMuseVideo();
   if (model===KLING45) return defaultKling45();
   if (isHappyWan(model)) return defaultHappyWan(model);
   if(isSeedance25(model))return defaultSeedance25(model);
@@ -59,6 +61,7 @@ export function cleanVideoHistory(parameters) {
 }
 export function restoreVideoHistory(entry) {
   const body=cleanVideoHistory(entry?.parameters);
+  if (body.model===MUSE_VIDEO) return {...defaultMuseVideo(),...body};
   if (body.model===KLING45) return {...defaultKling45(), prompt:body.prompt, size:body.aspect_ratio, resolution:body.resolution, duration:body.duration, nsfw_check:body.nsfw_check};
   if (isHappyWan(body.model)) {
     const {aspect_ratio, ...settings} = body;
@@ -70,7 +73,7 @@ export function restoreVideoHistory(entry) {
 export function restoreCommunityVideo(entry) {
   const parameters = entry?.parameters || {};
   const values = defaultVideoForModel(parameters.model);
-  const fields = ['prompt','resolution','duration','size','aspect_ratio','seed','generate_audio','return_last_frame',
+  const fields = ['prompt','resolution','duration','size','aspect_ratio','generation_type','seed','generate_audio','return_last_frame',
     'web_search','nsfw_check','watermark','audio','output_format','omni_reference_task_type','task','safety_tolerance'];
   for (const key of fields) {
     if (Object.hasOwn(values,key) && ['number','string','boolean'].includes(typeof parameters[key])) values[key] = parameters[key];
@@ -104,6 +107,7 @@ export function videoReferenceInput(items,imageMode,model=VIDEO_MODEL,parameters
     return { ...r, ...(r.kind==='image' && imageMode==='unified' ? {role:item.role || undefined} : r.kind==='image' && imageMode==='frames' ? {role:item.role || (newer?'reference_image':'first_frame')} : r.kind==='image' && imageMode==='portrait' ? {role:'reference_image'} : {}) };
   });
   const images=refs.filter(r=>r.kind==='image'),videos=refs.filter(r=>r.kind==='video'),audios=refs.filter(r=>r.kind==='audio');
+  if (model===MUSE_VIDEO) return museReferences(refs,parameters);
   if (model===KLING45) return klingReferences(refs);
   if (isHappyWan(model)) {
     validateHappyWanReferences(refs, {...parameters, model});
@@ -145,24 +149,26 @@ export function videoReferenceInput(items,imageMode,model=VIDEO_MODEL,parameters
   return refs.map(r=>({...r.asset_url?{asset_url:r.asset_url}:{receipt:r.receipt},...(r.role?{role:r.role}:{})}));
 }
 
-export function videoQuote(values,references=[],source,{verified=true}={}) {
-  if (values.model===KLING45) return klingQuote(values);
-  if (isHappyWan(values.model)) return happyWanQuote(values,references,verified);
-  if(values.model===FLUX3)return flux3Quote(values,references,source,verified);
-  if(values.model===WAN30)return wan30Quote(values,references,verified);
-  if(isMinimaxH3(values.model))return minimaxH3Quote(values,references,verified);
-  if(values.model===OMNI_FLASH)return omniFlashQuote(values);
-  if(isSeedance20(values.model))return seedance20Quote(values,references);
-  if(isSeedance25(values.model))return seedance25Quote(values,references,source);
-  const body=buildVideoParameters(values);
-  const referenceMs=references.filter(r=>r.kind==='video').reduce((n,r)=>n+(r.duration_ms || 0),0);
-  if (!Number.isInteger(referenceMs)) throw new Error('素材时长尚未校验。');
-  const units=(body.duration*1000+referenceMs)*(body.resolution==='480p'?5:10);
-  return {units,text:creditText(units/10000),referenceSeconds:referenceMs/1000,generatedSeconds:body.duration};
+export function videoQuote(values,references=[],source,{verified=true,rates}={}) {
+  if (values.model===MUSE_VIDEO) return museQuote(values,rates);
+  if (values.model===KLING45) return klingQuote(values,rates);
+  if (isHappyWan(values.model)) return happyWanQuote(values,references,verified,rates);
+  if(values.model===FLUX3)return flux3Quote(values,references,source,verified,rates);
+  if(values.model===WAN30)return wan30Quote(values,references,verified,rates);
+  if(isMinimaxH3(values.model))return minimaxH3Quote(values,references,verified,rates);
+  if(values.model===OMNI_FLASH)return omniFlashQuote(values,rates);
+  if(isSeedance20(values.model))return seedance20Quote(values,references,rates);
+  if(isSeedance25(values.model))return seedance25Quote(values,references,source,rates);
+  return seedanceMiniQuote(buildVideoParameters(values),references,rates);
 }
 
 export function videoFile(file,model=VIDEO_MODEL) {
   const ext=String(file?.name || '').split('.').at(-1).toLowerCase();
+  if (model===MUSE_VIDEO) {
+    if (!['png','jpg','jpeg','webp'].includes(ext) || !file.size || file.size>MUSE_IMAGE_BYTES)
+      throw new Error('Muse Video 支持 JPG、PNG 或 WebP 图片，合计最多 11 MB。');
+    return 'image';
+  }
   if(model===KLING45 && !['png','jpg','jpeg','webp'].includes(ext))throw new Error('Kling 仅支持 JPG、PNG 或 WebP 帧图。');
   if(model===SEEDANCE25_FLASH || isHappyWan(model)){
     const kind=['png','jpg','jpeg','webp','bmp','tif','tiff','gif','heic','heif'].includes(ext)?'image':['mp4','mov'].includes(ext)?'video':['mp3','wav'].includes(ext)?'audio':'';
@@ -185,6 +191,7 @@ export async function videoApi(path,{body,mode='platform',key='',model=VIDEO_MOD
   const timer=setTimeout(abort,90000);
   try {
     const response=await fetch('/api/video'+path,{method:body?'POST':'GET',credentials:'include',signal:controller.signal,
+      ...path==='/config'?{cache:'no-store'}:{},
       headers:{...authHeaders,'X-Billing-Mode':mode,'X-Video-Model':model,...mode==='own_key'?{'X-Video-Api-Key':key,'X-Video-Endpoint':endpoint,'X-Video-Query-Template':queryTemplate}:{},...body?{'Content-Type':'application/json'}:{}},...body?{body:JSON.stringify(body)}:{}});
     let data;
     try { data=await response.json(); } catch { throw new Error('视频响应暂未确认，请查询原任务，勿重复提交。'); }
@@ -203,7 +210,7 @@ export async function uploadVideoReference(file,options,signal) {
     let bitmap;
     try { bitmap=await createImageBitmap(file); }
     catch { throw new Error('图片无法解码，请使用有效的 PNG、JPG 或 WebP 图片。'); }
-    try { if(isHappyWan(options?.model))validateHappyWanDimensions(bitmap.width,bitmap.height);else if(options?.model===WAN30)validateWanDimensions(bitmap.width,bitmap.height);else if(isMinimaxH3(options?.model))validateH3Dimensions(bitmap.width,bitmap.height);else if([OMNI_FLASH,FLUX3].includes(options?.model)){if(bitmap.width*bitmap.height>32000000)throw new Error('图片超出本站 3200 万像素限制。');}else validateVideoImageDimensions(bitmap.width,bitmap.height); }
+    try { if(isHappyWan(options?.model))validateHappyWanDimensions(bitmap.width,bitmap.height);else if(options?.model===WAN30)validateWanDimensions(bitmap.width,bitmap.height);else if(isMinimaxH3(options?.model))validateH3Dimensions(bitmap.width,bitmap.height);else if([OMNI_FLASH,FLUX3].includes(options?.model)){if(bitmap.width*bitmap.height>32000000)throw new Error('图片超出本站 3200 万像素限制。');}else if(options?.model!==MUSE_VIDEO)validateVideoImageDimensions(bitmap.width,bitmap.height); }
     finally { bitmap?.close(); }
   } else if(['video','audio'].includes(kind)) {
     const duration=await videoMediaDuration(file,kind,signal);

@@ -16,7 +16,7 @@ const ownImage = (endpoint, model) => ({ ...context, billingMode: 'own_key', ima
 const idList = options => options.map(({ value }) => value);
 
 test('HappyWan models follow Kling and canvas settings follow frame and reference task constraints', () => {
-  assert.deepEqual(canvasModelOptions('video').slice(1,3), [
+  assert.deepEqual(canvasModelOptions('video').slice(2,4), [
     {value:'happywan-prime',label:'HappyWan Prime',badge:'new'}, {value:'happywan',label:'HappyWan Standard',badge:'new'},
   ]);
   for (const model of ['happywan-prime','happywan']) {
@@ -291,7 +291,7 @@ test('every active video adapter quotes and submits one image using its actual f
     assert.equal(key, null);
     assert.equal(body.parameters.model, model);
     assert.equal(body.parameters.duration, defaults.duration);
-    assert.deepEqual(body.references, model === 'flux-3-video' ? [{ receipt: 'verified' }] : [{ receipt: 'verified', role: 'first_frame' }]);
+    assert.deepEqual(body.references, ['muse-video-2-ext','flux-3-video'].includes(model) ? [{ receipt: 'verified' }] : [{ receipt: 'verified', role: 'first_frame' }]);
     assert.equal(body.parameters.return_last_frame, Object.hasOwn(defaults, 'return_last_frame') ? true : undefined);
     if (model === 'gemini-omni-1.1-flash') assert.equal(body.parameters.task, 'auto');
     assert.equal(canvasGenerationQuote(run), Number(videoQuote(body.parameters).text));

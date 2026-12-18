@@ -18,12 +18,20 @@ export function cleanPromptHistory(entries, now = Date.now()) {
     const time = Date.parse(item.created_at);
     if (!Number.isFinite(time) || time <= now - HISTORY_WINDOW_MS || time > now || seen.has(item.id)) return false;
     seen.add(item.id); return true;
-  }).map(({ id, prompt, created_at, kind, parameters, preview_count, preview_expires_at }) => {
+  }).map(({ id, prompt, created_at, kind, parameters, preview_count, preview_expires_at, request_id, model }) => {
     const expires = Date.parse(preview_expires_at);
     const preview = !["music","video"].includes(kind) && Number.isInteger(preview_count) && preview_count > 0 && preview_count <= 4
       && Number.isFinite(expires) && expires > now && expires <= Date.parse(created_at) + HISTORY_PREVIEW_WINDOW_MS
       ? { preview_count, preview_expires_at } : {};
-    return { id, prompt, created_at, ...(kind === "music" ? { kind, parameters: cleanMusicHistoryParameters(parameters) } : kind === "video" ? { kind, parameters: cleanVideoHistory(parameters) } : preview) };
+    const controls = Object.fromEntries(Object.entries(parameters || {}).filter(([k, v]) =>
+      (["size", "quality", "resolution", "output_format"].includes(k) && typeof v === "string" && /^[a-zA-Z0-9_.:-]{1,40}$/.test(v)) ||
+      (["custom_width", "custom_height", "count"].includes(k) && Number.isInteger(v) && v > 0 && v <= 65535)));
+    const image = { ...preview,
+      ...(typeof model === "string" && /^[a-zA-Z0-9_.:-]{1,100}$/.test(model) ? { model } : {}),
+      ...(Object.keys(controls).length ? { parameters:controls } : {}) };
+    return { id, prompt, created_at,
+      ...(typeof request_id === "string" && /^[a-f0-9-]{36}$/i.test(request_id) ? { request_id } : {}),
+      ...(kind === "music" ? { kind, parameters: cleanMusicHistoryParameters(parameters) } : kind === "video" ? { kind, parameters: cleanVideoHistory(parameters) } : image) };
   }).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
 }
 

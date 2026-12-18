@@ -29,14 +29,21 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
     try {
       const result = await fetchCanvasText(contextRef.current.authHeaders, task, submit);
       if (result.status === "processing") return;
-      const updated = await updateCanvasProject(owner, projectId, current => finishCanvasText(current, task, result));
+      const updated = await updateCanvasProject(owner, projectId, current => {
+        const next = finishCanvasText(current, task, result);
+        if (next === current) return current;
+        const textReceipt = { id: task.id, action: task.input.action, nodeId: task.input.nodeId, at: task.at,
+          status: result.status, billing: result.billing, model: result.model };
+        return { ...next, textReceipt };
+      });
       receive(updated);
       if (visible()) setMissingId("");
       if (mounted.current) Promise.resolve(refresh.current?.()).catch(() => {});
     } catch (error) {
       if (submit && (error.notSubmitted || preflight.has(error.code) || (error.code && error.status === 401))) {
         const updated = await updateCanvasProject(owner, projectId, current => current.textRequest?.id !== task.id ? current :
-          { ...current, textRequest: null, textError: error.message });
+          { ...current, textRequest: null, textError: error.message,
+            textReceipt: { id: task.id, action: task.input.action, nodeId: task.input.nodeId, at: task.at, status: "failed" } });
         receive(updated);
       } else if (!submit && error.code === "CANVAS_AI_NOT_FOUND" && Date.now() - task.at > 15000) {
         if (visible()) setMissingId(task.id);
@@ -94,5 +101,6 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
     } catch (error) { report(error); }
   }
   return { start, apply, configured, missing: Boolean(pending && missingId === pending.id),
+    query: () => pending && execute(projectId, pending, false).catch(report),
     retry: () => pending && execute(projectId, pending, true).catch(report) };
 }

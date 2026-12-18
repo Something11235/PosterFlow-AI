@@ -197,7 +197,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
             onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">{ASSIST_MODEL_NAME}</span> · 按 Token 计费</small></div>
         </div>
         <div className="cs-setup"><div className="cs-field"><span>{modes[kind]}模型</span>
-          <ModelPicker aria-label={modes[kind] + "模型"} value={quote.model || ""} options={quote.options || []}
+          <ModelPicker billingMode={quote.billingMode} aria-label={modes[kind] + "模型"} value={quote.model || ""} options={quote.options || []}
             disabled={pending || !quote.options?.length}
             onChange={model => onEdit(current => setShotModel(current, shot.id, kind, model, context))}/></div>
         <CanvasNodeParameters title={(shot.title || "当前镜头") + " · " + modes[kind]} quote={quote} disabled={pending}

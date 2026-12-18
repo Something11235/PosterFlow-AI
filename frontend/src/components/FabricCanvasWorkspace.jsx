@@ -1,3 +1,4 @@
+import { acceptPauseResponse, pausedModelMessage } from "../lib/modelBadges";
 import { rememberGuestPrompt } from "../lib/promptHistory";
 import { imageGenerationFetch, requestImageModel } from "../lib/apimartImages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -1217,7 +1218,7 @@ export default function FabricCanvasWorkspace({
   );
 
   const addFiles = useCallback(
-    async (files, point) => {
+    async (files, point, columns) => {
       if (!canvas || !files.length) return [];
       setBusy(true);
       setStatus({ type: "loading", message: "正在解析并渲染图片" });
@@ -1230,17 +1231,42 @@ export default function FabricCanvasWorkspace({
         }
         if (canvas.disposed || canvas.destroyed) return [];
         const center = point || canvasCenter(canvas);
-        const gap = 36;
-        const totalWidth = objects.reduce((sum, object) => sum + object.getScaledWidth(), 0) + gap * (objects.length - 1);
-        let cursorX = center.x - totalWidth / 2;
+        const grid = Number.isInteger(columns) && columns > 0 && columns <= objects.length;
+        const cols = grid ? columns : objects.length;
+        const widths = Array(cols).fill(0);
+        const heights = Array(Math.ceil(objects.length / cols)).fill(0);
+        objects.forEach((object, index) => {
+          const col = index % cols, row = Math.floor(index / cols);
+          widths[col] = Math.max(widths[col], grid ? object.width : object.getScaledWidth());
+          heights[row] = Math.max(heights[row], grid ? object.height : object.getScaledHeight());
+        });
+        // Give every tile the same scale so custom cut lines align. Keep even
+        // large grids inside the zoom range on small screens.
+        const sum = sizes => sizes.reduce((total, size) => total + size, 0);
+        const fullWidth = sum(widths), fullHeight = sum(heights);
+        const scale = grid ? Math.min(
+          ...objects.map(object => object.scaleX),
+          canvas.getWidth() * 4 / fullWidth,
+          canvas.getHeight() * 4 / fullHeight,
+        ) : 1;
+        const gap = grid ? Math.min(36, Math.max(2, Math.min(fullWidth / cols, fullHeight / heights.length) * scale * 0.05)) : 36;
+        function centers(sizes, midpoint) {
+          let cursor = midpoint - (sum(sizes) * scale + gap * (sizes.length - 1)) / 2;
+          return sizes.map(size => {
+            const position = cursor + size * scale / 2;
+            cursor += size * scale + gap;
+            return position;
+          });
+        }
+        const xs = centers(widths, center.x), ys = centers(heights, center.y);
         batchRef.current = true;
-        objects.forEach((object) => {
+        objects.forEach((object, index) => {
+          if (grid) object.set({ scaleX: scale, scaleY: scale });
           object.set({
-            left: cursorX,
-            top: center.y - object.getScaledHeight() / 2,
+            left: xs[index % cols] - object.getScaledWidth() / 2,
+            top: ys[Math.floor(index / cols)] - object.getScaledHeight() / 2,
           });
           object.setCoords();
-          cursorX += object.getScaledWidth() + gap;
         });
         canvas.add(...objects);
         batchRef.current = false;
@@ -1256,7 +1282,23 @@ export default function FabricCanvasWorkspace({
             object.getElement()?.naturalHeight > 0,
         );
         if (!rendered) throw new Error("图片对象已创建，但浏览器没有完成像素渲染");
-        fitObjects(canvas, objects);
+        if (grid) {
+          // The floating AI panel and drawing tools would cover the outer
+          // columns if we fitted to the entire canvas.
+          setAiPanelOpen(false);
+          const tools = canvasHostRef.current?.nextElementSibling;
+          const left = tools ? tools.offsetLeft + tools.offsetWidth : 0;
+          const width = canvas.getWidth(), height = canvas.getHeight();
+          const bounds = unionBounds(objects);
+          const zoom = Math.max(0.08, Math.min(2.5, (width - left - 40) / bounds.w, (height - 120) / bounds.h));
+          canvas.setViewportTransform([
+            zoom, 0, 0, zoom,
+            (width + left) / 2 - (bounds.x + bounds.w / 2) * zoom,
+            height / 2 - (bounds.y + bounds.h / 2) * zoom,
+          ]);
+          setZoom(Math.round(zoom * 100));
+          canvas.requestRenderAll();
+        } else fitObjects(canvas, objects);
         commitRef.current();
         setSelection(selectionSnapshot(canvas));
         setStatus({ type: "saved", message: "已加入 " + objects.length + " 张图片" });
@@ -1327,8 +1369,14 @@ export default function FabricCanvasWorkspace({
   useEffect(() => {
     if (!canvasReady || isBusy || generatedImportLockRef.current || !pendingImport?.id || handledImportsRef.current.has(pendingImport.id)) return;
     handledImportsRef.current.add(pendingImport.id);
-    const importing = pendingImport.files?.length ? addFiles(pendingImport.files) : addGeneratedImages(pendingImport.filenames || []);
-    importing.finally(() => onImportHandled?.(pendingImport.id));
+    const importing = pendingImport.files?.length ? addFiles(pendingImport.files, undefined, pendingImport.columns) : addGeneratedImages(pendingImport.filenames || []);
+    importing.then(objects => {
+      if (pendingImport.redraw && objects?.length) {
+        setWorkflow("redraw");
+        setAiError(null);
+        setAiPanelOpen(true);
+      }
+    }).finally(() => onImportHandled?.(pendingImport.id));
   }, [addFiles, addGeneratedImages, canvasReady, isBusy, onImportHandled, pendingImport]);
 
   const handleFileChange = async (event) => {
@@ -1482,6 +1530,8 @@ export default function FabricCanvasWorkspace({
   };
 
   const handleAiGenerate = async () => {
+    const pause = pausedModelMessage(imageModel, billingMode);
+    if (pause) { onNotice?.(pause); return; }
     if (billingMode === "platform" && !authenticated) {
       onAuthRequired?.();
       return;
@@ -1615,6 +1665,7 @@ export default function FabricCanvasWorkspace({
       const data = await readApiResponse(response);
       if (spec && imageGenerationVersion !== generatedImportVersionRef.current) return;
       if (!response.ok || data.error) {
+        acceptPauseResponse(imageModel, billingMode, data);
         setAiError(apiError(data, workflow === "frame" ? "图框生成失败" : "画布重绘失败"));
         setStatus({ type: "error", message: workflow === "frame" ? "图框生成失败" : "画布重绘失败" });
         await onAccountRefresh?.();

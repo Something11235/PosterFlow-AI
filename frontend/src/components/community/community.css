@@ -384,3 +384,16 @@
   .community-card { transition: none; }
   .community-card:hover { transform: none; }
 }
+
+.community-card :is(.community-cover-3d,.community-cover-game) {aspect-ratio:5/3;}
+:is(.community-cover-3d,.community-cover-game) img {display:block;width:100%;object-fit:cover;}
+.community-project-card {margin:0 0 12px;font-size:13px;color:var(--cq-muted);line-height:1.75;}
+.community-project-card img {display:block;width:100%;max-height:32vh;border-radius:10px;object-fit:contain;background:#0a101d;margin-bottom:10px;}
+.community-project-card a,.community-project-credit {color:#abceff;font-size:13px;}
+.community-detail-content:has(.pfsp-public) .community-detail-notes {margin-top:16px;}
+.community-filters {overflow-x:auto;scrollbar-width:thin;}
+
+.community-dialog-wide:has(.community-detail-3d,.community-detail-game) {width:min(940px,calc(100vw - 28px));}
+.community-dialog .pfsp-public label.pfsp-angle {display:flex;}
+.community-dialog .pfsp-angle select {margin:0;}
+.community-dialog .pfsp-public .pfsp-zoom button {margin:0;}

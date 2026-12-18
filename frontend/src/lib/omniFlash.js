@@ -1,3 +1,5 @@
+import { videoCost } from './videoPricing.js';
+
 export const OMNI_FLASH='gemini-omni-1.1-flash';
 export const defaultOmniFlash=()=>({model:OMNI_FLASH,prompt:'',resolution:'720p',aspect_ratio:'16:9',task:'auto',continue_request_id:''});
 export function buildOmniFlash(values){
@@ -8,10 +10,10 @@ export function buildOmniFlash(values){
   if(values.continue_request_id){if(!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(values.continue_request_id))throw new Error('请选择本人已完成的 Omni 任务。');body.continue_request_id=values.continue_request_id;}
   return body;
 }
-export function omniFlashQuote(values){
-  const body=buildOmniFlash(values),microUsd={'360p':296000,'720p':880000,'1080p':1320000,'4k':2640000}[body.resolution];
-  const halves=Math.ceil(microUsd*1680/(38*1e6)),reserve=Math.ceil(microUsd*1680*16/(38*1e6*10));
-  return {units:halves*5000,text:String(halves/2),reservedUnits:reserve*5000,reservedText:String(reserve/2),generatedSeconds:10};
+export function omniFlashQuote(values,rates){
+  const body = buildOmniFlash(values);
+  const estimate = videoCost(OMNI_FLASH, rates, { tier: body.resolution.toUpperCase(), outputMs: 10000 });
+  return { ...estimate, generatedSeconds: 10 };
 }
 export function validateOmniReferences(refs,values={}){
   const images=refs.filter(r=>r.kind==='image'),videos=refs.filter(r=>r.kind==='video');

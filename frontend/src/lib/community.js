@@ -1,7 +1,8 @@
 export const COMMUNITY_KINDS = {
-  image: '图片', music: '音乐', video: '视频', character: '角色卡', worldbook: '世界书', prompt: '提示词',
+  image: '图片', music: '音乐', video: '视频', '3d': '3D 作品', game: '游戏', character: '角色卡', worldbook: '世界书', prompt: '提示词',
 };
 
+export const isCommunityProject = kind => kind === '3d' || kind === 'game';
 export const isCommunityMedia = kind => ['image', 'music', 'video'].includes(kind);
 const POST_ID = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 

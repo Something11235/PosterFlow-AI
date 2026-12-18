@@ -264,7 +264,7 @@ function TavernPlatformPricing({ pricing }) {
     <table className="tv-pricing-table"><caption>平台文字对话价目</caption><thead><tr><th scope="col">用量类型</th><th scope="col">积分 / {unit}</th></tr></thead><tbody>
       {[['input_uncached', '未缓存输入'], ['cache_read', '缓存读取'], ['output', '输出']].map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{displayPrice(pricing.rates[key])}</td></tr>)}
     </tbody></table>
-    <div className="tv-pricing-notes"><p>每轮合计后向上取至 <strong>{displayPrice(pricing.precision)} 积分</strong>。</p><p>按实际输入和输出 Token 自动结算；服务商未提供缓存明细时按普通输入价收费，已确认的缓存部分按缓存优惠价，不重复计费。</p><p>提交时先预留积分，完成后自动扣费并退回差额。剧情摘要另计用量；只有输入输出缺失或请求结果不明时保留预留，不自动重发，也不阻断其他对话。</p></div>
+    <div className="tv-pricing-notes"><p>单价随平台报价和高峰时段调整，每轮按提交时的单价计算，合计后向上取至 <strong>{displayPrice(pricing.precision)} 积分</strong>。</p><p>按实际输入和输出 Token 自动结算；服务商未提供缓存明细时按普通输入价收费，已确认的缓存部分按缓存优惠价，不重复计费。</p><p>提交时先预留积分，完成后自动扣费并退回差额。剧情摘要另计用量；只有输入输出缺失或请求结果不明时保留预留，不自动重发，也不阻断其他对话。</p></div>
     {examples.length > 0 ? <div className="tv-pricing-examples"><h4>单轮示例</h4><dl>{examples.map((example, index) => <div key={index}><dt>{displayTokens(example.input_tokens)} 输入 + {displayTokens(example.output_tokens)} 输出<span>{example.cache_read_tokens ? `其中 ${displayTokens(example.cache_read_tokens)} 输入命中缓存` : '输入无缓存命中'}</span></dt><dd>{displayPrice(example.credits)}<span>积分</span></dd></div>)}</dl><p>示例用于说明计费规则，非实际扣费记录。</p></div> : <p className="tv-pricing-example-unavailable">暂未取得计费示例。</p>}
   </section>;
 }

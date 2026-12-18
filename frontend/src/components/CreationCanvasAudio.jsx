@@ -1,3 +1,4 @@
+import { usePlatformStatus } from "../lib/modelBadges";
 import { userCredits } from "../lib/credits";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, Link2, X } from "lucide-react";
@@ -55,6 +56,7 @@ export default function CreationCanvasAudio({ project, node, scope, user, authHe
   const preparing = pending && run.phase === "preparing";
   const inputs = canvasAudioInputs(project, { ...node, audioValues: values, audioReferences: direct });
   const platform = connection.mode !== "own_key";
+  const paused = usePlatformStatus(inputs.values.model, connection.mode) === "paused";
   const connectionScope = seedAudioConnectionScope(connection);
   const access = seedAudioAccess(connection, user);
   const recoveryMessage = pending ? canvasAudioRecoveryMessage(run, connection) : "";
@@ -168,7 +170,7 @@ export default function CreationCanvasAudio({ project, node, scope, user, authHe
         (quote.estimate_source === "stems" ? "（" + quote.estimated_tracks + " 条音轨合计）" : "") +
         "，预留 " + quote.reserved_credits + " 积分，完成后按实际用量结算" : pricing.pending ? "正在估算…" : "") : "自带 Key"}</span>
       {preparing ? <button onClick={onCancel}>取消准备</button> :
-        <button className="cc-primary" type="button" disabled={working || uploads > 0 || Boolean(recoveryMessage) || !pending && Boolean(validation || (platform && (quote?.reserved_credits == null || config?.platform_configured === false)) || access.needsKey || access.needsEndpoint)}
+        <button className="cc-primary" type="button" disabled={working || uploads > 0 || Boolean(recoveryMessage) || !pending && Boolean(paused || validation || (platform && (quote?.reserved_credits == null || config?.platform_configured === false)) || access.needsKey || access.needsEndpoint)}
           onClick={submit}>{working ? "正在处理…" : pending ? "查询原任务" : run?.status === "completed" ? "重新生成音频" : "生成音频"}</button>}
     </footer>
   </dialog>;

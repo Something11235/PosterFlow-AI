@@ -25,7 +25,7 @@ class Seedance20Tests(unittest.TestCase):
         self.assertEqual(s.PROFILE['markup'],'1.2')
         from backend import seedance25
         self.assertEqual(seedance25.PROFILE['markup'],'1.2')
-        self.assertEqual(p.PRICES,{'480p':Decimal('.5'),'720p':Decimal('1')})
+        self.assertEqual(p.MINI_PROFILE['markup'], '1.2')
 
     def test_reference_video_discount_and_only_video_duration_are_used(self):
         body=p.normalized_video_parameters({'model':s.MODEL,'prompt':'fixture','duration':5,'resolution':'480p'})

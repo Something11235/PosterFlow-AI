@@ -1,6 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import { Check, FileUp, Send } from 'lucide-react';
-import { COMMUNITY_KINDS, communityDate, communityPostUrl, communityRequest, isCommunityBook, isCommunityMedia } from '../../lib/community.js';
+import { COMMUNITY_KINDS, communityDate, communityPostUrl, communityRequest, isCommunityBook, isCommunityMedia, isCommunityProject } from '../../lib/community.js';
 import { AccessControls, BookPreview, CommunityDialog, PromptParameters } from './CommunityParts';
 import GalleryImagePreview from '../GalleryImagePreview';
 import './community.css';
@@ -11,7 +11,7 @@ async function prepareBook(kind, {value, file}) {
 }
 
 function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
-  const media = isCommunityMedia(kind), book = isCommunityBook(kind);
+  const media = isCommunityMedia(kind), book = isCommunityBook(kind), project = isCommunityProject(kind);
   const [title, setTitle] = useState(draft.title || '');
   const [description, setDescription] = useState(draft.description || '');
   const [prompt, setPrompt] = useState(draft.prompt || (typeof draft.content === 'string' ? draft.content : ''));
@@ -111,6 +111,9 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     if (media) {
       if (!selected || assetIndex >= selected.asset_count) {setError('请选择要公开的创作结果。');return;}
       Object.assign(body,{source_id:sourceId,asset_index:assetIndex});
+    } else if (project) {
+      if (!draft.content || !draft.cover) {setError('请从创作工作台选择作品。');return;}
+      Object.assign(body,{content:draft.content,cover:draft.cover,remix_of:draft.remix_of});
     } else if (book) {
       if (!content || !permission) {setError('请先选择文件并确认公开使用条件。');return;}
       Object.assign(body,{content, attribution:{original:provenance === 'original',author:author.trim(),platform:platform.trim(),url:url.trim(),adapter:adapter.trim(),permission_confirmed:permission}});
@@ -128,8 +131,17 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     } catch (cause) {setError(cause.message);}
     finally {lock.current = false; setBusy(false);}
   }
+  if (project && !draft.content) return <div className="community-gate">
+    <p>在创作页打开项目，点击「分享到社区」即可发布可复刻的作品。</p>
+    <a className="community-secondary" href={'/?area='+kind}>前往{kind==='3d'?'3D 创作':'游戏创作'}</a>
+  </div>;
   return <form className="community-form" onSubmit={submit}>
     <fieldset disabled={busy}>
+    {project && <figure className="community-project-card">
+      <img alt="即将发布的工程封面" src={draft.cover}/>
+      <figcaption>将公开封面和可编辑的完整工程{['html','three'].includes(draft.content.mode)?'（含全部源码，请检查是否有私人信息）':kind==='3d'?'（含隐藏部件）':''}，其他人可{kind==='game'?'在线试玩和':''}一键复刻。不会额外上传创作描述、参考图和本地记录。</figcaption>
+      {draft.remix_of && <a href={communityPostUrl(draft.remix_of)} target="_blank" rel="noopener noreferrer">保留原作署名 · 查看原作 ↗</a>}
+    </figure>}
     {media && <>
       <label>选择自己的创作结果<select required value={listed ? sourceId : ''} disabled={!sources?.length} onChange={event => selectSource(event.target.value)}>
         <option value="">{sources ? '请选择已完成的作品' : '正在读取已完成的作品…'}</option>
@@ -186,7 +198,7 @@ export default function CommunityPublisher({draft, headers, access, onLogin, onC
   </div></CommunityDialog>;
   return <CommunityDialog title="发布到作品广场" onClose={onClose} busy={busy}><div className="community-dialog-body">
     {!access.viewer ? <div className="community-gate"><p>登录后可以选择自己的作品，或发布提示词、角色卡和世界书。</p><AccessControls access={access} onLogin={onLogin}/></div> : <>
-      <label className="community-kind-field">作品类型<select disabled={busy} value={kind} onChange={event => setKind(event.target.value)}>
+      <label className="community-kind-field">作品类型<select disabled={busy || isCommunityProject(draft.kind)} value={kind} onChange={event => setKind(event.target.value)}>
         {Object.entries(COMMUNITY_KINDS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <PublicationForm key={kind + ':' + access.viewer.id} kind={kind} draft={kind === draft.kind ? draft : {}} headers={headers} busy={busy} setBusy={setBusy} onPublished={stayInWorkspace ? setReceipt : onPublished}/>
     </>}

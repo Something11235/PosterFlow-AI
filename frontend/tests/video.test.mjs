@@ -5,12 +5,22 @@ import {buildStudioDraft} from '../src/lib/studioCatalog.js';
 import {cleanPromptHistory} from '../src/lib/promptHistory.js';
 
 const ready=(kind,id,extra={})=>({id,state:'ready',reference:{id,kind,...kind==='image'?{width:512,height:512}:{},receipt:'owner-proof-'+id,...extra}});
-test('video quote counts only video milliseconds with exact half-credit pricing',()=>{
+test('Mini estimates use Gold output or video-input USD rates and reserve before half-credit rounding',()=>{
   const values={...defaultVideo(),duration:10};
   const refs=[{kind:'video',duration_ms:5000},{kind:'audio',duration_ms:3000},{kind:'image'}];
-  assert.equal(videoQuote(values,refs).text,'7.5');assert.equal(videoQuote({...values,resolution:'720p'},refs).text,'15');
-  refs[0].duration_ms=5123;assert.equal(videoQuote(values,refs).text,'7.5615');
-  assert.equal(videoQuote(defaultVideo()).text,'2.5');
+  for(const [resolution, plain, withVideo] of [['480p',['4.5','6.5'],['4','6']],['720p',['9','14'],['8','13']]]){
+    for(const [inputs,expected] of [[refs.slice(1),plain],[refs,withVideo]]){
+      const q=videoQuote({...values,resolution},inputs);
+      assert.deepEqual([q.text,q.reservedText],expected);
+      assert.equal(q.units,Number(q.text)*10000);
+      assert.equal(q.reservedUnits,Number(q.reservedText)*10000);
+    }
+  }
+  refs[0].duration_ms=5500;
+  const quote=videoQuote({...values,resolution:'720p'},refs);
+  assert.deepEqual([quote.referenceSeconds,quote.text,quote.reservedText],[5.5,'8.5','13.5']);
+  assert.equal(videoQuote(defaultVideo()).reservedText,'3.5');
+  assert.throws(()=>videoQuote(values,[{kind:'video'}]),/时长/);
 });
 test('all Mini controls and seed zero survive; drafts and restored history contain no references or credentials',()=>{
   const values={...defaultVideo(),seed:'0',prompt:'cinematic',generate_audio:false,return_last_frame:true,web_search:true,nsfw_check:true,api_key:'secret',references:['secret'],image_urls:['secret']};

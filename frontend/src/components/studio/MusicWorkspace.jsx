@@ -1,3 +1,4 @@
+import { acceptPauseResponse, usePlatformStatus } from "../../lib/modelBadges";
 import RememberService from '../RememberService';
 import { useProfile } from '../useServiceProfile';
 import { clearProfile, patchProfile, writeProfile } from '../../lib/serviceProfiles';
@@ -15,8 +16,11 @@ import SunoAudioComposer from "./SunoAudioComposer";
 import FlowAudioComposer from "./FlowAudioComposer";
 import MusicInspiration from "./MusicInspiration";
 import ModelPicker from "../ModelPicker";
+import { recordModelUse } from "../../lib/modelChoices.js";
 import { rememberGuestPrompt } from "../../lib/promptHistory";
 import { startVisibleTaskPolling } from "../../lib/taskPolling.js";
+import { freshMediaJobs } from "../../lib/mediaCenter.js";
+import { useMediaTasks } from "./useMediaTasks.js";
 import "./music.css";
 
 const STATUS = { submitting: "正在提交", submitted: "已受理", pending: "等待生成", processing: "生成中", completed: "生成完成", failed: "生成失败", unknown: "状态待确认", submission_unknown: "提交结果待确认" };
@@ -36,7 +40,7 @@ function mergeJobs(previous, jobs) {
   return [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 50);
 }
 
-export default function MusicWorkspace({ active, identity, authHeaders, session, account, accountLoading, onLogin, onAccountRefresh, values, onChange, onTaskActivity, bgmIntent, onUseTavernBgm, remixId }) {
+export default function MusicWorkspace({ active, identity, authHeaders, session, account, accountLoading, onLogin, onAccountRefresh, values, onChange, onTaskActivity, bgmIntent, onUseTavernBgm, remixId, onMediaDraft }) {
   const profile = useProfile(identity, 'music');
   const {mode, key = '', endpoint = '', queryTemplate = '', authType = 'bearer'} = profile;
   const [remember, setRemember] = useState(profile.remember);
@@ -79,12 +83,17 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   const prompts = useRef({ inspiration: "", custom: "" });
   const options = useMemo(() => ({ mode, key, endpoint, queryTemplate, authType, authHeaders }), [mode, key, endpoint, queryTemplate, authType, authHeaders]);
   const audio = useMusicReferences(scope + ':' + (remixId || ''), options);
-  const current = jobs.find(job => job.request_id === selected);
+  const hasDraft = Boolean(audio.items.length || values.prompt || values.lyrics || values.sound_prompt || values.title || values.style || values.negative_tags);
+  useEffect(() => { onMediaDraft?.("music", hasDraft); }, [onMediaDraft, hasDraft]);
+  const scopeRef = useRef(scope);
+  const liveScope = scopeRef.current === scope;
+  const current = liveScope ? jobs.find(job => job.request_id === selected) : null;
   const result = results[selected];
   useEffect(() => { onTaskActivity?.(activeCount); }, [activeCount, onTaskActivity]);
   useEffect(() => () => onTaskActivity?.(0), [onTaskActivity]);
   const update = patch => onChange(previous => ({ ...previous, ...patch }));
   const isCustom = values.model === "custom";
+  const paused = usePlatformStatus(values.model, mode) === "paused";
   const isSuno = values.model === "suno" || (isCustom && values.parameter_format !== "flowmusic");
   const operation = musicOperations(values.model).includes(values.operation) ? values.operation : "generate";
   const audioOperation = operation !== "generate";
@@ -102,6 +111,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   }, [active]);
 
   useEffect(() => {
+    scopeRef.current = scope;
     setJobs([]); setSelected(""); setResults({}); setQueryErrors({}); setMessage(""); setSubmissionError(null); setBusy(false); setQuerying(false);
     lastQueried.current.clear();
     submissionDetails.current.clear();
@@ -109,20 +119,22 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     return () => { for (const controller of submissions.values()) controller.abort(); submissions.clear(); queryingRef.current?.abort(); };
   }, [scope]);
 
+  const canList = Boolean(active && config?.database_configured && (mode === "platform" ? session && config.platform_configured : key));
   useEffect(() => {
-    if (!active || !config?.database_configured || (mode === "platform" ? !session || !config.platform_configured : !key)) return;
+    if (!canList) return;
     const controller = new AbortController();
     musicApi("/tasks", { ...options, signal: controller.signal }).then(data => {
       if (controller.signal.aborted) return;
-      setJobs(previous => mergeJobs(previous, data.jobs || []));
+      const records = (data.jobs || []).filter(job => !job.billing_mode || job.billing_mode === mode);
+      setJobs(previous => mergeJobs(previous, freshMediaJobs(previous, records)));
       const remembered = readMusicSession(identity, `selected.${mode}`);
-      setSelected(previous => previous || (data.jobs?.some(job => job.request_id === remembered) ? remembered : data.jobs?.[0]?.request_id || ""));
+      setSelected(previous => previous || (records.some(job => job.request_id === remembered) ? remembered : records[0]?.request_id || ""));
     }).catch(error => { if (!controller.signal.aborted) setMessage(error.message); });
     return () => controller.abort();
-  }, [active, config, options, mode, key, session, identity, listRevision]);
+  }, [canList, options, mode, identity, listRevision]);
 
   const refresh = useCallback(async requestId => {
-    if (!requestId || queryingRef.current) return;
+    if (!requestId || queryingRef.current) return "已有任务正在查询，请稍后刷新状态。";
     const controller = new AbortController();
     queryingRef.current = controller;
     lastQueried.current.set(requestId, Date.now());
@@ -143,10 +155,26 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
         message: error.name === "AbortError" ? "查询超时，请稍后刷新原任务。" : error.message,
         code: error.code || "MUSIC_QUERY_UNAVAILABLE",
       } }));
+      return "音乐任务查询未完成，请核对服务设置后重试。";
     } finally {
       if (queryingRef.current === controller) { queryingRef.current = null; setQuerying(false); }
     }
   }, [identity, options, onAccountRefresh]);
+
+  const { rememberDraft, outputRef, editorRef } = useMediaTasks({
+    remixId, type: "music", active, scope, mode, jobs: liveScope ? jobs : [], errors: queryErrors, references: audio.items,
+    ready: liveScope && (mode === "platform" ? Boolean(session) : Boolean(key)), busy: busy || audio.busy,
+    select: id => {
+      setSelected(id); setMessage("");
+      saveMusicSession(identity, `selected.${mode}`, id);
+    },
+    query: refresh,
+    restore: draft => {
+      onChange(draft);
+      setSubmissionError(null);
+      setMessage("已恢复音乐参数，请核对后生成。");
+    },
+  });
 
   useEffect(() => {
     if (!hasPending) return;
@@ -203,7 +231,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   }
   async function generate(event) {
     event.preventDefault();
-    if (rejectedSelection) return;
+    if (paused || rejectedSelection) return;
     const running = new Set([...jobsRef.current.filter(job => job.status === "submitting" || musicShouldPoll(job)).map(job => job.request_id), ...pending.current.keys()]);
     if (running.size >= 3) { setMessage("已有 3 个音乐任务正在进行，完成一个后可继续提交。"); return; }
     let parameters;
@@ -214,10 +242,12 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     if (audioOperation && (!audioSupported || !canUpload)) { setMessage("请使用已验证的正常账户，并选择支持音频创作的音乐服务。"); return; }
     if (audioOperation && (audio.busy || audio.ready.length !== audio.items.length || audio.ready.length < 1 || audio.ready.length > audioLimit)) { setMessage(`请添加并等待校验完成：${operation === "inspo" ? "1–4" : "1"} 段参考音频。`); return; }
     if (audioOperation && audio.ready.some(item => item.expires_at * 1000 <= Date.now() + 900000)) { setMessage("音频素材已过期或临近清理，请移除后重新添加。"); return; }
+    recordModelUse(identity, mode, values.model);
     const references = audioOperation ? audio.ready.map(item => item.receipt) : [];
     const requestId = crypto.randomUUID(), controller = new AbortController();
     const snapshot = musicHistorySnapshot({...parameters, operation});
     if (!session) rememberGuestPrompt(snapshot.prompt, requestId, Date.now(), snapshot);
+    rememberDraft(requestId, values);
     if (submissionDetails.current.size >= 50) submissionDetails.current.delete(submissionDetails.current.keys().next().value);
     submissionDetails.current.set(requestId, {model:parameters.model, prompt:snapshot.prompt,
       parameters:workParameters({...parameters, operation, reference_count:references.length})});
@@ -235,6 +265,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     } catch (error) {
       if (controller.signal.aborted) return;
       // Validation/storage failures before reservation never become paid unknown tasks.
+      acceptPauseResponse(values.model, mode, error);
       const rejectedBeforeSubmit = musicFailedBeforeSubmission(error);
       const failed = error.reason_code && !error.submission_unknown;
       setJobs(previous => rejectedBeforeSubmit ? previous.filter(job => job.request_id !== requestId) : mergeJobs(previous, [{ ...placeholder, status: failed ? "failed" : "submission_unknown", error_code: error.reason_code, failure_reason: failed ? error.message : undefined }]));
@@ -272,14 +303,14 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     saveMusicSession(identity, `selected.${mode}`, job.request_id);
   }
   const platformBlocked = mode === "platform" && (!config?.platform_configured || (session && (accountLoading || !account || !account.email_verified || account.profile?.status === "frozen" || Number(account.credits?.balance) < 2)));
-  const disabled = rejectedSelection || activeCount >= 3 || !config?.database_configured || platformBlocked || (mode === "own_key" && !key) || (audioOperation && (!audioSupported || (session && (!canUpload || audio.busy || !audio.ready.length || audio.ready.length > audioLimit || audio.ready.length !== audio.items.length))));
+  const disabled = paused || rejectedSelection || activeCount >= 3 || !config?.database_configured || platformBlocked || (mode === "own_key" && !key) || (audioOperation && (!audioSupported || (session && (!canUpload || audio.busy || !audio.ready.length || audio.ready.length > audioLimit || audio.ready.length !== audio.items.length))));
   const tracks = result?.requestId === selected ? result.tracks || [] : [];
   const canPublishResult = current?.billing_mode === "platform" && current.status === "completed" && current.billing_status === "settled";
   const AudioComposer = operation === "flow_cover" ? FlowAudioComposer : SunoAudioComposer;
 
   return <div className="studio-page studio-tone-music music-workspace" hidden={!active}>
     <div className="studio-page-title"><div><p className="studio-eyebrow">MUSIC WORKSPACE</p><h1>给灵感，一段旋律。</h1><p>从一句描述或一段歌词开始，用 Suno 与 Flow Music 创作。</p></div><CommunityPublishButton draft={{kind:"music"}}>发布已有音乐</CommunityPublishButton><span className="studio-outline-badge">2 积分 / 次</span></div>
-    <div className="music-layout"><form className="studio-editor-panel music-editor" onSubmit={generate}>
+    <div className="music-layout"><form ref={editorRef} tabIndex={-1} className="studio-editor-panel music-editor" onSubmit={generate}>
       <div className="studio-panel-heading"><span><Music2 size={17} />创作设置</span><small>01 / CREATE</small></div>
       <div className="studio-form-body">
         <div className="studio-segments" aria-label="音乐服务方式"><button type="button" disabled={busy} aria-pressed={mode === "platform"} onClick={() => changeBilling("platform")}>平台积分</button><button type="button" disabled={busy} aria-pressed={mode === "own_key"} onClick={() => changeBilling("own_key")}>自定义API Key</button></div>
@@ -288,7 +319,7 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
           <div className="music-inline-actions"><button type="button" className="studio-secondary" onClick={saveKey} disabled={busy}>{configNotice?.kind === "success" ? <Check size={15} /> : <KeyRound size={15} />}{configNotice?.kind === "success" ? "已保存" : "保存配置"}</button><button type="button" className="studio-text-button" disabled={busy} onClick={() => { clearProfile(identity, 'music'); setRemember(false); setKeyInput(""); setEndpointInput(""); setQueryInput(""); setAuthInput("bearer"); setConfigNotice({ kind: "info", text: "配置已清除。" }); }}>清除配置</button></div>{configNotice && <p className="music-config-feedback" data-kind={configNotice.kind} role={configNotice.kind === "error" ? "alert" : "status"}>{configNotice.text}</p>}</div>}
         {config && !config.database_configured && <p className="music-config-note">音乐服务暂未配置，配置完成后即可开始生成。</p>}
         {mode === "platform" && config?.database_configured && !config.platform_configured && <p className="music-config-note">平台音乐服务尚未配置，可使用自定义API Key。</p>}
-        <div className="music-field-pair"><Field label="音乐模型"><ModelPicker aria-label="音乐模型" value={values.model} onChange={switchModel} options={[{ value: "suno", label: "Suno" }, { value: "flowmusic", label: "Flow Music" }, ...(mode === "own_key" ? [{ value: "custom", label: "自定义模型" }] : [])]} /></Field>{isCustom ? <Field label="参数格式"><Select label="参数格式" value={values.parameter_format || "suno"} onChange={parameter_format => update({ parameter_format })} options={[{ value: "suno", label: "Suno 格式" }, { value: "flowmusic", label: "Flow Music 格式" }]} /></Field> : <Field label="模型版本"><Select label="模型版本" value={values.version || (isSuno ? "v6" : "lyria-3-pro")} onChange={version => update({ version })} options={isSuno ? SUNO_VERSIONS : FLOW_VERSIONS} /></Field>}</div>
+        <div className="music-field-pair"><Field label="音乐模型"><ModelPicker billingMode={mode} aria-label="音乐模型" value={values.model} onChange={switchModel} options={[{ value: "suno", label: "Suno" }, { value: "flowmusic", label: "Flow Music" }, ...(mode === "own_key" ? [{ value: "custom", label: "自定义模型" }] : [])]} /></Field>{isCustom ? <Field label="参数格式"><Select label="参数格式" value={values.parameter_format || "suno"} onChange={parameter_format => update({ parameter_format })} options={[{ value: "suno", label: "Suno 格式" }, { value: "flowmusic", label: "Flow Music 格式" }]} /></Field> : <Field label="模型版本"><Select label="模型版本" value={values.version || (isSuno ? "v6" : "lyria-3-pro")} onChange={version => update({ version })} options={isSuno ? SUNO_VERSIONS : FLOW_VERSIONS} /></Field>}</div>
         {!isCustom && <p className="music-config-note">{isSuno ? "Suno 返回的全部音轨都会展示，平台模式每次共 2 积分。" : "Flow Music 每次请求生成一首，平台模式每次 2 积分。"}</p>}
         {isCustom && <><Field label="自定义模型标识" hint="填写服务商支持的模型名称，请按该模型选择参数格式。"><input aria-label="自定义模型标识" value={values.custom_model || ""} onChange={event => update({ custom_model: event.target.value })} /></Field><Field label="自定义版本（可选）"><input aria-label="自定义版本" value={values.custom_version || ""} onChange={event => update({ custom_version: event.target.value })} /></Field></>}
         {!isCustom && <div className="studio-segments music-operation-picker" aria-label={`${isSuno ? "Suno" : "Flow Music"} 创作方式`}>{musicOperations(values.model).map(name => <button key={name} type="button" aria-pressed={operation === name} onClick={() => update({ operation: name })}>{AUDIO_OPERATIONS[name]}</button>)}</div>}
@@ -328,8 +359,8 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
       </div>
       <div className="studio-form-footer music-submit"><button type="submit" className="studio-primary" disabled={disabled}>{busy ? <LoaderCircle className="music-spin" size={16} /> : <Music2 size={16} />}{activeCount >= 3 ? "任务已满（3/3）" : activeCount ? `继续生成（${activeCount} 个进行中）` : "生成音乐"}<small>{mode === "platform" ? "2 积分 / 次" : "使用自己的 Key"}</small></button></div>
     </form>
-    <section className="music-output" aria-label="音乐任务与作品"><div className="studio-panel-heading"><span><Music2 size={17} />我的音乐任务{activeCount > 0 && <small> · {activeCount} 个进行中</small>}</span><button type="button" className="studio-text-button" disabled={busy} onClick={() => setListRevision(value => value + 1)}><RefreshCw size={15} />刷新列表</button></div>
-      <p className="music-retention-note">音频文件临时保留 72 小时，请及时下载。提示词可在左侧历史记录查看近 7 天文本。</p>
+    <section ref={outputRef} tabIndex={-1} className="music-output" aria-label="音乐任务与作品"><div className="studio-panel-heading"><span><Music2 size={17} />我的音乐任务{activeCount > 0 && <small> · {activeCount} 个进行中</small>}</span><button type="button" className="studio-text-button" disabled={busy} onClick={() => setListRevision(value => value + 1)}><RefreshCw size={15} />刷新列表</button></div>
+      <p className="music-retention-note">音频文件临时保留 72 小时，请及时下载。提示词可在「我的作品」查看近 7 天文本。</p>
       {jobs.length > 0 && <div className="music-task-tabs" aria-label="选择音乐任务">{jobs.map(job => <button type="button" key={job.request_id} aria-pressed={job.request_id === selected} onClick={() => selectTask(job)}><strong>{job.model === "flowmusic" ? "Flow Music" : "Suno"} · {job.model === "flowmusic" ? FLOW_VERSIONS.find(item => item.value === job.version)?.label || job.version : job.version}</strong><span>{job.operation && job.operation !== "generate" ? `${AUDIO_OPERATIONS[job.operation] || "音频创作"} · ` : ""}{STATUS[job.status] || "状态待确认"}</span><small>{new Date(job.created_at).toLocaleString("zh-CN", { hour12: false })}</small></button>)}</div>}
       {current ? <div className="music-task-detail"><div className="music-task-status"><span>{queryErrors[selected] ? "结果查询失败" : STATUS[current.status] || "状态待确认"}</span><button type="button" className="studio-secondary" disabled={querying || busy} onClick={() => refresh(selected)}><RefreshCw className={querying ? "music-spin" : ""} size={15} />{querying ? "查询中…" : "刷新状态"}</button></div><p className="music-task-id">请求编号：{current.request_id}</p>{current.provider_task_id && <p className="music-task-id">服务商任务：{current.provider_task_id}</p>}
         {queryErrors[selected] && <div role="alert" className="music-query-error"><strong>查询失败，尚未取得最新结果</strong><p>{queryErrors[selected].message}</p><code>{queryErrors[selected].code}</code><p>最近已知状态：{STATUS[current.status] || "状态待确认"}。请刷新原任务，不要重复生成；查询不会重新收取生成费用。</p></div>}

@@ -358,7 +358,9 @@
 .studio-prompt-library .studio-prompt-chevron { margin-left: auto; transition: transform 180ms; }
 .studio-prompt-library[open] .studio-prompt-chevron { transform: rotate(180deg); }
 .studio-prompt-library > div { display: grid; gap: 2px; padding: 0 6px 8px 16px; }
-.studio-prompt-library a { display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 44px; padding: 8px 10px; border-radius: 6px; font-size: 12px; line-height: 1.6; color: #8eb6ff; }
+.studio-prompt-library section + section { margin-top: 4px; border-top: 1px solid var(--studio-line); }
+.studio-prompt-library h3 { padding: 10px 10px 2px; font-size: 12px; font-weight: 600; color: #b7c6db; }
+.studio-prompt-library a { text-wrap:balance; display: flex; align-items: center; justify-content: space-between; gap: 7px; min-height: 44px; padding: 8px 10px; border-radius: 6px; font-size: 12px; line-height: 1.6; color: #8eb6ff; }
 .studio-prompt-library a:hover { background: #4f8cff14; }
 .studio-prompt-library a:focus-visible { outline: 2px solid #8eb6ff; outline-offset: 2px; }
 .studio-preview-art > span { top: 12px; bottom: auto; }

@@ -37,11 +37,11 @@ export default function CanvasNodeParameters({ title, quote, disabled, onChange,
       {primary.map(field)}
       <button type="button" className="cc-param-more" aria-label={title + "的生成参数"} title="生成参数" onClick={() => setOpen(true)}><SlidersHorizontal size={14} />{onModelChange && <span className="cc-touch-settings">模型与参数</span>}{!primary.length && <span className={onModelChange ? "cc-desktop-settings" : ""}>参数</span>}</button>
     </div>
-    {open && <dialog ref={dialog} className="cc-param-dialog cc-dialog" role="dialog" aria-label={title + "的生成参数"} onClose={() => setOpen(false)}
+    {open && <dialog ref={dialog} className="cc-param-dialog cc-dialog" role="dialog" aria-label={title + "的生成参数"} onClose={e => { if (e.target === e.currentTarget && !e.currentTarget.open) setOpen(false); }}
       onClick={e => { if (e.target === dialog.current) { const r = e.target.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close(); } }}>
       <header><h2>{title} · 生成参数</h2><button type="button" aria-label="关闭生成参数" onClick={() => dialog.current.close()}><X size={17} /></button></header>
       {onModelChange ? <div className="cc-sheet-model">生成模型
-        <ModelPicker aria-label="生成模型" value={quote.model || ""} disabled={disabled || !quote.options.length}
+        <ModelPicker billingMode={quote.billingMode} aria-label="生成模型" value={quote.model || ""} disabled={disabled || !quote.options.length}
           onChange={onModelChange} options={quote.options}/>
       </div> : <p>{quote.options.find(option => option.value === quote.model)?.label || quote.model}</p>}
       <div className="cc-param-grid">{controls.map(field)}</div>

@@ -98,9 +98,8 @@ class TavernPlatformTests(unittest.TestCase):
         self.assertEqual(self.submit.call_count, 1)
         outgoing = self.submit.call_args.args[2]
         self.assertEqual(outgoing["messages"], messages)
-        held = self.store.begin.call_args.args[-1]
-        self.assertEqual(held, reserve_tavern_credits(outgoing))
-        self.assertGreater(Decimal(held), Decimal("7"))
+        self.assertEqual(self.store.begin.call_args.args[3], outgoing)
+        self.assertGreater(platform.tavern_bounds(outgoing)[0], 1_000_000)
 
     def test_stream_disconnect_drains_and_saves_complete_reply_once_with_original_request(self):
         def streaming(endpoint, key, body):
@@ -501,15 +500,16 @@ class TavernReservationTests(unittest.TestCase):
             fingerprints = set()
             for kind in ("chat", "summary", "assist"):
                 with self.subTest(kind=kind):
-                    store.begin(OWNER, REQUEST, kind, body, tavern.DEFAULT_ENDPOINT, "0.1000")
+                    store.begin(OWNER, REQUEST, kind, body, tavern.DEFAULT_ENDPOINT)
                     name, payload = gateway.return_value.rpc.call_args.args
-                    self.assertEqual(name, "begin_tavern_request_with_input")
+                    self.assertEqual(name, "begin_tavern_request_with_bounds")
                     self.assertEqual(payload["p_input_text"], "本轮输入\n含 emoji：🌙")
+                    self.assertEqual((payload["p_input_bound"], payload["p_output_bound"]), platform.tavern_bounds(body))
                     self.assertEqual(payload["p_user_id"], OWNER)
                     self.assertEqual(payload["p_kind"], kind)
                     self.assertEqual(len(payload["p_fingerprint"]), 64)
                     self.assertEqual(set(payload), {"p_user_id", "p_request_id", "p_fingerprint", "p_model",
-                                                    "p_kind", "p_reserved_credits", "p_input_text"})
+                                                    "p_kind", "p_input_bound", "p_output_bound", "p_input_text"})
                     for private in ("private system setting", "previous user input", "previous assistant reply",
                                     tavern.DEFAULT_ENDPOINT, "api_key"):
                         self.assertNotIn(private, str(payload))
@@ -522,9 +522,9 @@ class TavernReservationTests(unittest.TestCase):
             gateway.return_value.rpc.return_value = {"ok": True, "leader": False}
             store = platform.TavernStore()
             body = tavern.build_chat_request({"messages": [{"role": "user", "content": "中" * 200000}]})
-            first = store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT, "0.1000")
+            first = store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT)
             first_payload = deepcopy(gateway.return_value.rpc.call_args.args[1])
-            second = store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT, "0.1000")
+            second = store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT)
             self.assertFalse(first["leader"])
             self.assertFalse(second["leader"])
             self.assertEqual(gateway.return_value.rpc.call_args.args[1], first_payload)
@@ -536,12 +536,12 @@ class TavernReservationTests(unittest.TestCase):
             gateway.return_value.rpc.return_value = {"ok": True}
             store = platform.TavernStore()
             body = tavern.build_chat_request({"messages": [{"role": "user", "content": "前文\x00后文"}]})
-            store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT, "0.1000")
+            store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT)
             first_payload = deepcopy(gateway.return_value.rpc.call_args.args[1])
             self.assertEqual(first_payload["p_input_text"], "前文\ufffd后文")
             self.assertEqual(body["messages"][-1]["content"], "前文\x00后文")
             body["messages"][-1]["content"] = "前文\ufffd后文"
-            store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT, "0.1000")
+            store.begin(OWNER, REQUEST, "chat", body, tavern.DEFAULT_ENDPOINT)
             replacement_payload = gateway.return_value.rpc.call_args.args[1]
             self.assertEqual(first_payload["p_input_text"], replacement_payload["p_input_text"])
             self.assertNotEqual(first_payload["p_fingerprint"], replacement_payload["p_fingerprint"])

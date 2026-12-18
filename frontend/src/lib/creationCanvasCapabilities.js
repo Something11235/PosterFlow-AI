@@ -1,3 +1,4 @@
+import { MUSE_VIDEO, MUSE_MODES, MUSE_RATIOS } from './museVideo.js';
 import { KLING45, KLING_RATIOS, KLING_RESOLUTIONS } from './kling45.js';
 import { FLUX3, FLUX_RATIOS } from './flux3.js';
 import { isHappyWan } from './happywan.js';
@@ -39,6 +40,15 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   const source = defaultVideoForModel(model);
   const defaults = { ...source, imageMode: flux ? 'keyframes' : 'auto' };
   for (const key of ['model', 'prompt', 'draft_request_id', 'continue_request_id']) delete defaults[key];
+  if (model === MUSE_VIDEO) {
+    const seconds = Array.from({length:27}, (_,i) => i+4);
+    return {defaults, maxImages:params.generation_type==='frame'?1:10, maxVideos:0, maxAudios:0, maxDocuments:0, controls:[
+      select('resolution','清晰度',['720p']),
+      select('duration','生成时长',seconds,Object.fromEntries(seconds.map(s=>[s,s+' 秒']))),
+      select('aspect_ratio','画幅',MUSE_RATIOS,{auto:'自动'}),
+      select('generation_type','图片用途',Object.keys(MUSE_MODES),MUSE_MODES)
+    ]};
+  }
   if (model === KLING45) {
     const seconds = Array.from({length:43}, (_,i) => i+3);
     return {defaults, maxImages:2, maxVideos:0, maxAudios:0, maxDocuments:0, controls:[

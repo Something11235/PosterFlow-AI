@@ -12,18 +12,20 @@ from flask import Blueprint, jsonify, request
 from werkzeug.exceptions import RequestEntityTooLarge
 
 try:
+    from backend import image_analysis
     from backend.ppt_document import InvalidDocument, compact, string
     from backend.ppt_routes import DEFAULT_MODEL, catalog as ppt_catalog, ppt_usage
     from backend.prompt_output import drawing_code
-    from backend.supabase_service import SupabaseError, SupabaseGateway
+    from backend.supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
     from backend.tavern_platform import DEFAULT_ENDPOINT
     from backend.tavern_routes import TavernError, provider_reply, validate_endpoint
     from backend.tavern_stream import run_without_deltas
 except ModuleNotFoundError:
+    import image_analysis
     from ppt_document import InvalidDocument, compact, string
     from ppt_routes import DEFAULT_MODEL, catalog as ppt_catalog, ppt_usage
     from prompt_output import drawing_code
-    from supabase_service import SupabaseError, SupabaseGateway
+    from supabase_service import SupabaseError, SupabaseGateway, is_supabase_configured
     from tavern_platform import DEFAULT_ENDPOINT
     from tavern_routes import TavernError, provider_reply, validate_endpoint
     from tavern_stream import run_without_deltas
@@ -128,6 +130,8 @@ def prompt_length(text, payload):
 
 
 def prepare(kind, payload):
+    if kind == "image-analysis":
+        return image_analysis.prepare(payload)
     common = (
         "根据以下技能节选进行文本创作，只输出本站要求的 JSON。"
         "只使用输入素材和随附规则，不调用工具，不访问链接或文件，不输出工程目录、内部编号或 Markdown。"
@@ -191,12 +195,16 @@ def prepare(kind, payload):
 
 
 def result_document(kind, answer, payload):
+    if not isinstance(answer, str):
+        raise InvalidDocument("模型回复不是文本。")
     text = answer.strip()
     if text.startswith("```") and text.endswith("```"):
         text = "\n".join(text.splitlines()[1:-1])
     data = json.loads(text)
     if not isinstance(data, dict):
         raise InvalidDocument("结果格式无效。")
+    if kind == "image-analysis":
+        return image_analysis.result_document(data, MAX_PROMPT)
     if kind == "prompt":
         field_limit = payload.get("max_length", MAX_PROMPT)
         result = string(data.get("prompt"), field_limit, "提示词")
@@ -271,12 +279,26 @@ def public_result(row):
 
 def generate_text(kind, payload, endpoint, key, messages, output_bound, deadline):
     attempts = []
-    for index, model in enumerate(MODEL_ORDER):
+    # Only Astra receives pictures. Never forward private image bytes to a
+    # text-only fallback, even when Astra is slow or temporarily unavailable.
+    vision = kind == "image-analysis"
+    route = MODEL_ORDER[:1] if vision else MODEL_ORDER
+    for index, model in enumerate(route):
+        # The reservation transaction checks the first model. A fallback
+        # reuses the same reservation, so check the next model explicitly.
+        if index and is_supabase_configured():
+            try:
+                state = SupabaseGateway().rpc("get_model_health_status", {})
+            except SupabaseError:
+                break
+            if (not isinstance(state, dict) or state.get("ok") is not True
+                    or not isinstance(state.get("models"), dict) or state["models"].get(model) == "paused"):
+                break
         now = time.monotonic()
         if now >= deadline:
             break
         # Give later models a chance even if an earlier provider stalls indefinitely.
-        attempt_deadline = now + (deadline - now) / (len(MODEL_ORDER) - index)
+        attempt_deadline = now + (deadline - now) / (len(route) - index)
         body = {
             "model": model,
             "messages": messages,
@@ -290,10 +312,13 @@ def generate_text(kind, payload, endpoint, key, messages, output_bound, deadline
         try:
             answer = run_without_deltas(
                 provider_reply(
-                    endpoint, key, body, attempt_deadline, usage_reader=ppt_usage, model_fallback=True
+                    endpoint, key, body, attempt_deadline, usage_reader=ppt_usage, model_fallback=True,
+                    **({"structured": True} if vision else {}),
                 )
             )
             usage = answer["usage"]
+            if vision and answer.get("finish_reason") in {"length", "content_filter"}:
+                raise InvalidDocument("图片分析未完成。")
             result = result_document(kind, answer["content"], payload)
             attempt["outcome"] = "succeeded"
             return attempts, result, usage, None
@@ -315,21 +340,30 @@ def generate_text(kind, payload, endpoint, key, messages, output_bound, deadline
 
 def run_request(kind, user_id, payload, deadline):
     ids = {"p_user_id": str(user_id), "p_request_id": request_uuid(payload.get("request_id"))}
+    vision = kind == "image-analysis"
     try:
         messages, output_bound = prepare(kind, payload)
-        fingerprint = hashlib.sha256(compact(payload).encode("utf-8")).hexdigest()
+        # The existing prompt ledger stores only a digest and the final prompt.
+        # Domain-separate vision IDs without changing old text fingerprints.
+        digest = hashlib.sha256(b"image-analysis\0" if vision else b"")
+        digest.update(compact(payload).encode("utf-8"))
+        fingerprint = digest.hexdigest()
+    except image_analysis.ImageTooLarge as error:
+        raise CanvasError("CANVAS_AI_INPUT_INVALID", str(error), 413) from None
     except (ValueError, UnicodeError, RecursionError) as error:
         raise CanvasError(
             "CANVAS_AI_INPUT_INVALID", str(error) if isinstance(error, InvalidDocument) else None
         ) from None
     endpoint, key = settings()
-    input_bound = 1024 + sum(len(msg["content"].encode("utf-8")) + 80 for msg in messages)
+    input_bound = image_analysis.INPUT_BOUND if vision else 1024 + sum(
+        len(msg["content"].encode("utf-8")) + 80 for msg in messages
+    )
     begin = rpc(
         "begin_canvas_text_request",
         {
             **ids,
             "p_model": MODEL_ORDER[0],
-            "p_kind": kind,
+            "p_kind": "prompt" if vision else kind,
             "p_fingerprint": fingerprint,
             "p_input_bound": input_bound,
             "p_output_bound": output_bound,
@@ -385,7 +419,7 @@ def create_canvas_ai_blueprint(server):
             configured = True
         except CanvasError:
             configured = False
-        models_by_id = {model["id"]: model for model in ppt_catalog()["models"]}
+        models_by_id = {model["id"]: model for model in ppt_catalog("canvas")["models"]}
         return jsonify(
             model=MODEL_ORDER[0],
             fallback_models=list(MODEL_ORDER[1:]),
@@ -412,6 +446,7 @@ def create_canvas_ai_blueprint(server):
 
     @bp.post("/storyboard", defaults={"kind": "storyboard"})
     @bp.post("/prompt", defaults={"kind": "prompt"})
+    @bp.post("/image-analysis", defaults={"kind": "image-analysis"})
     def submit(kind):
         deadline = time.monotonic() + CANVAS_TEXT_SECONDS
         origin = request.headers.get("Origin")
@@ -423,7 +458,8 @@ def create_canvas_ai_blueprint(server):
             raise CanvasError("CANVAS_AI_INPUT_INVALID", "请求来源不受支持。", 403)
         user = server.require_authenticated_user()
         server.enforce_rate_limit("canvas-ai-text", str(user.id), 30, 60)
-        request.max_content_length = 512000
+        limit = image_analysis.BODY_LIMIT if kind == "image-analysis" else 512000
+        request.max_content_length = min(request.max_content_length or limit, limit)
         try:
             data = request.get_json(silent=True)
         except RequestEntityTooLarge:

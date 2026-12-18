@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@import "./components/modelStatus.css";
+@import "./components/modelPicker.css";
 
 @theme {
   --color-bg-primary: #090d14;

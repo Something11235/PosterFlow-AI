@@ -18,13 +18,13 @@ class SeedanceProtocolTests(unittest.TestCase):
         for message in ['insufficient_quota','quota exceeded','balance is insufficient','视频服务额度不足','余额已耗尽']:
             self.assertEqual(p.video_failure(message)[0],'VIDEO_PROVIDER_BALANCE')
 
-    def test_prices_include_only_video_reference_duration(self):
+    def test_mini_hold_includes_only_video_reference_duration_and_uses_input_rate(self):
         body=p.normalized_video_parameters({'duration':10,'resolution':'480p'})
-        self.assertEqual(p.video_price(body,[video(),audio()]),Decimal('7.5'))
-        self.assertEqual(p.video_price(body,[image(),audio()]),Decimal('5'))
-        body['resolution']='720p';self.assertEqual(p.video_price(body,[video(),audio()]),Decimal('15'))
-        body['resolution']='480p';self.assertEqual(p.video_price(body,[video(duration_ms=5123)]),Decimal('7.5615'))
-        self.assertEqual(p.video_price({**body,'duration':5},[]),Decimal('2.5'))
+        self.assertEqual(p.video_price(body,[video(),audio()]),Decimal('6'))
+        self.assertEqual(p.video_price(body,[image(),audio()]),Decimal('6.5'))
+        body['resolution']='720p';self.assertEqual(p.video_price(body,[video(),audio()]),Decimal('13'))
+        body['resolution']='480p';self.assertEqual(p.video_price(body,[video(duration_ms=5123)]),Decimal('6'))
+        self.assertEqual(p.video_price({**body,'duration':5},[]),Decimal('3.5'))
 
     def test_mini_uses_only_documented_controls_and_does_not_mix_suno_parameters(self):
         body=p.normalized_video_parameters({'model':p.MODEL,'duration':15,'resolution':'720p','size':'9:16','seed':0,'generate_audio':False,'return_last_frame':True,'nsfw_check':True,'tools':[{'type':'web_search'}]})

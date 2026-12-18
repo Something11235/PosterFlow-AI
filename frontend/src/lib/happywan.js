@@ -1,3 +1,5 @@
+import { videoCost } from './videoPricing.js';
+
 export const HAPPYWAN_PRIME = 'happywan-prime';
 export const HAPPYWAN = 'happywan';
 export const isHappyWan = model => model === HAPPYWAN_PRIME || model === HAPPYWAN;
@@ -81,24 +83,16 @@ export function validateHappyWanReferences(refs, values, requireContent = true) 
   return durations.video;
 }
 
-// Nanodollars per millisecond. Prime input and output have independent rates.
-const rates = {
-  [HAPPYWAN]: {'480p': [42860, 42860], '720p': [85710, 85710], '1080p': [171430, 171430]},
-  [HAPPYWAN_PRIME]: {'480p': [64290, 38570], '720p': [128570, 77140], '1080p': [257140, 154290]},
-};
-const ceilDiv = (value, by) => (value + by - 1n) / by;
-export function happyWanQuote(values, refs = [], verified = true) {
+export function happyWanQuote(values, refs = [], verified = true, rates) {
   const body = buildHappyWan(values);
   const referenceMs = verified ? validateHappyWanReferences(refs, body, false)
     : refs.filter(r => r.kind === 'video').reduce((sum, r) => sum + r.duration_ms, 0);
   if (!Number.isInteger(referenceMs) || referenceMs < 0 || referenceMs > 45000) throw new Error('请核对参考视频时长，总计最多 45 秒。');
-  const [outRate, inRate] = rates[body.model][body.resolution].map(BigInt);
   const generatedSeconds = body.duration === -1 ? 45 : body.duration;
-  const secondRate = 1000n * outRate;
-  const total = BigInt(generatedSeconds) * secondRate + BigInt(referenceMs) * inRate;
-  const estimated = Number(ceilDiv(total * 840n, 19000000000n));
-  const reserveCost = ceilDiv(total, secondRate) * secondRate;
-  const reserved = Number(ceilDiv(reserveCost * 840n * 8n, 19000000000n * 5n));
-  return {units: estimated * 5000, text: String(estimated / 2), reservedUnits: reserved * 5000, reservedText: String(reserved / 2),
-    referenceSeconds: referenceMs / 1000, generatedSeconds, automatic: body.duration === -1};
+  const tier = body.resolution.toUpperCase();
+  const estimate = videoCost(body.model, rates, {
+    tier, outputMs: generatedSeconds * 1000, referenceMs, wholeSeconds: true,
+    inputTier: body.model === HAPPYWAN_PRIME ? tier + '-input' : tier,
+  });
+  return { ...estimate, referenceSeconds: referenceMs / 1000, generatedSeconds, automatic: body.duration === -1 };
 }

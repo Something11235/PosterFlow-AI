@@ -1,0 +1,62 @@
+.pfsp-header .pfsp-modes {flex:none;padding:3px;gap:2px;}
+.pfsp-header .pfsp-modes button {position:relative;padding:6px 13px;font-weight:550;white-space:nowrap;}
+.pfsp-demo-alert {position:absolute;right:-7px;top:-8px;display:grid;place-items:center;
+  width:17px;height:17px;border-radius:50%;background:#ffce7d;color:#492802;font:750 12px/1 system-ui;
+  box-shadow:0 0 0 2px #101824;pointer-events:none;}
+.pfsp-free {display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:10px;
+  background:radial-gradient(ellipse at center,#192b46,#0a1322 85%);isolation:isolate;}
+.pfsp-free::before {position:absolute;inset:0;content:"";z-index:-1;
+  background:radial-gradient(circle,#99bfff2b 1px,transparent 1.4px) center/26px 26px;
+  mask-image:radial-gradient(ellipse,transparent 15%,black 65%,transparent);}
+.pfsp-free.pfsp-public {border-radius:14px;height:clamp(320px,58dvh,700px);}
+.pfsp-free-empty {text-align:center;display:flex;flex-direction:column;align-items:center;padding:24px 14px;overflow:auto;}
+.pfsp-free-empty>img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.22;z-index:-1;}
+.pfsp-free-empty>svg {color:var(--sp-accent);filter:drop-shadow(0 5px 16px #65a8ff55);}
+.pfsp-free-empty h2 {margin:16px 0 6px;font-size:clamp(20px,3.4cqw,28px);text-wrap:balance;font-weight:650;overflow-wrap:anywhere;}
+.pfsp-free-empty p:not(.pfsp-error) {font-size:14px;text-wrap:balance;color:var(--sp-soft);max-width:440px;line-height:1.7;}
+.pfsp-free-empty .pfsp-inline {margin-top:24px;flex-wrap:wrap;justify-content:center;}
+.pfsp-free-empty button,.pfsp-source-editor button {padding:9px 14px;border-radius:9px;min-height:40px;}
+.pfsp-public .pfsp-free-empty .pfsp-main {background:var(--sp-accent);color:#12223b;font-weight:600;}
+.pfsp-free-empty button:not(.pfsp-main),.pfsp-source-editor button:not(.pfsp-main) {border:1px solid #455e7f;background:#17273c;}
+.pfsp-free-empty button:not(.pfsp-main):hover,.pfsp-source-editor button:not(.pfsp-main):hover {background:#263c58;}
+.pfsp-free iframe {width:100%;min-height:0;flex:1;border:none;background:#0a1322;}
+.pfsp-free .pfsp-error {max-width:590px;overflow-wrap:anywhere;}
+.pfsp-runbar,.pfsp-source-editor .pfsp-inline {display:flex;align-items:center;justify-content:space-between;gap:6px;}
+.pfsp-runbar {padding:10px 16px 0;font-size:13px;}
+.pfsp-runbar .pfsp-tool {padding-inline:6px;}
+.pfsp-runbar .pfsp-inline {gap:4px;}
+.pfsp-free>small {text-align:center;line-height:1.5;padding:0 10px 9px;color:var(--sp-dim);}
+.pfsp-source-editor .pfsp-inline button {font-size:13px;padding:6px 11px;}
+.pfsp-sheet:has(.pfsp-source-editor) {width:min(96vw,1140px);max-height:94dvh;}
+:is(.pfsp,.pfsp-sheet) .pfsp-source-editor textarea {display:block;resize:vertical;width:100%;height:49dvh;min-height:165px;tab-size:2;
+  margin:10px 0;background:#09131e;color:#dce9fa;border-radius:10px;border:1px solid #34455a;outline:none;
+  padding:12px;font:13px/1.75 Consolas,monospace;white-space:pre;overflow:auto;}
+.pfsp-sheet .pfsp-source-editor textarea {height:58dvh;}
+.pfsp-source-editor textarea:focus {border-color:var(--sp-accent);}
+@media (min-width:741px) and (max-width:1380px){
+  .pfsp-header {flex-wrap:wrap;gap:6px;padding:9px 12px;}
+  .pfsp-header .pfsp-save {display:none;}
+  .pfsp-header .pfsp-name {max-width:145px;flex:1 1 60px;}
+  .pfsp-header .pfsp-modes button {font-size:12px;padding:6px;}
+  .pfsp-header .pfsp-header-actions {gap:6px;}
+  .pfsp-header-actions button {padding-inline:8px;}
+}
+@media (max-width:1023px) {
+  .pfsp-body>.pfsp-free:has(iframe) {height:clamp(350px,62svh,600px);}
+  .pfsp-body>.pfsp-free.pfsp-demo-preview:has(iframe) {height:clamp(320px,53svh,560px);}
+}
+@media(max-width:740px) {
+  .pfsp-header .pfsp-modes {grid-column:1/-1;grid-row:2;order:0;}
+  .pfsp-header .pfsp-modes button {min-height:34px;}
+  .pfsp-body>.pfsp-free:not(:has(iframe)) {height:auto;}
+  .pfsp-free-empty>svg {height:40px;}
+  .pfsp-free-empty h2 {margin:9px 0 6px;}
+  .pfsp-free-empty p:not(.pfsp-error) {font-size:13px;}
+  .pfsp-free-empty .pfsp-inline {margin-top:16px;}
+  .pfsp-free-empty .pfsp-inline button {font-size:13px;padding-inline:11px;}
+}
+@container (max-width:420px) {
+  .pfsp-runbar {padding:6px 6px 0;font-size:12px;}
+  .pfsp-runbar .pfsp-inline {gap:1px;}
+  .pfsp-runbar .pfsp-tool {gap:3px;padding-inline:4px;}
+}

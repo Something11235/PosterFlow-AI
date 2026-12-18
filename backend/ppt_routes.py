@@ -10,6 +10,7 @@ from decimal import Decimal
 from flask import Blueprint, jsonify, request
 
 try:
+    from backend.supplier_prices import supplier_prices
     from backend.ppt_document import MAX_PAGES, InvalidDocument, compact, prepare, result_document
     from backend.ppt_preview import PptPreview
     from backend.supabase_service import SupabaseError, SupabaseGateway
@@ -17,6 +18,7 @@ try:
     from backend.tavern_routes import TavernError, normalize_usage, provider_reply, validate_endpoint
     from backend.tavern_stream import run_without_deltas, stream_response
 except ModuleNotFoundError:
+    from supplier_prices import supplier_prices
     from ppt_document import MAX_PAGES, InvalidDocument, compact, prepare, result_document
     from ppt_preview import PptPreview
     from supabase_service import SupabaseError, SupabaseGateway
@@ -77,10 +79,13 @@ def model_settings(model):
     return endpoint, key
 
 
-def catalog():
+def catalog(scope="ppt"):
     models = []
+    prices = supplier_prices().get(scope, {})
     for model, (label, *rates) in MODELS.items():
         costs = dict(zip(("input", "output", "cache_read", "cache_write"), map(Decimal, rates)))
+        if model in prices:
+            costs = {k: Decimal(str(v)) / 15 for k, v in prices[model].items()}
         models.append({"id": model, "label": label,
                        "cost_rmb_per_million": {k: float(v) for k, v in costs.items()},
                        "credits_per_million": {k: float(v*15) for k, v in costs.items()}})

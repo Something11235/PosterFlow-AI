@@ -1,4 +1,6 @@
-# Seedance 2.0 Mini（本地完成，未上线）
+# Seedance 2.0 Mini
+
+新版计价与上线顺序见[供应商报价与结算](supplier-pricing.md)。下方 2026 年 10 月的上线记录仅供追溯。
 
 2026-10-25 基础视频功能已发布至 dpl_7Xhy4C1B9aJEJjdHLgCohvDcFCeE，合并迁移20261025091626已应用。新增的素材最短时长/图片尺寸检查及中文错误修正已随dpl_2ydEbgx6581VfCJy5p2G7XRcy9P8正式发布，见 generation-failure-diagnostics.md。
 
@@ -11,7 +13,7 @@
 - [统一任务查询](https://docs.apimart.ai/cn/api-reference/tasks/status)：`GET /v1/tasks/{id}?language=zh`，生成视频从 `data.result.videos[].url[]` 读取。
 - [虚拟人像素材](https://docs.apimart.ai/cn/api-reference/videos/seedance-2-0/private-avatar)：返回 `data.id`，查询后使用 `usable_assets` / `assets` 中 Active 的 `asset://` 地址；单素材兼容 `result.asset_url`。
 
-用户指定的网站定价：480P 每秒 0.5 积分，720P 每秒 1 积分。以服务端校验的参考视频总毫秒数，加本次选定生成秒数计算。5 秒视频＋3 秒音频＋10 秒生成的 480P 任务为 7.5 积分；只有图片和音频、生成 10 秒则 5 积分。服务商的 Credits 价格表不是网站积分；`actual_time` 是处理耗时，绝不能用来扣分。
+新建平台任务按 APIMart 付费档报价预估。无视频参考时按输出时长估算，有视频参考时按参考视频总时长与输出时长之和乘以对应的参考视频单价。结算读取任务结果中的实际美元费用。原先 480P 每秒 0.5 积分、720P 每秒 1 积分的规则仅适用于已按旧版创建的任务。处理耗时 `actual_time` 不参与计费。
 
 ## 已实现的入口
 
@@ -37,7 +39,7 @@
 
 共享账户及流水升级为 `numeric(18,4)`；浏览器报价用万分之一积分整数单位运算，后端 Decimal 验证，数据库独立计算费率和总额，不能由客户端传单价。仅改原积分函数的余额局部变量/余额取值类型，不改变原图像、音乐和充值价格；新增独立名称的管理员小数调整 RPC，避免整型/数值型重载造成调用歧义。管理员视频用量、实际积分与全站 DAU 同步：当天建立过图像、音乐或视频生成任务的账号去重计数，素材上传/审核不计入。
 
-## 待批准后应用
+## 2026 年 10 月的发布步骤（历史记录）
 
 1. 核对现行生产函数、角色、旧账目与正式项目配置，保留可回滚源码和生产数据守卫。
 2. 按序应用 `20261025042454_fractional_credit_support.sql`、`20261025042459_seedance_video_generation.sql`，迁移前后核对所有账户、旧流水、任务及原函数允许的最小差异。不要在生产运行 tests fixtures。

@@ -19,6 +19,17 @@ class PromptHistoryTests(unittest.TestCase):
         with patch.object(server, "require_authenticated_user", return_value=self.user), patch.object(server, "SupabaseGateway", return_value=self.gateway):
             return self.client.get("/api/history" + query)
 
+    def test_works_uses_only_portable_controls_and_request_id(self):
+        self.row["parameters"] = {"model": "image-v1", "size": "square_1_1", "resolution": "2K",
+                                  "count": 2, "_request_id": self.row["id"], "custom_height": 0,
+                                  "quality": "https://invalid.example", "extra": "private"}
+        entry = self.get("?works=1").get_json()["entries"][0]
+        self.assertEqual(entry["request_id"], self.row["id"])
+        self.assertEqual(entry["model"], "image-v1")
+        self.assertEqual(entry["parameters"], {"size": "square_1_1", "resolution": "2K", "count": 2})
+        self.assertNotIn("private", str(entry))
+        self.assertEqual(set(self.get().get_json()["entries"][0]), {"id", "prompt", "created_at"})
+
     def test_owner_is_server_identity_and_output_is_text_only(self):
         response = self.get("?user_id=forged-owner&client_id=forged-client")
         self.assertEqual(response.status_code, 200)

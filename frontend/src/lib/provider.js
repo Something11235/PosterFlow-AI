@@ -53,6 +53,35 @@ export const IMAGE_MODEL_OPTIONS = [
 ];
 
 export const imageResolutionSpec = model => IMAGE_MODEL_OPTIONS.find(item => item.value === model) || RETIRED_IMAGE_MODELS.find(item => item.value === model);
+
+export function customImageModelId(value) {
+  const id = typeof value === "string" ? value.trim() : "";
+  return id && !isRetiredImageModel(id.toLowerCase()) && !imageResolutionSpec(id.toLowerCase()) ? id : "";
+}
+
+// A model picker changes only the active ID. Keep the explicitly configured
+// custom ID and capability bound to the full endpoint, including its path.
+export function savedImageModelFields(config) {
+  const firstSave = config.customModel == null;
+  const saved = firstSave ? config.model : config.customModelEndpoint === config.endpoint ? config.customModel : "";
+  const customModel = typeof config.endpoint === "string" && config.endpoint ? customImageModelId(saved) : "";
+  const customNegativePrompt = Boolean(customModel && (firstSave ? config.supportsNegativePrompt : config.customNegativePrompt) === true);
+  return {
+    customModel,
+    customModelEndpoint: customModel ? config.endpoint : "",
+    customNegativePrompt,
+    supportsNegativePrompt: customNegativePrompt && config.model === customModel,
+  };
+}
+
+export function imagePickerOptions(model, billingMode, savedModel) {
+  const custom = billingMode === "own_key" && (customImageModelId(model) || customImageModelId(savedModel));
+  return [
+    ...(!model ? [{value: "", label: "请选择模型", disabled: true}] : []),
+    ...(custom ? [{value: custom, label: custom}] : []),
+    ...IMAGE_MODEL_OPTIONS,
+  ];
+}
 export const IMAGE_TIER_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", NANO_BANANA_3, "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-0-pro", "seedream-5-5"]);
 export function imageCreditCost(model, referenceCount = 0, resolution = "", outputFormat = "png") {
   const spec = imageResolutionSpec(model);
@@ -141,7 +170,7 @@ export function loadProviderConfig(profile) {
         migrated.model = PROVIDER_PRESETS.openrouter.model;
       }
     }
-    return migrated;
+    return { ...migrated, ...savedImageModelFields(migrated) };
   } catch {
     return EMPTY_PROVIDER_CONFIG;
   }

@@ -1,5 +1,5 @@
-import React from "react";
-import { LayoutTemplate, Scaling, SlidersHorizontal } from "lucide-react";
+import React, { useId, useRef, useState } from "react";
+import { Check, ChevronDown, Clapperboard, Image as ImageIcon, Layers3, LayoutTemplate, Scaling, SlidersHorizontal } from "lucide-react";
 import { IMAGE_RATIOS, imageCreditCost, imageRatioKeys, imageSelectedPricingLabel } from "../lib/provider";
 
 const FALLBACK_SIZES = {
@@ -9,6 +9,12 @@ const FALLBACK_SIZES = {
   landscape_4_3: { label: "横版 4:3", width: 1360, height: 1024 },
   portrait_3_4: { label: "竖版 3:4", width: 1024, height: 1360 },
   wide_21_9: { label: "超宽 21:9", width: 2016, height: 864 },
+};
+
+const FORMATS = {
+  png: {label:"PNG 静态图", Icon:ImageIcon},
+  svg: {label:"SVG 分层矢量图", Icon:Layers3},
+  gif: {label:"GIF 动图", Icon:Clapperboard},
 };
 
 const SIZE_USES = {
@@ -44,6 +50,19 @@ export default function ParameterPanel({
   const svgMode = apimartSpec?.outputFormats?.includes("svg") && outputFormat === "svg";
   const gifMode = apimartSpec?.outputFormats?.includes("gif") && outputFormat === "gif";
 
+  const [sizesOpen, setSizesOpen] = useState(false);
+  const sizeToggle = useRef(null);
+  const sizePanel = useId();
+  const formatGroup = useId();
+  const expanded = sizesOpen && !gifMode;
+  const sizeLabel = gifMode ? "自动" : customSizeActive
+    ? `${customSize.width || "—"} × ${customSize.height || "—"} px`
+    : IMAGE_RATIOS[size] || "由提示词决定";
+  const closeSizes = () => {
+    setSizesOpen(false);
+    sizeToggle.current?.focus({preventScroll:true});
+  };
+
   const updateCustomDimension = (dimension, value) => {
     onCustomSizeChange({ ...customSize, [dimension]: value });
     if (!customSizeActive) onSizeChange("custom");
@@ -61,110 +80,111 @@ export default function ParameterPanel({
         </span>
       </div>
 
-      {apimartSpec?.outputFormats?.length > 1 && <label className="mb-4 block text-xs text-text-secondary">输出格式<select aria-label="图片输出格式" value={outputFormat} onChange={event => onOutputFormatChange?.(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary"><option value="png">PNG 静态图</option>{apimartSpec.outputFormats.includes("svg")
-        ? <option value="svg" disabled={mode === "iterative"}>SVG 分层矢量图</option>
-        : <option value="gif" disabled={mode === "iterative"}>GIF 动图</option>}</select>
-        {svgMode && <span className="mt-2 block leading-5 text-text-muted">每次生成一份可编辑的 SVG 和一张 PNG 预览。分辨率仅影响内嵌位图。上传参考图后可留空提示词。</span>}
-        {gifMode && <span className="mt-2 block leading-5 text-text-muted">GIF 支持文字及参考图生成，不支持蒙版局部重绘；尺寸自动决定，可选 1–4 个。请在提示词中描述动作和循环方式。</span>}</label>}
-      <fieldset className="mb-4 disabled:opacity-50" disabled={gifMode}>
-        <legend className="mb-2 flex items-center gap-2 text-sm font-medium text-text-secondary">
-          <LayoutTemplate size={16} />
-          画面尺寸
-        </legend>
-        <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-          {availableRatios.map(key => {
-            const active = size === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onSizeChange(key)}
-                className={`min-h-16 rounded-lg border p-3 text-left transition ${
-                  active
-                    ? "border-accent/45 bg-accent/12"
-                    : "border-border-subtle bg-bg-tertiary/72 hover:border-border-default hover:bg-bg-elevated"
-                }`}
-                aria-pressed={active}
-              >
-                <span className={`block text-sm font-semibold ${active ? "text-accent" : "text-text-primary"}`}>
-                  {IMAGE_RATIOS[key]}
-                </span>
-                <span className="mt-0.5 block text-xs text-text-muted">{SIZE_USES[key]}</span>
-                <span className="mt-1 block text-[11px] text-text-muted">
-                  {apimartSpec ? "按所选分辨率生成" : `${sizeMap[key].width} x ${sizeMap[key].height}`}
-                </span>
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            onClick={() => onSizeChange("")}
-            className={`min-h-16 rounded-lg border p-3 text-left transition ${
-              !size
-                ? "border-accent/45 bg-accent/12"
-                : "border-border-subtle bg-bg-tertiary/72 hover:border-border-default hover:bg-bg-elevated"
-            }`}
-            aria-pressed={!size}
-          >
-            <span className={`block text-sm font-semibold ${!size ? "text-accent" : "text-text-primary"}`}>由提示词决定</span>
-            <span className="mt-0.5 block text-xs text-text-muted">不指定画面尺寸</span>
-            <span className="mt-1 block text-[11px] text-text-muted">默认选项</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onSizeChange("custom")}
-            disabled={(apimartSpec?.value === "seedream-5-0-lite" || apimartSpec?.customSize === false)}
-            title={(apimartSpec?.value === "seedream-5-0-lite" || apimartSpec?.customSize === false) ? "此模型只支持比例与清晰度档位，请选择上方画幅" : undefined}
-            className={`min-h-16 rounded-lg border p-3 text-left transition ${
-              customSizeActive
-                ? "border-accent/45 bg-accent/12"
-                : "border-border-subtle bg-bg-tertiary/72 hover:border-border-default hover:bg-bg-elevated"
-            }`}
-            aria-pressed={customSizeActive}
-          >
-            <span className={`flex items-center gap-1.5 text-sm font-semibold ${customSizeActive ? "text-accent" : "text-text-primary"}`}>
-              <Scaling size={14} />自定义
-            </span>
-            <span className="mt-0.5 block text-xs text-text-muted">精确宽高</span>
-            <span className="mt-1 block text-[11px] text-text-muted">
-              {customSize.width || "-"} x {customSize.height || "-"}
-            </span>
-          </button>
-        </div>
-        {customSizeActive && (
-          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 border-t border-border-subtle pt-3">
-            <div>
-              <label htmlFor="custom-image-width" className="text-xs font-medium text-text-muted">宽度（px）</label>
-              <input
-                id="custom-image-width"
-                type="number"
-                inputMode="numeric"
-                min="256"
-                max="4096"
-                step="8"
-                value={customSize.width}
-                onChange={(event) => updateCustomDimension("width", event.target.value)}
-                className="mt-1.5 min-h-11 w-full rounded-lg border border-border-default bg-bg-primary px-3 text-base text-text-primary focus:border-accent/65"
-              />
-            </div>
-            <span className="pb-3 text-sm text-text-muted" aria-hidden="true">x</span>
-            <div>
-              <label htmlFor="custom-image-height" className="text-xs font-medium text-text-muted">高度（px）</label>
-              <input
-                id="custom-image-height"
-                type="number"
-                inputMode="numeric"
-                min="256"
-                max="4096"
-                step="8"
-                value={customSize.height}
-                onChange={(event) => updateCustomDimension("height", event.target.value)}
-                className="mt-1.5 min-h-11 w-full rounded-lg border border-border-default bg-bg-primary px-3 text-base text-text-primary focus:border-accent/65"
-              />
-            </div>
-            <p className="col-span-3 text-xs leading-5 text-text-muted">单边 256–4096 px，最终支持范围以图片服务商为准。</p>
+      {apimartSpec?.outputFormats?.length > 1 && (
+        <fieldset className="mb-4 min-w-0">
+          <legend className="mb-2 text-sm font-semibold text-text-primary">输出格式</legend>
+          <div className="grid grid-cols-2 gap-2">
+            {apimartSpec.outputFormats.map(format => {
+              const active = format === outputFormat;
+              const { label, Icon } = FORMATS[format];
+              return (
+                <label key={format} className="relative min-w-0">
+                  <input type="radio" name={formatGroup} value={format} checked={active}
+                    disabled={mode === "iterative" && format !== "png"}
+                    onChange={() => onOutputFormatChange?.(format)} className="peer sr-only" />
+                  <span className="flex h-full min-h-16 cursor-pointer flex-wrap items-center max-[380px]:flex-col justify-center gap-x-2 gap-y-1 rounded-lg border border-border-default bg-bg-tertiary px-2 py-3 text-center text-sm font-semibold text-text-primary transition-colors hover:border-accent/60 peer-checked:border-accent peer-checked:bg-accent/15 peer-checked:text-[#b8d7ff] peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-bg-primary peer-disabled:cursor-not-allowed peer-disabled:opacity-50">
+                    <Icon size={20} aria-hidden="true" />
+                    <span>{label}</span>
+                    {active && <Check size={13} strokeWidth={3} aria-hidden="true" className="absolute right-1 top-1" />}
+                  </span>
+                </label>
+              );
+            })}
           </div>
-        )}
+          {svgMode && <p className="mt-2 text-xs leading-5 text-text-muted">每次生成一份可编辑的 SVG 和一张 PNG 预览。分辨率仅影响内嵌位图。上传参考图后可留空提示词。</p>}
+          {gifMode && <p className="mt-2 text-xs leading-5 text-text-muted">GIF 尺寸自动决定，可选 1–4 个。请在提示词中描述动作和循环方式。</p>}
+        </fieldset>
+      )}
+
+      <fieldset className="mb-4 min-w-0 disabled:opacity-50" disabled={gifMode}
+        onKeyDown={event => {
+          if (event.key === "Escape" && expanded) {
+            event.stopPropagation();
+            closeSizes();
+          }
+        }}>
+        <button type="button" ref={sizeToggle} aria-controls={sizePanel} aria-expanded={expanded}
+          onClick={() => setSizesOpen(open => !open)}
+          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-lg border border-border-default bg-bg-tertiary/70 px-3 py-2 text-sm hover:border-accent/60">
+          <span className="flex shrink-0 items-center gap-2 font-medium text-text-primary">
+            <LayoutTemplate size={16} aria-hidden="true" />画面尺寸
+          </span>
+          <span className="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-[#b8d7ff] sm:text-sm">
+            <span className="break-words">{sizeLabel}</span>
+            <ChevronDown size={17} aria-hidden="true" className={expanded ? "shrink-0 rotate-180" : "shrink-0"} />
+          </span>
+        </button>
+        <div id={sizePanel} hidden={!expanded}>
+          {customSizeActive && (
+            <div className="mt-3 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-end gap-3 border-b border-border-subtle pb-3">
+              <div>
+                <label htmlFor="custom-image-width" className="text-xs font-medium text-text-muted">宽度（px）</label>
+                <input
+                  id="custom-image-width"
+                  type="number"
+                  inputMode="numeric"
+                  min="256"
+                  max="4096"
+                  step="8"
+                  value={customSize.width}
+                  onChange={(event) => updateCustomDimension("width", event.target.value)}
+                  className="mt-1.5 min-h-11 w-full rounded-lg border border-border-default bg-bg-primary px-3 text-base text-text-primary focus:border-accent/65"
+                />
+              </div>
+              <span className="pb-3 text-sm text-text-muted" aria-hidden="true">x</span>
+              <div>
+                <label htmlFor="custom-image-height" className="text-xs font-medium text-text-muted">高度（px）</label>
+                <input
+                  id="custom-image-height"
+                  type="number"
+                  inputMode="numeric"
+                  min="256"
+                  max="4096"
+                  step="8"
+                  value={customSize.height}
+                  onChange={(event) => updateCustomDimension("height", event.target.value)}
+                  className="mt-1.5 min-h-11 w-full rounded-lg border border-border-default bg-bg-primary px-3 text-base text-text-primary focus:border-accent/65"
+                />
+              </div>
+              <p className="col-span-3 text-xs leading-5 text-text-muted">单边 256–4096 px，最终支持范围以图片服务商为准。</p>
+            </div>
+          )}
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            {["", "custom", ...availableRatios].map(key => {
+              const active = size === key;
+              const custom = key === "custom";
+              const disabled = custom && (apimartSpec?.customSize === false || apimartSpec?.value === "seedream-5-0-lite");
+              const pixels = sizeMap[key];
+              return (
+                <button key={key} type="button" disabled={disabled} aria-pressed={active}
+                  title={disabled ? "此模型仅支持预设比例" : undefined}
+                  onClick={() => {
+                    onSizeChange(key);
+                    if (!custom) closeSizes();
+                  }}
+                  className={`flex min-h-12 flex-wrap items-center justify-center gap-x-2 gap-y-0.5 rounded-lg border px-2 py-2 text-sm transition-colors disabled:opacity-50 ${
+                    active ? "border-accent bg-accent/15 text-[#b8d7ff]" : "border-border-subtle bg-bg-tertiary/70 text-text-primary hover:border-border-default"
+                  }`}>
+                  <span className="inline-flex items-center gap-1 font-semibold">
+                    {custom ? <><Scaling size={14} aria-hidden="true"/>自定义</> : IMAGE_RATIOS[key] || "由提示词决定"}
+                  </span>
+                  {SIZE_USES[key] && <span className="text-xs text-text-secondary">{SIZE_USES[key]}</span>}
+                  {!apimartSpec && pixels && <span className="text-xs text-text-muted">{pixels.width} × {pixels.height}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </fieldset>
 
       <fieldset className="mb-4">

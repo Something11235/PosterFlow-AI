@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { adminUsageRows, usageState, usageBillingLabel, filterUsageRows } from "../src/lib/adminUsage.js";
+import { adminUsageRows, usageState, usageBillingLabel, filterUsageRows, chatDiagnostic, terminalSuccessRate } from "../src/lib/adminUsage.js";
 
 test("mixed usage is ordered by time, identified by type and filters without changing actual credits",()=>{
  const image={id:"image",created_at:"2026-10-23T12:00:00Z",generated_count:2,charged_credits:2};
@@ -24,8 +24,20 @@ test('video billing and attention states reflect actual settlement rather than t
  assert.equal(filterUsageRows(rows,'attention').length,2);
  assert.equal(filterUsageRows(rows,'success')[0].request_id,'mini');
  assert.equal(filterUsageRows(rows,'failed','素材尺寸')[0].request_id,'failed');
+ assert.equal(usageBillingLabel({kind:'video',model:'muse-video-2-ext',billing_mode:'platform'}),'实际用量结算');
  assert.equal(usageBillingLabel({kind:'video',model:'seedance-2.5',billing_mode:'platform'}),'实际用量结算');
  assert.equal(usageBillingLabel({kind:'video',model:'MiniMax-H3',billing_mode:'platform'}),'实际用量结算');
- assert.equal(usageBillingLabel(rows.find(r=>r.request_id==='mini')),'按秒计费');
+ const original=rows.find(r=>r.request_id==='mini');
+ assert.equal(usageBillingLabel(original),'按秒计费');
+ assert.equal(usageBillingLabel({...original,billing_unit:'actual_cost'}),'实际用量结算');
  assert.equal(usageBillingLabel({kind:'video',billing_mode:'own_key'}),'不扣网站积分');
+});
+
+test('chat terminal rates exclude pending requests and errors have readable labels', () => {
+  assert.equal(terminalSuccessRate({completed: 0, failed: 0, pending: 2}), '—');
+  assert.equal(terminalSuccessRate({completed: 2, failed: 1, pending: 4}), '66.7%');
+  assert.equal(terminalSuccessRate({completed: 0, failed: 3}), '0%');
+  assert.equal(chatDiagnostic('AI_CHAT_RESPONSE_INTERRUPTED'), '回复中断');
+  assert.match(chatDiagnostic('AI_CHAT_USAGE_UNCONFIRMED'), /退回预留/);
+  assert.equal(chatDiagnostic('untrusted'), '原因未记录');
 });
