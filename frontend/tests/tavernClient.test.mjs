@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_TAVERN_SETTINGS, requestTavernReply, requestTavernImport, fetchAdminTavernTotals } from '../src/lib/tavernClient.js';
+import { DEFAULT_TAVERN_SETTINGS, requestTavernReply, requestTavernImport, fetchAdminTavernTotals, tavernOutputLimit } from '../src/lib/tavernClient.js';
 
 // Every fetch is mocked. No real API keys, network requests or storage.
 const settings = { ...DEFAULT_TAVERN_SETTINGS, billingMode: 'own_key', apiKey: 'synthetic-only-key' };
@@ -9,6 +9,23 @@ const usage = { status: 'confirmed', input_tokens: 100, output_tokens: 20, total
   cache_read_tokens: 80, cache_miss_tokens: 20, reasoning_tokens: 12 };
 const response = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'Content-Type': 'application/json' },
+});
+
+test('platform chat uses model limit, preserving explicit preferences and short helpers', async t => {
+  const requestId = '11111111-1111-4111-8111-111111111111';
+  const fetch = t.mock.method(globalThis, 'fetch', async () => response({ success: true, content: 'reply', usage }));
+  assert.equal(tavernOutputLimit('gpt-6.2-sol'), 128000);
+  assert.equal(tavernOutputLimit('gpt-6.3-astra'), 128000);
+  assert.equal(tavernOutputLimit('deepseek-v4.1-flash'), 393216);
+  for (const [prefs, kind, expected] of [
+    [DEFAULT_TAVERN_SETTINGS, 'chat', 393216], [{}, 'chat', 393216], [{maxTokens:1024}, 'chat', 1024],
+    [{maxTokens:128}, 'chat', 128], [{maxTokens:100000}, 'chat', 100000],
+    [DEFAULT_TAVERN_SETTINGS, 'summary', 2048], [DEFAULT_TAVERN_SETTINGS, 'assist', 1024],
+    [{...settings, maxTokens:undefined}, 'chat', 1024],
+  ]) {
+    await requestTavernReply({settings:prefs, messages, requestId, kind});
+    assert.equal(JSON.parse(fetch.mock.calls.at(-1).arguments[1].body).max_tokens, expected);
+  }
 });
 
 test('invalid paid reply keeps actual usage and matched settlement without replay or invented text', async t => {
@@ -185,6 +202,19 @@ test('chat exposes ordered UTF-8 deltas before the terminal record; only final c
   assert.deepEqual(deltas, ['星🌠', '光']);
   assert.equal(fetch.mock.callCount(), 1);
   assert.equal(fetch.mock.calls[0].arguments[1].headers.get('Accept'), 'application/x-ndjson');
+});
+
+test('a fragmented terminal record larger than 2 MiB preserves long text and rejects over-limit UTF-8', async t => {
+  const stream = tavernStream();
+  const fetch = t.mock.method(globalThis, 'fetch', async () => stream.response);
+  const content = 'a'.repeat(3 * 1024 * 1024 - 3) + '尾';
+  const reply = requestTavernReply({ settings, messages, onDelta() {} });
+  const frame = new TextEncoder().encode(JSON.stringify({ type:'done', success:true, content, usage }) + '\n');
+  stream.bytes(frame.slice(0, -4));
+  stream.bytes(frame.slice(-4));
+  assert.equal((await reply).content, content);
+  fetch.mock.mockImplementation(async () => response({success:true,content:content+'超',usage}));
+  await assert.rejects(requestTavernReply({settings,messages}), error => error.code === 'TAVERN_RESPONSE_INVALID');
 });
 
 test('an abort, EOF or malformed terminal after partial text is unknown and is never replayed', async t => {

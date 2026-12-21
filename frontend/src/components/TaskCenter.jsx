@@ -1,22 +1,25 @@
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { ListChecks, X } from "lucide-react";
+import { CircleCheck, CircleX, ListChecks, X } from "lucide-react";
 import { TaskCenterContext, taskNames, useTaskSource } from "../lib/taskCenter";
 import "./taskCenter.css";
 
 const TaskDrawer = lazy(() => import("./TaskDrawer"));
 
 function Launcher({ hub, variant }) {
-  const { rows, open, unseen } = useSyncExternalStore(hub.subscribe, hub.getSnapshot);
+  const { rows, open, unseen, unread } = useSyncExternalStore(hub.subscribe, hub.getSnapshot);
+  const failed=rows.filter(row=>row.status==="failed" && unread.includes(row.type+":"+row.id)).length;
+  const completed=unread.length-failed;
+  const Icon=failed?CircleX:completed?CircleCheck:ListChecks;
   const count = rows.filter(row => row.status === "running").length;
   const attention = rows.some(row => row.status === "unknown");
   const name = variant === "phone" ? "任务" : "任务中心";
   const mark = count ? "running" : attention ? "pending" : unseen ? "new" : undefined;
-  const status = [count && `${count} 项进行中`, attention && "有待确认的任务"].filter(Boolean).join("，");
+  const status = [count && `${count} 项进行中`,completed && completed+" 项已完成",failed && failed+" 项失败",attention && "有待确认的任务"].filter(Boolean).join("，");
   const title = status ? "任务中心 · " + status : "任务中心";
   const badge = mark === "running" ? (count > 99 ? "99+" : count) : mark === "new" ? "NEW" : "!";
   return <button type="button" title={title} aria-label={name} aria-description={status || undefined} data-mark={mark} aria-haspopup="dialog" aria-expanded={open}
     className={"pf-task-launch pf-task-" + variant + (open ? " is-active" : "")} onClick={hub.open}>
-    <span><ListChecks size={variant === "phone" ? 22 : 19} strokeWidth={2} aria-hidden="true" /></span>
+    <span><Icon size={variant === "phone" ? 22 : 19} color={failed?"#ffa2af":completed?"#61e6bd":undefined} strokeWidth={2} aria-hidden="true" /></span>
     <strong>{name}</strong>
     {mark && <b aria-hidden="true">{badge}</b>}
   </button>;
@@ -49,7 +52,7 @@ function ImageSource({ tasks, onView, onQuery, onRetry }) {
   return null;
 }
 
-export default function TaskCenter({ area, navigate, onHistory, onImages, onNotice, ...imageProps }) {
+export default function TaskCenter({ area, navigate, onHistory, onImages, onNotice, owner, authHeaders, ...imageProps }) {
   const hub = useContext(TaskCenterContext);
   const state = useSyncExternalStore(hub.subscribe, hub.getSnapshot);
   const { command, notice } = state;
@@ -96,7 +99,7 @@ export default function TaskCenter({ area, navigate, onHistory, onImages, onNoti
   return <>
     <ImageSource {...imageProps}/>
     {state.open && <Suspense fallback={<button type="button" className="pf-task-toast" onClick={hub.close}>正在打开任务中心，点击取消</button>}>
-      <TaskDrawer hub={hub} state={state} act={act} onHistory={onHistory} onImages={onImages}/>
+      <TaskDrawer hub={hub} owner={owner} authHeaders={authHeaders} state={state} act={act} onHistory={onHistory} onImages={onImages}/>
     </Suspense>}
     {notice && <div className="pf-task-toast" role="status">
       <button type="button" onClick={hub.open}>

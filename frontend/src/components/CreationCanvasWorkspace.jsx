@@ -1,3 +1,4 @@
+import AccountEntry from "./AccountEntry";
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Film, Folder, FolderOpen, Layers, LoaderCircle, PanelsTopLeft, Plus, Save, Workflow, X } from "lucide-react";
 import {
@@ -29,7 +30,7 @@ import CanvasPromptWriter from "./CanvasPromptWriter";
 import useCanvasTextAssistant from "./useCanvasTextAssistant";
 import { canvasNodePrompt, storyboardItemSignature, storyboardPlan } from "../lib/creationCanvasStoryboard";
 import { SHORT_FILM, shortFilmProject } from "../lib/canvasShortFilm.js";
-import { incomingNodes, initialCanvasFields, moveCanvasNode, needsFrameUpdate, newCanvasNode, placeBeside } from "./creationCanvasLayout";
+import { incomingNodes, initialCanvasFields, isCanvasAudioNode, moveCanvasNode, needsFrameUpdate, newCanvasNode, placeBeside } from "./creationCanvasLayout";
 import { appendFilmSources, getCanvasFilm, storyboardFilmSources } from "../lib/canvasFilm";
 import { prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia";
 import "./creationCanvas.css";
@@ -93,13 +94,12 @@ export default function CreationCanvasWorkspace({
   const archiveNode = useCallback((saved, node, historical = false) => {
     if (saved.owner !== owner || !["image", "video"].includes(node?.type) || node.run?.status !== "completed" || !node.run.requestId) return;
     if (historical && !(new Date(node.run.startedAt || saved.createdAt).getTime() > 0)) return;
-    const [item] = canvasNodeDownloads(saved, node);
-    if (!item) return;
+    const items = canvasNodeDownloads(saved, node).filter(item => item.kind === node.type);
     const run = node.run, kind = node.type;
     const scope = {owner, projectId:saved.id, imageOptions:{
       authenticated:contextRef.current.authenticated, headers:contextRef.current.authHeaders, variant:"original"
     }};
-    void queueLocalWork(owner, {id:`${kind}:${run.requestId}:1`, kind, historical, title:node.title || saved.name, prompt:run.prompt || "",
+    for (const item of items) void queueLocalWork(owner, {id:`${kind}:${run.requestId}:${(item.index ?? 0) + 1}`, kind, historical, title:item.title || saved.name, prompt:run.prompt || "",
       model:run.model || node.model, parameters:workParameters(run.params), createdAt:workDate(run.startedAt || saved.createdAt),
       filename:canvasDownloadName(item), loadBlob:async () => {
         if (kind === "video") {
@@ -174,7 +174,7 @@ export default function CreationCanvasWorkspace({
     receive(saved);
     const completedNode = saved.nodes.find(n => n.id === nodeId && n.run?.requestId === requestId && n.run.status === "completed");
     if (completedNode) archiveNode(saved, completedNode);
-    if (completedNode?.type === "audio") {
+    if (isCanvasAudioNode(completedNode)) {
       // Commit the receipt first so a CORS or storage failure cannot discard a delivered track.
       void (async () => {
         for (const item of canvasNodeDownloads(saved, completedNode)) {
@@ -203,7 +203,7 @@ export default function CreationCanvasWorkspace({
     if (run?.status !== "pending" || run.phase === "preparing" || activeRuns.current.has(run.requestId)) return;
     activeRuns.current.add(run.requestId);
     try {
-      const result = node.type === "audio"
+      const result = isCanvasAudioNode(node)
         ? await queryCanvasAudio(run, { ...loadSeedAudioConnection(owner), authHeaders: contextRef.current.authHeaders })
         : await queryCanvasGeneration({ ...run, kind: node.type, context: contextRef.current });
       if (!result.connectionMismatch && (result.status !== run.status || result.message !== run.message)) {
@@ -342,7 +342,7 @@ export default function CreationCanvasWorkspace({
           return media.reduce((next, n, i) => {
             const ms = references[i].duration_ms;
             if (!ms) return next;
-            if (n.type === "audio") {
+            if (isCanvasAudioNode(n)) {
               const index = n.run.outputs.indexOf(canvasAudioOutput(n));
               const previous = n.outputDurations?.requestId === n.run.requestId ? n.outputDurations.values : {};
               return replaceNode(next, n.id, { outputDurations: { requestId: n.run.requestId, values: { ...previous, [index]: ms } } });
@@ -406,14 +406,17 @@ export default function CreationCanvasWorkspace({
     finally { batchRunning.current = false; }
   }
 
-  async function addReference(id, file) {
+  async function addReference(id, file, propagateError = false) {
     if (!file) return;
     const current = projectRef.current;
     try {
       const metadata = await prepareCanvasReference(file);
       const assetId = await putCanvasAsset(owner, current.id, file);
       receive(await updateCanvasProject(owner, current.id, p => replaceNode(p, id, { assetId, duration_ms: undefined, ...metadata })));
-    } catch (error) { report(error); }
+    } catch (error) {
+      if (propagateError) throw error;
+      report(error);
+    }
   }
 
   async function extractFrame(nodeId) {
@@ -481,10 +484,11 @@ export default function CreationCanvasWorkspace({
       await queuedWrites.current;
       const current = await loadCanvasProject(owner, projectId);
       const node = current?.nodes.find(n => n.id === nodeId);
-      if (node?.type !== "audio") throw new Error("音频节点已被移除。");
+      if (!isCanvasAudioNode(node)) throw new Error("音频节点已被移除。");
       if (node.run?.status === "pending") { await recover(current, node); return; }
       if ((node.run?.requestId || null) !== expectedRun) { receive(current); throw new Error("音频任务已变化，请核对原结果。"); }
       const connection = { ...loadSeedAudioConnection(owner), authHeaders: contextRef.current.authHeaders };
+      if (node.type === "tts" && connection.mode !== "platform") throw new Error("请先在音频服务配置中切换到平台积分。");
       const connectionScope = seedAudioConnectionScope(connection);
       if (connectionScope !== displayed.connectionScope) throw new Error("音频服务配置已变化，请重新确认。");
       if (connection.mode === "platform" && !contextRef.current.authenticated) { audioLogin(); return; }
@@ -605,7 +609,7 @@ export default function CreationCanvasWorkspace({
       else if (same && !text && node.run.status === "pending") await recover(current, node);
     }
     if (action === "retry" && node?.run?.status === "failed") {
-      if (node.type === "audio") setAudioEditor({ projectId: current.id, id: node.id });
+      if (isCanvasAudioNode(node)) setAudioEditor({ projectId: current.id, id: node.id });
       return "已定位失败节点，请核对素材、模型和报价后再生成。";
     }
   }, Boolean(project || loadError));
@@ -635,7 +639,7 @@ export default function CreationCanvasWorkspace({
     await savePreparedFilmMedia(editProjectMedia,prepared,(p,media)=>({...appendFilmSources(p,media),canvasView:"film"}));
   }
   const writingNode = writer?.projectId === project.id ? writer.id : null;
-  const audioNode = audioEditor?.projectId === project.id && project.nodes.find(node => node.id === audioEditor.id && node.type === "audio");
+  const audioNode = audioEditor?.projectId === project.id && project.nodes.find(node => node.id === audioEditor.id && isCanvasAudioNode(node));
   const aiNode = project.textProposal?.input.nodeId;
   return <section className="cc-workspace" aria-label="AI 创作画布">
     <header className="cc-project-bar">
@@ -654,6 +658,7 @@ export default function CreationCanvasWorkspace({
         <button className="cc-tool-button cc-export-trigger" data-canvas-guide="export" aria-label="批量导出" title="批量导出" onClick={() => setExportOpen(true)}><Archive size={17} /><span>批量导出</span></button>
         <button className="cc-tool-button" data-canvas-guide="projects" aria-label="我的项目" title="我的项目" onClick={showProjects}><FolderOpen size={16} /><span>我的项目</span></button>
         <button className="cc-tool-button cc-tour-trigger" data-canvas-guide="help" aria-label="新手指引" title="新手指引" onClick={openTour}><BookOpen size={16}/><span>新手指引</span></button>
+        <AccountEntry compact/>
       </div>
     </header>
     {textAI.configured === false && (boardOpen || writingNode) && <div className="cc-notice" role="status"><span>AI 拆镜与助写等待开通。你可以手动添加镜头、设置模型并查看预计积分。</span></div>}
@@ -668,11 +673,23 @@ export default function CreationCanvasWorkspace({
       <CreationCanvasTemplates onClose={() => setTemplatesOpen(false)} onCreate={createTemplate}/>
     </Suspense>}
     {audioNode && <CreationCanvasAudio key={audioNode.id} project={project} node={audioNode} scope={downloadScope} user={user} authHeaders={generationContext.authHeaders}
-      onClose={() => setAudioEditor(null)} onLogin={audioLogin}
+      onClose={() => setAudioEditor(null)}
       onCancel={() => cancelPreparingCanvasRun(owner, project.id, audioNode.id, audioNode.run.requestId).then(receive).catch(report)}
+      onRefresh={async () => {
+        const { run } = audioNode;
+        if (audioNode.type !== "tts" || run?.status !== "completed" || run.billingMode !== "platform") return;
+        const fresh = await queryCanvasAudio(run, { mode: "platform", authHeaders: contextRef.current.authHeaders });
+        if (!fresh.outputs?.length || fresh.status !== "completed") throw new Error(fresh.message || "暂时无法刷新试听链接。");
+        await edit(p => {
+          const current = p.nodes.find(n => n.id === audioNode.id);
+          if (current?.run?.requestId !== run.requestId || current.run.status !== "completed") throw new Error("任务已变化，请重新打开节点。");
+          const outputs = fresh.outputs.map((item, i) => current.run.outputs?.[i]?.assetId ? current.run.outputs[i] : item);
+          return replaceNode(p, audioNode.id, { run:{ ...current.run, outputs } });
+        }, [], project.id);
+      }}
       onPatch={patch => edit(p => {
         const node = p.nodes.find(n => n.id === audioNode.id);
-        if (node?.type !== "audio" || node.run?.status === "pending") throw new Error("原任务仍在处理中，暂时无法修改音频参数。");
+        if (!isCanvasAudioNode(node) || node.run?.status === "pending") throw new Error("原任务仍在处理中，暂时无法修改音频参数。");
         return replaceNode(p, node.id, patch);
       })} onRun={displayed => runAudio(audioNode.id, audioNode.run?.requestId || null, displayed)}/>}
     {tourOpen && <CreationCanvasTour steps={boardOpen ? storyboardGuide : graphGuide} onDismiss={closeTour} />}

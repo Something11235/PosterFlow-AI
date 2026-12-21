@@ -1,11 +1,13 @@
-import RememberService from '../RememberService';
+import ChatConnectionFields from '../ChatConnectionFields';
+import { ServiceDialog, ServiceModes, ServiceSummary } from '../ServiceSettings';
+import { TEXT_MODEL_NAMES } from '../../lib/modelBadgeCatalog';
 import PromptAssistButton from "../PromptAssistButton";
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Check, ChevronDown, CircleHelp, Cpu, Download, Eye, EyeOff, Feather, FileUp, KeyRound, Link2, Loader2, Pencil, Plus, Save, Settings2, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
+import { BookOpen, Check, ChevronDown, CircleHelp, Download, Feather, FileUp, Link2, Loader2, Pencil, Plus, Save, Settings2, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
 import { exportLorebook, normalizeCharacter, renderCharacterMacros, parseCharacterFile, parseLorebookFile, TAVERN_CHARACTER_LIMITS, TAVERN_MAX_IMAGE_BYTES, TAVERN_MAX_REPLY_CHARS } from '../../lib/tavern.js';
 import { visibleTavernMessage } from '../../lib/tavernStatusBlocks.js';
-import { requestTavernImport } from '../../lib/tavernClient.js';
+import { DEFAULT_TAVERN_SETTINGS, OWN_KEY_DEFAULT_TOKENS, requestTavernImport, tavernOutputLimit } from '../../lib/tavernClient.js';
 import TavernExportActions from './TavernExportActions';
 import TavernUserAvatar from './TavernUserAvatar';
 import CreationCanvasTour from '../CreationCanvasTour';
@@ -264,15 +266,27 @@ function TavernPlatformPricing({ pricing }) {
     <table className="tv-pricing-table"><caption>平台文字对话价目</caption><thead><tr><th scope="col">用量类型</th><th scope="col">积分 / {unit}</th></tr></thead><tbody>
       {[['input_uncached', '未缓存输入'], ['cache_read', '缓存读取'], ['output', '输出']].map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{displayPrice(pricing.rates[key])}</td></tr>)}
     </tbody></table>
-    <div className="tv-pricing-notes"><p>单价随平台报价和高峰时段调整，每轮按提交时的单价计算，合计后向上取至 <strong>{displayPrice(pricing.precision)} 积分</strong>。</p><p>按实际输入和输出 Token 自动结算；服务商未提供缓存明细时按普通输入价收费，已确认的缓存部分按缓存优惠价，不重复计费。</p><p>提交时先预留积分，完成后自动扣费并退回差额。剧情摘要另计用量；只有输入输出缺失或请求结果不明时保留预留，不自动重发，也不阻断其他对话。</p></div>
+    <div className="tv-pricing-notes"><p>单价随平台报价和高峰时段调整，每轮按提交时的单价计算，合计后向上取至 <strong>{displayPrice(pricing.precision)} 积分</strong>。</p><p>按实际输入和输出 Token 自动结算。服务商未提供缓存明细时按普通输入价收费，已确认的缓存部分按缓存优惠价，不重复计费。</p><p>生成时分次暂占少量积分，余额不足时自动停止，结算后退回差额。剧情摘要另计用量。用量或结果待核对时可查看平台账单，系统不会自动重发。</p></div>
     {examples.length > 0 ? <div className="tv-pricing-examples"><h4>单轮示例</h4><dl>{examples.map((example, index) => <div key={index}><dt>{displayTokens(example.input_tokens)} 输入 + {displayTokens(example.output_tokens)} 输出<span>{example.cache_read_tokens ? `其中 ${displayTokens(example.cache_read_tokens)} 输入命中缓存` : '输入无缓存命中'}</span></dt><dd>{displayPrice(example.credits)}<span>积分</span></dd></div>)}</dl><p>示例用于说明计费规则，非实际扣费记录。</p></div> : <p className="tv-pricing-example-unavailable">暂未取得计费示例。</p>}
   </section>;
 }
 
 export function TavernSettings({ value, service, onRetry, onSave, onClear, guest, onClose }) {
   const platformReady = service?.platform_configured === true && service?.pricing?.billing_enabled === true;
-  const [draft, setDraft] = useState(() => ({ billingMode: 'platform', apiKey: '', temperature: 0.8, maxTokens: 1024, ...value, endpoint: value?.ownEndpoint ?? (value?.billingMode === 'own_key' ? value.endpoint : ''), model: value?.ownModel ?? (value?.billingMode === 'own_key' ? value.model : '') }));
-  const [showKey, setShowKey] = useState(false);
+  const [draft, setDraft] = useState(() => ({ billingMode: 'platform', apiKey: '', temperature: 0.8, ...value, endpoint: value?.ownEndpoint ?? (value?.billingMode === 'own_key' ? value.endpoint : ''), model: value?.ownModel ?? (value?.billingMode === 'own_key' ? value.model : '') }));
+  const own = draft.billingMode === 'own_key';
+  const platformModel = DEFAULT_TAVERN_SETTINGS.model;
+  const limit = tavernOutputLimit(own ? draft.model : platformModel);
+  // Older profiles contain only the active service's preference. In particular,
+  // an explicit 1024 must survive opening or switching tabs in this dialog.
+  const [caps, setCaps] = useState(() => ({
+    platform: !own && value?.maxTokens != null ? value.maxTokens : DEFAULT_TAVERN_SETTINGS.maxTokens,
+    own_key: own && value?.maxTokens != null ? value.maxTokens : OWN_KEY_DEFAULT_TOKENS,
+  }));
+  const tokens = caps[draft.billingMode];
+  const setTokens = next => { setCaps(current => ({ ...current, [draft.billingMode]: next })); setError(''); };
+  const formId = useId();
+  const [clearRevision, setClearRevision] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const form = useRef(null);
@@ -284,39 +298,59 @@ export function TavernSettings({ value, service, onRetry, onSave, onClear, guest
     if (draft.billingMode === 'own_key') {
       try {
         const endpoint = new URL(draft.endpoint.trim());
-        if (endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !endpoint.pathname.replace(/\/$/, '').endsWith('/chat/completions')) throw new Error();
+        if (endpoint.protocol !== 'https:' || endpoint.port || endpoint.username || endpoint.password || endpoint.search || endpoint.hash || !endpoint.pathname.replace(/\/$/, '').endsWith('/chat/completions')) throw new Error();
       } catch { fail('请填写完整的 HTTPS 对话接口地址，以 /chat/completions 结尾，且不含查询参数。', 'tavern-endpoint'); return; }
-      if (!draft.apiKey.trim()) { fail('请输入你自己的 API Key。', 'tavern-key'); return; }
+      if (!/^[!-~]{1,4096}$/.test(draft.apiKey.trim())) { fail('请输入有效的 API Key。', 'tavern-key'); return; }
       if (!draft.model.trim()) { fail('请填写服务商提供的文字模型名称。', 'tavern-model'); return; }
     }
     if (!Number.isFinite(Number(draft.temperature)) || Number(draft.temperature) < 0 || Number(draft.temperature) > 2) { fail('创作温度需在 0 到 2 之间。', 'tavern-temperature'); return; }
-    if (!Number.isInteger(Number(draft.maxTokens)) || Number(draft.maxTokens) < 128 || Number(draft.maxTokens) > 4096) { fail('回复长度上限需填写 128 到 4096 之间的整数。', 'tavern-tokens'); return; }
+    if (!Number.isInteger(Number(tokens)) || Number(tokens) < 128 || Number(tokens) > limit) { fail(`回复长度上限需填写 128 到 ${limit} 之间的整数。`, 'tavern-tokens'); return; }
     try {
       setBusy(true); setError('');
-      await onSave({ billingMode: draft.billingMode, endpoint: draft.endpoint.trim(), apiKey: draft.apiKey.trim(), model: draft.model.trim(), remember: draft.remember, temperature: Number(draft.temperature), maxTokens: Number(draft.maxTokens) });
+      await onSave({ billingMode: draft.billingMode, endpoint: draft.endpoint.trim().replace(/\/$/, ''), apiKey: draft.apiKey.trim(), model: draft.model.trim(), remember: draft.remember, temperature: Number(draft.temperature), maxTokens: Number(tokens) });
     } catch (reason) { setError(reason.message || '设置未能保存，请重试。'); }
     finally { setBusy(false); }
   };
-  return <TavernDialog title="对话服务" eyebrow="CONNECTION" icon={Settings2} onClose={() => !busy && onClose()} className="tv-settings-dialog">
-    <form ref={form} className="tv-dialog-form" onSubmit={submit}><div className="tv-dialog-body">
-      <fieldset className="tv-mode-options"><legend className="tv-field-label">选择使用方式</legend>
-        {[{ id: 'platform', title: '平台积分', note: '使用平台提供的文字模型', Icon: Sparkles }, { id: 'own_key', title: '自带 API Key', note: '使用自己的模型服务', Icon: KeyRound }].map(({ id, title, note, Icon }) => <label key={id} className={`tv-mode-option${draft.billingMode === id ? ' is-selected' : ''}`}><input type="radio" name="tavern-billing-mode" value={id} checked={draft.billingMode === id} onChange={() => update({ billingMode: id })} disabled={busy} /><Icon size={20} strokeWidth={1.6} /><span><strong>{title}</strong><small>{note}</small></span><span className="tv-radio-mark">{draft.billingMode === id && <Check size={12} />}</span></label>)}
-      </fieldset>
-      {draft.billingMode === 'platform' ? <><div className="tv-platform-info tv-platform-pricing-intro"><span className="tv-provider-monogram"><Cpu size={24} /></span><div><small>PLATFORM SERVICE</small><h3>平台积分服务</h3><p>{platformReady ? '平台服务已接入。登录后使用账户积分，按实际 Token 用量结算。' : service?.loadFailed ? '暂时无法读取价目，发送时会核对服务状态。' : service ? '平台对话服务待开放，接入后可使用账户积分。' : '正在读取平台服务状态。'}</p></div><span className="tv-status-label">{platformReady ? '可用' : service?.loadFailed ? '读取失败' : service ? '待开放' : '读取中'}</span></div>{service?.loadFailed ? <button type="button" className="tavern-button" onClick={onRetry}>重新读取价目</button> : service && <TavernPlatformPricing pricing={service.pricing} />}</> : <div className="tv-connection-fields">
-        <Field label="对话接口地址" hint="填写支持 OpenAI 兼容对话格式的完整地址。"><input name="tavern-endpoint" type="url" required maxLength={1000} value={draft.endpoint} onChange={event => update({ endpoint: event.target.value })} placeholder="例如：https://api.example.com/v1/chat/completions" autoComplete="off" spellCheck={false} disabled={busy} /></Field>
-        <Field label="API Key" hint="不写入角色或聊天记录。"><span className="tv-secret-input"><input name="tavern-key" type={showKey ? 'text' : 'password'} required maxLength={2048} value={draft.apiKey} onChange={event => update({ apiKey: event.target.value })} placeholder="粘贴你的 API Key" autoComplete="off" spellCheck={false} disabled={busy} /><button type="button" className="tv-icon-button" onClick={() => setShowKey(current => !current)} aria-label={showKey ? '隐藏 API Key' : '显示 API Key'} aria-pressed={showKey}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</button></span></Field>
-        <Field label="文字模型"><input name="tavern-model" required maxLength={120} value={draft.model} onChange={event => update({ model: event.target.value })} placeholder="例如：your-model-name" autoComplete="off" spellCheck={false} disabled={busy} /></Field>
-        <RememberService guest={guest} disabled={busy} checked={Boolean(draft.remember)} onChange={remember => update({remember})} />
-        <button type="button" className="tv-button tv-button-secondary" disabled={busy} onClick={() => {
-          onClear(); setShowKey(false); update({apiKey:'',endpoint:'',model:'',remember:false});
-        }}>清除配置</button>
-        <p className="tv-service-note"><KeyRound size={15} />自带 Key 不扣网站积分，服务商按实际调用收费。</p>
-      </div>}
+  return <ServiceDialog kind="酒馆" onClose={() => !busy && onClose()} footer={<>
+    {own && <button type="button" className="pf-service-secondary" disabled={busy}
+      onClick={() => { onClear(); setClearRevision(revision => revision + 1); update({apiKey:'',endpoint:'',model:'',remember:false}); }}>清除配置</button>}
+    <button type="button" className="pf-service-secondary" onClick={onClose} disabled={busy}>取消</button>
+    <button type="submit" form={formId} className="pf-service-primary" disabled={busy}>
+      {busy ? '保存中…' : own ? '保存并使用' : '使用平台积分'}
+    </button>
+  </>}>
+    <form id={formId} ref={form} className="tv-service-config" onSubmit={submit} autoComplete="off">
+      <ServiceModes value={draft.billingMode} onChange={billingMode => update({ billingMode })} disabled={busy}/>
+      {own ? <ChatConnectionFields key={clearRevision} area="tavern" draft={draft} update={update} disabled={busy} guest={guest}/>
+        : <ServiceSummary kind="酒馆" model={TEXT_MODEL_NAMES[platformModel] || platformModel}>
+          <p className="pf-service-note">{platformReady ? '按实际 Token 用量结算，余额不足时自动停止。剧情摘要另计。'
+            : service?.loadFailed ? '暂时无法读取价目，发送时会核对服务状态。'
+            : service ? '平台酒馆服务待开放。' : '正在读取平台服务状态。'}</p>
+          {service?.loadFailed && <button type="button" className="pf-service-secondary" onClick={onRetry}>重新读取价目</button>}
+        </ServiceSummary>}
+      {!own && service && !service.loadFailed && <details className="tv-disclosure">
+        <summary><BookOpen size={16}/><span>平台价目与计费示例</span><ChevronDown size={16}/></summary>
+        <TavernPlatformPricing pricing={service.pricing}/>
+      </details>}
       <section className="tv-language-note" aria-label="默认回复语言"><div><span>默认回复语言</span><strong>简体中文</strong></div><p>后续 AI 回复默认使用简体中文。导入的设定与开场白保留原文，可在编辑角色中修改。</p></section>
-      <details className="tv-disclosure"><summary><Settings2 size={16} /><span>回复偏好</span><ChevronDown size={16} /></summary><div className="tv-disclosure-body tv-two-fields"><Field label="创作温度" hint="较低更稳定，较高更有变化。"><input name="tavern-temperature" type="number" min="0" max="2" step="0.1" value={draft.temperature} onChange={event => update({ temperature: event.target.value })} disabled={busy} /></Field><Field label="回复长度上限" hint="128–4096 Token，受模型能力限制。"><input name="tavern-tokens" type="number" min="128" max="4096" step="1" value={draft.maxTokens} onChange={event => update({ maxTokens: event.target.value })} disabled={busy} /></Field></div></details>
+      <details className="tv-disclosure">
+        <summary><Settings2 size={16} /><span>回复偏好 · 单次上限 {tokens ? Number(tokens).toLocaleString('zh-CN') : '待填写'} Token</span><ChevronDown size={16} /></summary>
+        <div className="tv-disclosure-body tv-two-fields">
+          <Field label="创作温度" hint="较低更稳定，较高更有变化。">
+            <input name="tavern-temperature" type="number" min="0" max="2" step="0.1" value={draft.temperature} onChange={event => update({ temperature: event.target.value })} disabled={busy} />
+          </Field>
+          <Field label="回复长度上限" hint={`128–${limit.toLocaleString('zh-CN')} Token`}>
+            <input name="tavern-tokens" type="number" min="128" max={limit} step="1" required value={tokens} onChange={event => setTokens(event.target.value)} disabled={busy} />
+          </Field>
+        </div>
+        <button type="button" className="pf-service-secondary" disabled={busy || Number(tokens) === limit} onClick={() => setTokens(limit)}>
+          设为上限 {limit.toLocaleString('zh-CN')} Token
+        </button>
+        <p className="tv-field-hint">{own ? '请按服务商支持的范围填写。' : '按实际用量计费，余额不足时停止。'}实际回复长度还受模型、上下文和等待时间影响。</p>
+      </details>
       {error && <p className="tv-form-error" role="alert">{error}</p>}
-    </div><footer className="tv-dialog-footer"><button type="button" className="tv-button tv-button-secondary" onClick={onClose} disabled={busy}>取消</button><button type="submit" className="tv-button tv-button-primary" disabled={busy}>{busy ? <Loader2 size={16} className="tv-spin" /> : <Check size={16} />}{busy ? '保存中…' : '保存设置'}</button></footer></form>
-  </TavernDialog>;
+    </form>
+  </ServiceDialog>;
 }
 
 export function TavernImportDialog({ kind = 'character', availableBooks = [], onOpenLibrary, onImport, onClose }) {

@@ -15,7 +15,12 @@ export default function TavernStreamingReply({ preview, waitingText }) {
     function draw(now) {
       frame = null;
       const remaining = preview.text.length - preview.shown;
-      if (remaining <= 0) return;
+      if (remaining <= 0) {
+        // The outgoing bubble may have drawn one last frame between the
+        // completed bubble's render and mount. Sync its local length too.
+        setLength(preview.text.length);
+        return;
+      }
       const elapsed = Math.max(16, Math.min(now - lastDraw, 60));
       lastDraw = now;
       const catchUp = deadline === null ? 200 : Math.max(1, deadline - now);
@@ -33,7 +38,8 @@ export default function TavernStreamingReply({ preview, waitingText }) {
       if (frame === null && preview.shown < preview.text.length) frame = requestAnimationFrame(draw);
     }
     preview.notify = schedule;
-    schedule();
+    if (preview.messageId) frame = requestAnimationFrame(draw);
+    else schedule();
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       preview.notify = null;

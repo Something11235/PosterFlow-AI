@@ -4,7 +4,6 @@ import { imageGenerationFetch, requestImageModel } from "../lib/apimartImages";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActiveSelection,
-  Canvas,
   FabricImage,
   FabricObject,
   Group,
@@ -16,7 +15,9 @@ import {
   Textbox,
   Triangle,
 } from "fabric";
-import { apimartImageModel, imageRatioKeys, NANO_BANANA_3 } from "../lib/provider";
+import { WorkspaceCanvas } from "../lib/fabricSelection";
+import { apimartImageModel, imageRatioKeys, isMidjourney, NANO_BANANA_3 } from "../lib/provider";
+import { midjourneyFields } from "../lib/midjourney";
 import { cleanupReferencePaths, uploadReferenceBlobs } from "../lib/referenceUpload";
 import { prepareReferenceImage, REFERENCE_FILE_ACCEPT } from "../lib/referenceImage";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
@@ -39,6 +40,7 @@ import {
   RefreshCw,
   Sparkles,
   Square,
+  SquareDashedMousePointer,
   Trash2,
   TriangleAlert,
   Type,
@@ -85,6 +87,7 @@ const NANO3_FRAME_RATIOS = {
 };
 
 FabricObject.customProperties = ["posterflowId", "posterflowType", "posterflowMeta"];
+const isSelectionTool = (tool) => tool === "select" || tool === "multi";
 
 function uid(prefix = "object") {
   return prefix + "-" + (crypto.randomUUID?.() || Date.now() + "-" + Math.random().toString(36).slice(2));
@@ -710,8 +713,9 @@ export default function FabricCanvasWorkspace({
   const [referencePreview, setReferencePreview] = useState(null);
   const [aiPanelOpen, setAiPanelOpen] = useState(() => window.matchMedia("(min-width: 1024px)").matches);
   const [workflow, setWorkflow] = useState("frame");
+  const [mjSettings, setMjSettings] = useState({ mj_speed: "relax", mj_action: "edits" });
   const [selectedFrameRatio, setRatioKey] = useState("landscape_16_9");
-  const frameRatios = imageModel === NANO_BANANA_3 ? NANO3_FRAME_RATIOS : CANVAS_FRAME_RATIOS;
+  const frameRatios = imageModel === NANO_BANANA_3 || isMidjourney(imageModel) ? NANO3_FRAME_RATIOS : CANVAS_FRAME_RATIOS;
   const ratioKey = Object.hasOwn(frameRatios, selectedFrameRatio) ? selectedFrameRatio : "landscape_16_9";
   const [drafts, setDrafts] = useState(loadCanvasDrafts);
   const [aiError, setAiError] = useState(null);
@@ -777,7 +781,7 @@ export default function FabricCanvasWorkspace({
     const host = canvasHostRef.current;
     const restoreController = new AbortController();
     let disposed = false;
-    const editor = new Canvas(canvasElementRef.current, {
+    const editor = new WorkspaceCanvas(canvasElementRef.current, {
       width: Math.max(320, host.clientWidth),
       height: Math.max(420, host.clientHeight),
       backgroundColor: "#111821",
@@ -994,7 +998,7 @@ export default function FabricCanvasWorkspace({
       const event = options?.e || options;
       if (panState) {
         panState = null;
-        editor.selection = toolRef.current === "select";
+        editor.selection = isSelectionTool(toolRef.current);
         editor.defaultCursor =
           toolRef.current === "hand" ? "grab" : ["arrow", "rect", "ellipse", "brush", "text"].includes(toolRef.current) ? "crosshair" : "default";
         editor.setCursor(editor.defaultCursor);
@@ -1035,6 +1039,7 @@ export default function FabricCanvasWorkspace({
     };
     const handleKeyDown = (event) => {
       const target = event.target;
+      if (target?.closest?.("dialog[open]")) return;
       const isEditing =
         target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable;
       if ((event.ctrlKey || event.metaKey) && !isEditing && event.key.toLowerCase() === "z") {
@@ -1052,6 +1057,7 @@ export default function FabricCanvasWorkspace({
         editor.discardActiveObject();
         setTool("select");
         toolRef.current = "select";
+        editor.multiSelect = false;
         editor.selection = true;
         editor.skipTargetFind = false;
         editor.defaultCursor = "default";
@@ -1202,13 +1208,16 @@ export default function FabricCanvasWorkspace({
   }, []);
 
   const activateTool = useCallback(
-    (nextTool) => {
+    (requestedTool) => {
       if (!canvas || isBusy) return;
+      const nextTool = requestedTool === "multi" && toolRef.current === "multi" ? "select" : requestedTool;
+      const keepSelection = isSelectionTool(toolRef.current) && isSelectionTool(nextTool);
       toolRef.current = nextTool;
       setTool(nextTool);
-      canvas.discardActiveObject();
-      canvas.selection = nextTool === "select";
-      canvas.skipTargetFind = nextTool !== "select";
+      if (!keepSelection) canvas.discardActiveObject();
+      canvas.multiSelect = nextTool === "multi";
+      canvas.selection = isSelectionTool(nextTool);
+      canvas.skipTargetFind = !canvas.selection;
       canvas.defaultCursor =
         nextTool === "hand" ? "grab" : ["arrow", "rect", "ellipse", "brush", "text"].includes(nextTool) ? "crosshair" : "default";
       canvas.setCursor(canvas.defaultCursor);
@@ -1217,8 +1226,14 @@ export default function FabricCanvasWorkspace({
     [canvas, isBusy],
   );
 
+  const setPrimaryImage = (image) => {
+    if (!canvas || isBusy) return;
+    canvas.setPrimaryImage(image.raw);
+    setAiError(null);
+  };
+
   const addFiles = useCallback(
-    async (files, point, columns) => {
+    async (files, point, columns, appendReference = false) => {
       if (!canvas || !files.length) return [];
       setBusy(true);
       setStatus({ type: "loading", message: "正在解析并渲染图片" });
@@ -1230,7 +1245,18 @@ export default function FabricCanvasWorkspace({
           objects.push(await createImageObject(image, { source: "local" }));
         }
         if (canvas.disposed || canvas.destroyed) return [];
+        // A web reference joins the selection after the main image and any earlier references.
+        const prior = appendReference && selectionSnapshot(canvas).image ? canvas.getActiveObjects() : [];
         const center = point || canvasCenter(canvas);
+        if (prior.length) {
+          const group = unionBounds(prior);
+          const box = {x:group.x + group.w + 40, y:group.y, w:objects[0].getScaledWidth(), h:objects[0].getScaledHeight()};
+          for (const occupied of canvas.getObjects().map(objectBounds).sort((a,b)=>a.x-b.x)) {
+            if (boxesOverlap(box, occupied)) box.x = occupied.x + occupied.w + 40;
+          }
+          center.x = box.x + box.w / 2;
+          center.y = box.y + box.h / 2;
+        }
         const grid = Number.isInteger(columns) && columns > 0 && columns <= objects.length;
         const cols = grid ? columns : objects.length;
         const widths = Array(cols).fill(0);
@@ -1270,8 +1296,10 @@ export default function FabricCanvasWorkspace({
         });
         canvas.add(...objects);
         batchRef.current = false;
-        if (objects.length === 1) canvas.setActiveObject(objects[0]);
-        else canvas.setActiveObject(new ActiveSelection(objects, { canvas }));
+        const selected = [...prior, ...objects];
+        if (prior.length) canvas.discardActiveObject();
+        if (selected.length === 1) canvas.setActiveObject(selected[0]);
+        else canvas.setActiveObject(new ActiveSelection(selected, { canvas }));
         canvas.requestRenderAll();
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const rendered = objects.every(
@@ -1298,7 +1326,7 @@ export default function FabricCanvasWorkspace({
           ]);
           setZoom(Math.round(zoom * 100));
           canvas.requestRenderAll();
-        } else fitObjects(canvas, objects);
+        } else fitObjects(canvas, selected);
         commitRef.current();
         setSelection(selectionSnapshot(canvas));
         setStatus({ type: "saved", message: "已加入 " + objects.length + " 张图片" });
@@ -1456,51 +1484,53 @@ export default function FabricCanvasWorkspace({
     setStatus({ type: "saved", message: "已新建 " + ratio.label + " AI 图片框" });
   };
 
-  const placeGeneratedImage = useCallback(
-    async ({ filename, target, targetWorkflow }) => {
+  const placeGeneratedImages = useCallback(
+    async (results, target, targetWorkflow) => {
       if (!canvas) throw new Error("画布尚未就绪");
-      const file = await fetchGeneratedFile(filename);
-      const image = await createImageObject(file, {
-        generated: true,
-      });
+      // Prepare the entire batch before replacing the holder, so a failed read can be retried safely.
+      const images = await Promise.all(results.map(async ({ filename }) =>
+        createImageObject(await fetchGeneratedFile(filename), { generated: true })));
       const source = target.raw;
       if (!source || !canvas.getObjects().includes(source)) throw new Error("目标对象已不在画布中");
       const sourceBounds = objectBounds(source);
-      batchRef.current = true;
-      if (targetWorkflow === "frame") {
-        setObjectBounds(image, sourceBounds);
-        image.posterflowMeta = {
-          ...image.posterflowMeta,
-          posterflowGeneratedForAiImageHolder: target.id,
-        };
-        canvas.add(image);
-        canvas.remove(source);
-      } else {
-        let x = sourceBounds.x + sourceBounds.w + 40;
-        const occupied = canvas
-          .getObjects()
-          .filter((object) => object !== source)
-          .map(objectBounds);
-        let candidate = { x, y: sourceBounds.y, w: sourceBounds.w, h: sourceBounds.h };
-        while (occupied.some((bounds) => boxesOverlap(candidate, bounds)) && x < sourceBounds.x + sourceBounds.w * 8) {
-          x += sourceBounds.w + 40;
-          candidate = { ...candidate, x };
+      const frame = targetWorkflow === "frame";
+      const occupied = canvas.getObjects().filter(object => object !== source).map(objectBounds);
+      images.forEach((image, index) => {
+        const x = sourceBounds.x + ((frame ? 0 : 1) + index % 2) * (sourceBounds.w + 40);
+        const y = sourceBounds.y + Math.floor(index / 2) * (sourceBounds.h + 40);
+        const box = { ...sourceBounds, x, y };
+        if (!frame || index > 0) {
+          for (const bounds of occupied.sort((a, b) => a.x - b.x)) {
+            if (boxesOverlap(box, bounds)) box.x = bounds.x + bounds.w + 40;
+          }
         }
-        setObjectBounds(image, candidate);
+        if (images.length > 1) {
+          const scale = Math.min(box.w / image.width, box.h / image.height);
+          box.x += (box.w - image.width * scale) / 2;
+          box.y += (box.h - image.height * scale) / 2;
+          box.w = image.width * scale;
+          box.h = image.height * scale;
+        }
+        occupied.push(box);
+        setObjectBounds(image, box);
         image.posterflowMeta = {
           ...image.posterflowMeta,
-          posterflowGeneratedFromCanvasEdit: true,
-          posterflowCanvasSourceShapeId: target.id,
+          ...(frame ? { posterflowGeneratedForAiImageHolder: target.id } :
+            { posterflowGeneratedFromCanvasEdit: true, posterflowCanvasSourceShapeId: target.id }),
         };
-        canvas.add(image);
+      });
+      batchRef.current = true;
+      try {
+        canvas.add(...images);
+        if (frame) canvas.remove(source);
+      } finally {
+        batchRef.current = false;
       }
-      batchRef.current = false;
-      canvas.setActiveObject(image);
+      canvas.setActiveObject(images[0]);
       canvas.requestRenderAll();
-      fitObjects(canvas, targetWorkflow === "frame" ? [image] : [source, image], 90);
+      fitObjects(canvas, frame ? images : [source, ...images], 90);
       commitRef.current();
       setSelection(selectionSnapshot(canvas));
-      return image.posterflowId;
     },
     [canvas, fetchGeneratedFile],
   );
@@ -1625,7 +1655,11 @@ export default function FabricCanvasWorkspace({
         const annotationList = currentSelection.annotationTexts
           .map((textValue, index) => String(index + 1) + ". " + textValue)
           .join("\n");
-        const editPrompt = [
+        const editPrompt = isMidjourney(imageModel) && mjSettings.mj_action==="imagine" ? [
+          "参考输入图的主体与构图，按以下要求创作新的画面。",
+          manualPrompt, annotationList,
+          annotationReference && "最后一张图是标注说明，勿将标记和说明文字画入画面。",
+        ].filter(Boolean).join("\n") : [
           "执行局部图片编辑，不要重新创作一张不同风格的图片。",
           ...(apimartImageModel(imageModel)?.interactiveEdit ? ["主图待编辑区域的归一化坐标（0–1000）：" + (interactiveEditInstructions(target.raw, currentSelection.objects) || "以最后一张标注说明图及用户文字为准。") ] : []),
           "前" + selectedImages.length + "张输入图按顺序对应用户提示词中的 @图1 至 @图" + selectedImages.length + "；如果存在最后一张标注说明图，它只用于理解修改位置，不参与 @引用。请综合这些参考图完成合成与编辑。",
@@ -1649,6 +1683,11 @@ export default function FabricCanvasWorkspace({
         };
       }
 
+      if (isMidjourney(imageModel)) {
+        delete body.quality;
+        Object.assign(body, midjourneyFields(imageModel, workflow === "frame" ? { ...mjSettings, mj_action: "imagine" } : mjSettings,
+          body.reference_storage_paths?.length || 0));
+      }
       requestId = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       body.request_id = requestId;
       generationRequestStarted = true;
@@ -1671,14 +1710,9 @@ export default function FabricCanvasWorkspace({
         await onAccountRefresh?.();
         return;
       }
-      const result = data.images?.[0];
-      if (!result?.filename) throw new Error("生成响应没有返回图片");
-      onCanvasGenerated?.({ ...resultMetadata, image: result, prompt });
-      await placeGeneratedImage({
-        filename: result.filename,
-        target,
-        targetWorkflow: workflow,
-      });
+      if (!data.images?.[0]?.filename) throw new Error("生成响应没有返回图片");
+      onCanvasGenerated?.({ ...resultMetadata, image: data.images[0], images: data.images, prompt });
+      await placeGeneratedImages(data.images, target, workflow);
       setStatus({ type: "saved", message: workflow === "frame" ? "图框内容已生成" : "重绘版本已放到原图右侧" });
       onNotice?.(workflow === "frame" ? "AI 图片框已替换为生成结果" : "重绘版本已生成并保留原图");
       await onAccountRefresh?.();
@@ -1689,12 +1723,8 @@ export default function FabricCanvasWorkspace({
         const recoveredImage = recovered?.images?.[0];
         if (recoveredImage?.filename) {
           try {
-            onCanvasGenerated?.({ ...resultMetadata, image: recoveredImage, prompt });
-            await placeGeneratedImage({
-              filename: recoveredImage.filename,
-              target,
-              targetWorkflow: workflow,
-            });
+            onCanvasGenerated?.({ ...resultMetadata, image: recoveredImage, images: recovered.images, prompt });
+            await placeGeneratedImages(recovered.images, target, workflow);
             setStatus({ type: "saved", message: workflow === "frame" ? "图框内容已恢复" : "重绘版本已恢复并放到原图右侧" });
             onNotice?.("生成已完成，结果已恢复到画布");
             await onAccountRefresh?.();
@@ -1765,6 +1795,7 @@ export default function FabricCanvasWorkspace({
 
   const toolButtons = [
     { id: "select", label: "选择", icon: MousePointer2 },
+    { id: "multi", label: "多选", icon: SquareDashedMousePointer },
     { id: "hand", label: "平移", icon: Hand },
     { id: "arrow", label: "红色箭头", icon: ArrowUpRight },
     { id: "rect", label: "矩形框", icon: Square },
@@ -1893,7 +1924,7 @@ export default function FabricCanvasWorkspace({
           <canvas ref={canvasElementRef} aria-label="可编辑无限画布" />
         </div>
 
-        <div className="absolute left-3 top-3 z-20 flex flex-col gap-1 rounded-md border border-border-default bg-bg-secondary/95 p-1.5 shadow-xl backdrop-blur">
+        <div className="absolute left-3 top-3 z-20 flex max-h-[calc(100%-4rem)] flex-col gap-1 overflow-y-auto rounded-md border border-border-default bg-bg-secondary/95 p-1.5 shadow-xl backdrop-blur [scrollbar-width:thin] [&>*]:shrink-0 max-sm:gap-0.5 max-sm:[&>button]:h-10">
           {toolButtons.map((item) => {
             const Icon = item.icon;
             const active = tool === item.id;
@@ -1905,7 +1936,7 @@ export default function FabricCanvasWorkspace({
                 disabled={!canvasReady || isBusy}
                 aria-label={item.label}
                 aria-pressed={active}
-                title={item.label}
+                title={item.id === "multi" ? "多选 · 依次点击添加，再点取消" : item.label}
                 className={
                   "flex h-11 w-11 items-center justify-center rounded-md transition disabled:cursor-not-allowed disabled:opacity-45 " +
                   (active ? "bg-accent text-white" : "text-text-secondary hover:bg-bg-elevated hover:text-text-primary")
@@ -1962,7 +1993,17 @@ export default function FabricCanvasWorkspace({
 
         {aiPanelOpen && (
           <CanvasAiPanel
+            onWebImage={async file => {
+              if (!canvasReady || isBusy) throw new Error("请等待画布准备完成。");
+              const current = selectionSnapshot(canvas);
+              if (current.imageCount + Number(Boolean(current.annotationCount)) >= modelReferenceLimit) {
+                throw new Error("参考图片已达当前模型上限，请先移除部分选择。");
+              }
+              if (!(await addFiles([file], undefined, undefined, true)).length) throw new Error("参考图片未能加入画布。");
+            }}
             imageModel={imageModel}
+            mjSettings={mjSettings}
+            onMjSettingsChange={setMjSettings}
             resolution={imageResolution}
             onResolutionChange={onImageResolutionChange}
             referenceLimit={modelReferenceLimit}
@@ -1979,6 +2020,8 @@ export default function FabricCanvasWorkspace({
             onRatioChange={setRatioKey}
             onCreateFrame={createAiFrame}
             selection={selection}
+            multiSelect={tool === "multi"}
+            onSetPrimaryImage={setPrimaryImage}
             prompt={drafts[workflow]}
             onPromptChange={(value) => setDrafts((current) => ({ ...current, [workflow]: value }))}
             onInsertMention={(mention, start, end) =>

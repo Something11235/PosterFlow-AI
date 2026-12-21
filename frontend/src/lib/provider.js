@@ -9,6 +9,16 @@ const RETIRED_IMAGE_MODELS = [
 ];
 export const isRetiredImageModel = model => model === "gpt-image-2" || RETIRED_IMAGE_MODELS.some(item => item.value === model);
 
+const MIDJOURNEY_MODELS = [
+  { value: "midjourney-v8.2", label: "Midjourney V8.2" },
+  { value: "midjourney-niji-8", label: "Midjourney Niji 8" },
+].map(model => ({
+  ...model, creditCost: 1.5, maxCount: 4, fixedCount: 4, maxReferences: 4,
+  maxReferenceBytes: 12 * 1024 * 1024, customSize: false,
+  automaticResolution: true, resolutions: [], canvasEdit: true,
+}));
+export const isMidjourney = model => MIDJOURNEY_MODELS.some(item => item.value === model);
+
 export const APIMART_IMAGE_MODELS = [
   ...GPT26_IMAGE_MODELS,
   { value: NANO_BANANA_3, label: "Nano Banana 3", outputFormats: ["png", "svg"], creditCost: 1, maxCount: 4, maxReferences: 14, maxReferenceBytes: 20 * 1024 * 1024, maxTotalReferenceBytes: 64 * 1024 * 1024, resolutions: ["1K", "2K", "4K"], customSize: false },
@@ -18,6 +28,7 @@ export const APIMART_IMAGE_MODELS = [
   { value: "seedream-5-5", label: "（即梦）Seedream 5.5", creditCost: 1, maxCount: 1, maxReferences: 8, resolutions: ["1K", "1.5K", "2K"], canvasEdit: true, interactiveEdit: true },
   { value: "seedream-5-0-pro", label: "（即梦）Seedream 5.0 Pro", creditCost: 2, maxCount: 1, maxReferences: 8, resolutions: ["1K", "1.5K", "2K"], canvasEdit: true, interactiveEdit: true },
   { value: "seedream-5-0-flash", label: "（即梦）Seedream 5.0 Flash", creditCost: 0.5, maxCount: 1, maxReferences: 8, resolutions: ["1K", "1.5K", "2K"], canvasEdit: true, interactiveEdit: true },
+  ...MIDJOURNEY_MODELS,
 ];
 export const apimartImageModel = model => APIMART_IMAGE_MODELS.find(item => item.value === model);
 
@@ -41,7 +52,7 @@ export function usesApimartImageRatios(model, service = {}) {
 export function imageRatioKeys(model, service) {
   const extended = usesApimartImageRatios(model, service);
   return Object.keys(IMAGE_RATIOS).filter(key => (!model?.startsWith('grok-') || key !== 'wide_21_9')
-    && (!Object.hasOwn(NANO_BANANA_3_RATIOS, key) || model === NANO_BANANA_3 && extended)
+    && (!Object.hasOwn(NANO_BANANA_3_RATIOS, key) || (model === NANO_BANANA_3 || isMidjourney(model)) && extended)
     && (extended || !['landscape_3_2','portrait_2_3'].includes(key)));
 }
 
@@ -49,7 +60,8 @@ export const IMAGE_MODEL_OPTIONS = [
   ...GPT26_IMAGE_MODELS,
   { value: "gpt-image-2.5-flare", label: "GPT Image 2.5 Flare", creditCost: 1, maxCount: 4, maxReferences: 8, canvasEdit: true, maskEdit: true, customSize: false, resolutions: ["1K", "2K", "4K"] },
   { value: "gpt-image-2.5-sunburst", label: "GPT Image 2.5 Sunburst", creditCost: 1, maxCount: 4, maxReferences: 8, canvasEdit: true, maskEdit: true, customSize: false, resolutions: ["1K", "2K", "4K"] },
-  ...APIMART_IMAGE_MODELS.filter(model => !model.value.startsWith("gpt-image-2.6-")),
+  ...APIMART_IMAGE_MODELS.filter(model => !model.value.startsWith("gpt-image-2.6-") && !isMidjourney(model.value)),
+  ...MIDJOURNEY_MODELS,
 ];
 
 export const imageResolutionSpec = model => IMAGE_MODEL_OPTIONS.find(item => item.value === model) || RETIRED_IMAGE_MODELS.find(item => item.value === model);
@@ -83,7 +95,8 @@ export function imagePickerOptions(model, billingMode, savedModel) {
   ];
 }
 export const IMAGE_TIER_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", NANO_BANANA_3, "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-0-pro", "seedream-5-5"]);
-export function imageCreditCost(model, referenceCount = 0, resolution = "", outputFormat = "png") {
+export function imageCreditCost(model, referenceCount = 0, resolution = "", outputFormat = "png", speed = "relax") {
+  if (isMidjourney(model)) return speed === "fast" ? 2 : 1.5;
   const spec = imageResolutionSpec(model);
   const resolutionCost = spec?.resolutionCreditCosts?.[String(resolution).trim().toUpperCase()];
   if (IMAGE_TIER_MODELS.has(model)) {
@@ -98,20 +111,25 @@ export function imageCreditCost(model, referenceCount = 0, resolution = "", outp
 }
 
 export function imagePricingLabel(model) {
+  if (isMidjourney(model)) return "Relax 1.5 积分 / 张，Fast 2 积分 / 张，常规生成固定 4 张";
   const spec = imageResolutionSpec(model);
   if (IMAGE_TIER_MODELS.has(model)) return spec.resolutions.map(tier => `${tier} ${imageCreditCost(model, 0, tier)} 积分 / 张${spec.referenceCreditCost ? `，带图 ${imageCreditCost(model, 1, tier)} 积分 / 张` : ""}`).join("；");
   if (spec?.resolutionCreditCosts) return `1K、2K ${imageCreditCost(model)} 积分 / 张，4K ${imageCreditCost(model, 0, "4K")} 积分 / 张`;
   return `${imageCreditCost(model)} 积分 / 张${spec?.referenceCreditCost ? `，使用参考图 ${imageCreditCost(model, 1)} 积分 / 张` : ""}`;
 }
 
-export function imageSelectedPricingLabel(model, referenceCount = 0, resolution = "", outputFormat = "png") {
+export function imageSelectedPricingLabel(model, referenceCount = 0, resolution = "", outputFormat = "png", speed = "relax") {
   const spec = imageResolutionSpec(model);
+  if (spec?.fixedCount) {
+    const cost = imageCreditCost(model, referenceCount, resolution, outputFormat, speed);
+    return `${speed === "fast" ? "Fast" : "Relax"} · 固定生成 ${spec.fixedCount} 张 · 共 ${spec.fixedCount * cost} 积分`;
+  }
   const tier = spec?.resolutions.includes(resolution) ? resolution : spec?.resolutions[0];
   if (model === NANO_BANANA_3 && outputFormat === "svg") return `SVG · ${tier} · ${imageCreditCost(model, referenceCount, tier, outputFormat)} 积分 / 份`;
   return `${tier && !spec.automaticResolution ? `${tier} · ` : ""}${imageCreditCost(model, referenceCount, tier)} 积分 / 张`;
 }
 
-export const DEFAULT_PLATFORM_MODEL = IMAGE_MODEL_OPTIONS[0].value;
+export const DEFAULT_PLATFORM_MODEL = GPT26_IMAGE_MODELS[0].value;
 
 export const PROVIDER_PRESETS = {
   jojo: {

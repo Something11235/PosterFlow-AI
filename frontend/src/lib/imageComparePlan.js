@@ -1,6 +1,6 @@
 import {
   IMAGE_RATIOS, MAX_REFERENCE_IMAGES, NANO_BANANA_3, apimartImageModel, customImageModelId,
-  imageCreditCost, imageRatioKeys, imageResolutionSpec, isRetiredImageModel,
+  isMidjourney, imageCreditCost, imageRatioKeys, imageResolutionSpec, isRetiredImageModel,
 } from "./provider.js";
 import { imageReferenceLimits } from "./referenceImage.js";
 
@@ -82,7 +82,7 @@ function describeModel(input, model) {
   if ((!spec && !custom) || isRetiredImageModel(model)) return {...item, reason:"模型不可用，请重新选择。"};
   const frame = dimensions(model, spec, input);
   let reason = connectionIssue(model, input) || referenceIssue(model, referenceFiles, spec?.maxReferences ?? MAX_REFERENCE_IMAGES);
-  if (!reason && input.negativePrompt?.trim() && !(custom && input.negativeModel === model)) {
+  if (!reason && input.negativePrompt?.trim() && !isMidjourney(model) && !(custom && input.negativeModel === model)) {
     reason = "请取消「带入负面提示词」后再选用此模型。";
   }
   if (!reason && !(spec?.outputFormats || ["png"]).includes(outputFormat)) {
@@ -96,9 +96,10 @@ function describeModel(input, model) {
   }
   if (reason || frame.reason) return {...item, reason:reason || frame.reason};
   const tier = frame.tier || resolution;
-  const quality = !spec || spec.automaticResolution ? "自动清晰度" : tier;
+  const speed = input.mjSettings?.mj_speed;
+  const quality = isMidjourney(model) ? (speed === "fast" ? "Fast" : "Relax") + " × 4 张" : !spec || spec.automaticResolution ? "自动清晰度" : tier;
   item.config = [quality, frame.label, outputFormat.toUpperCase()].join(" · ");
-  if (billingMode === "platform") item.price = imageCreditCost(model, referenceFiles.length, tier, outputFormat);
+  if (billingMode === "platform") item.price = imageCreditCost(model, referenceFiles.length, tier, outputFormat, speed) * (spec?.fixedCount || 1);
   return item;
 }
 

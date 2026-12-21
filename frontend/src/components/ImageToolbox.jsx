@@ -1,3 +1,4 @@
+import WebReference from "./WebReference";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, BookOpen, Brush, Camera, Clapperboard, Columns3,
@@ -46,6 +47,7 @@ function RecipeForm({ recipe, file, currentModel, resolution, imageService, onAp
     <label className="block text-sm text-text-secondary">正面提示词
       <textarea className={inputStyle} value={text} rows={5} maxLength={6000} onChange={e => setText(e.target.value)}/>
     </label>
+    <WebReference value={text} onChange={setText} maxLength={6000} plain/>
     {recipe.hint && <p className="text-xs leading-5 text-text-muted">{recipe.hint}</p>}
     {imageService.billingMode === "platform" ?
       <div className="mt-3 text-sm text-text-secondary">图片模型

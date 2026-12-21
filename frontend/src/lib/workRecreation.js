@@ -14,7 +14,7 @@ const references = "已填入创作设置，请重新添加参考素材后生成
 
 // Imported backups can contain arbitrary JSON. Apply the capture allowlist
 // again before decoding editor-specific values. Trust only the visible prompt.
-const switches = new Set(["generate_audio", "return_last_frame", "nsfw_check", "watermark", "draft",
+const switches = new Set(["mj_hd", "mj_tile", "mj_raw", "generate_audio", "return_last_frame", "nsfw_check", "watermark", "draft",
   "is_draft", "audio", "custom", "instrumental", "auto_lyrics", "web_search"]);
 function recordedControls(entry) {
   if (!entry.localWork) return entry.parameters || {};

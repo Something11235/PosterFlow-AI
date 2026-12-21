@@ -1,3 +1,4 @@
+import { generationFetch } from "./generationQueue.js";
 export const SUNO_VERSIONS = ["v6", "v6-wild", "v6-mini"];
 export const FLOW_VERSIONS = [{ value: "lyria-3-pro", label: "标准版" }, { value: "lyria-3.5", label: "Lyria 3.5" }];
 export const MUSIC_REQUEST_PRICE = 2;
@@ -112,32 +113,22 @@ export function saveMusicSession(identity, name, value) {
 }
 
 export async function musicApi(path, { mode = "platform", key = "", endpoint = "", queryTemplate = "", authType = "bearer", authHeaders = {}, body, signal } = {}) {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  signal?.addEventListener("abort", abort, { once: true });
-  if (signal?.aborted) controller.abort();
-  const timer = setTimeout(abort, 55000);
-  try {
-    const response = await fetch(`/api/music${path}`, {
-      method: body ? "POST" : "GET", credentials: "include", signal: controller.signal,
-      headers: { ...authHeaders, "X-Billing-Mode": mode, ...(mode === "own_key" && key ? { "X-Music-Api-Key": key, "X-Music-Endpoint": endpoint, "X-Music-Query-Template": queryTemplate, "X-Music-Auth-Type": authType } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    let payload;
-    try { payload = await response.json(); } catch { throw new Error("音乐服务响应异常，请查询原任务，勿重复生成。"); }
-    if (!response.ok || payload.error) {
-      const error = new Error(typeof payload.error === "string" ? payload.error : "音乐请求未完成，请稍后刷新。");
-      error.code = payload.code;
-      error.reason_code = payload.reason_code;
-      error.status = response.status;
-      error.submission_unknown = Boolean(payload.submission_unknown);
-      throw error;
-    }
-    return payload;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", abort);
+  const response = await generationFetch(`/api/music${path}`, {
+    method: body ? "POST" : "GET", credentials: "include", signal,
+    headers: { ...authHeaders, "X-Billing-Mode": mode, ...(mode === "own_key" && key ? { "X-Music-Api-Key": key, "X-Music-Endpoint": endpoint, "X-Music-Query-Template": queryTemplate, "X-Music-Auth-Type": authType } : {}), ...(body ? { "Content-Type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }, 55000);
+  let payload;
+  try { payload = await response.json(); } catch { throw new Error("音乐服务响应异常，请查询原任务，勿重复生成。"); }
+  if (!response.ok || payload.error) {
+    const error = new Error(typeof payload.error === "string" ? payload.error : "音乐请求未完成，请稍后刷新。");
+    error.code = payload.code;
+    error.reason_code = payload.reason_code;
+    error.status = response.status;
+    error.submission_unknown = Boolean(payload.submission_unknown);
+    throw error;
   }
+  return payload;
 }
 
 export function musicShouldPoll(job) {

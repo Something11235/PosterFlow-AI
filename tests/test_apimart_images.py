@@ -134,8 +134,9 @@ class ImageProtocolTests(unittest.TestCase):
 
     def test_documented_models_and_fields(self):
         for model in provider.ACTIVE_MODELS:
-            body = provider.build_request(model, {"prompt": "猫", "count": 1, "size": "landscape_16_9"})
-            self.assertEqual(body["n"], 1)
+            count = 4 if model in provider.MIDJOURNEY_MODELS else 1
+            body = provider.build_request(model, {"prompt": "猫", "count": count, "size": "landscape_16_9"})
+            self.assertEqual(body["n"], count)
             if model.startswith("gpt-image-2.6-"):
                 self.assertEqual(body["quality"], "auto")
             else:

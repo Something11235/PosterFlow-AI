@@ -1,3 +1,5 @@
+import { audioWorks, recentAudio } from "../lib/audioLibrary";
+import { loadPersonalProjects, projectWorks } from "../lib/spatial/records";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cleanPromptHistory, readGuestPrompts } from "../lib/promptHistory";
 import { subscribeLocalWorks } from "../lib/localWorksCapture";
@@ -14,6 +16,8 @@ export default function useWorksLibrary(userId, authHeaders, includeProjects) {
   const [warning, setWarning] = useState("");
   const [library, setLibrary] = useState({ files:[], loading:true });
   const [drafts, setDrafts] = useState([]);
+  const [audio, setAudio] = useState([]);
+  const [reading, setReading] = useState(includeProjects);
   const [draftError, setDraftError] = useState("");
   const [revision, setRevision] = useState(0);
   const [localRevision, setLocalRevision] = useState(0);
@@ -82,14 +86,27 @@ export default function useWorksLibrary(userId, authHeaders, includeProjects) {
   }, [owner, revision, localRevision]);
   useEffect(() => {
     if (!includeProjects) return;
-    let current = true;
-    Promise.allSettled([listCanvasProjects(owner), listPptDrafts(owner)]).then(results => {
-      if (!current) return;
-      setDrafts(results.flatMap(({ value }, i) => (value || []).map(item => ({ ...item, type:i ? "ppt" : "canvas" }))));
-      setDraftError(results.some(item => item.status === "rejected") ? "部分项目草稿暂时无法读取。" : "");
+    const controller = new AbortController();
+    const {signal} = controller;
+    setReading(true);
+    setDraftError("");
+    const projects = Promise.allSettled([
+      listCanvasProjects(owner), listPptDrafts(owner),
+      ...["3d", "game"].map(kind => loadPersonalProjects(owner, kind).then(rows => projectWorks(kind, rows)))
+    ]).then(results => {
+      if (signal.aborted) return;
+      setDrafts(results.flatMap(({value}, i) => i < 2
+        ? (value || []).map(item => ({ ...item, type:i ? "ppt" : "canvas" })) : value || []));
+      if (results.some(item => item.status === "rejected")) setDraftError(old => old + "部分项目草稿暂时无法读取。");
     });
-    return () => { current = false; };
-  }, [owner, includeProjects, revision]);
-  return {entries, drafts, library, now, cursor, loading, error, warning, draftError, load,
+    const sounds = recentAudio(owner, authHeaders, signal).then(rows => {
+      if (!signal.aborted) setAudio(audioWorks(rows));
+    }).catch(() => {
+      if (!signal.aborted) setDraftError(old => old + "音频记录暂时无法读取。");
+    });
+    Promise.all([projects, sounds]).then(() => { if (!signal.aborted) setReading(false); });
+    return () => controller.abort();
+  }, [owner, includeProjects, revision, authHeaders]);
+  return {entries, drafts, audio, library, now, cursor, loading:loading || reading, error, warning, draftError, load,
     refresh:() => { setNow(Date.now()); setRevision(n => n+1); }};
 }

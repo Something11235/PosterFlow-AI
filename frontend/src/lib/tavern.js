@@ -3,7 +3,8 @@ import alisa from './tavernCards/alisa-alya-kujou.json' with { type: 'json' };
 import isekaiRpg from './tavernCards/isekai-rpg.json' with { type: 'json' };
 import worldRpg from './tavernCards/world-rpg.json' with { type: 'json' };
 
-export const TAVERN_MAX_REPLY_CHARS = 65536;
+// Every UTF-16 message that fits the server's 3 MiB UTF-8 limit fits here.
+export const TAVERN_MAX_REPLY_CHARS = 3 * 1024 * 1024;
 export const TAVERN_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
 export const TAVERN_CHARACTER_LIMITS = Object.freeze({
   alternateGreetings: 30, tags: 50, tagLength: 80,

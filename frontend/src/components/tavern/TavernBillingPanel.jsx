@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, LoaderCircle, ReceiptText, RefreshCw } from 'lucide-react';
 import { fetchTavernRequest, fetchTavernRequests } from '../../lib/tavernClient';
 import { userCredits } from '../../lib/credits';
+import { textBalanceMessage } from '../../lib/textBilling';
 import { TavernDialog } from './TavernDialogs';
 import './tavern-billing.css';
 
@@ -23,6 +24,7 @@ export function TavernBillingRecord({ request, children }) {
     <div className="tv-billing-record-head"><strong>{request.kind === 'assist' ? 'AI 助写' : request.kind === 'summary' ? '剧情摘要' : '角色对话'}</strong><span>{Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN') : '时间未返回'}</span></div>
     <p className="tv-billing-model">{request.model || '模型未返回'}</p>
     <TavernBillingSummary billing={request.billing || request} />
+    {textBalanceMessage(request.error_code) && <p>{textBalanceMessage(request.error_code)}</p>}
     <details className="tv-billing-details"><summary>请求与用量明细</summary><dl><div><dt>请求编号</dt><dd>{request.request_id}</dd></div>{request.user_id && <div><dt>用户编号</dt><dd>{request.user_id}</dd></div>}{[['input_tokens', '输入 Token'], ['output_tokens', '输出 Token'], ['cache_read_tokens', '缓存读取（含在输入内）']].map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{Number.isSafeInteger(usage?.[key]) && usage[key] >= 0 ? usage[key].toLocaleString('zh-CN') : '未返回'}</dd></div>)}</dl>{request.error_code && <p>状态代码：{request.error_code}</p>}</details>
     {children}
   </article>;
@@ -80,7 +82,7 @@ export default function TavernBillingPanel({ authHeaders, onClose, onAccountRefr
   const absentIds = pendingRequestIds.filter(id => !requests.some(item => item.request_id === id));
   return <TavernDialog title="平台账单" eyebrow="TAVERN BILLING" icon={ReceiptText} onClose={onClose} className="tv-billing-dialog">
     <div className="tv-dialog-body tv-billing-panel">
-      <p className="tv-billing-note">这里只展示平台积分请求。提交先预留，结算后退回差额；待核对不代表扣费为 0。自带 API 不扣网站积分。</p>
+      <p className="tv-billing-note">这里只展示平台积分请求。生成时分次暂占少量积分，余额不足时自动停止。结算后退回差额，待核对时请稍后刷新。自带 API 不扣网站积分。</p>
       <p className="tv-billing-note">平台请求的本轮输入与回复分别自保存起保留 3 天，回复可在期限内尝试恢复；请及时复制或导出。更新状态只读取记录，不会重发请求。</p>
       <div className="tv-billing-toolbar"><span>最近平台请求</span><button type="button" onClick={load} disabled={Boolean(busy)}><RefreshCw size={15} className={busy === 'list' ? 'tv-spin' : ''} />刷新账单</button></div>
       {error && <p className="tv-form-error" role="alert">{error}</p>}{notice && <p className="tv-billing-notice" role="status">{notice}</p>}

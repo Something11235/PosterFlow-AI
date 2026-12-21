@@ -386,6 +386,34 @@ class TavernPlatformTests(unittest.TestCase):
         self.assertNotIn("user_id", response.json["request"])
         self.assertNotIn("never-public", response.get_data(as_text=True))
 
+    def test_chat_default_and_explicit_limits_reach_reservation_and_provider_once(self):
+        for requested, expected in ((None, 393216), (1024, 1024), (128, 128)):
+            body = {key: value for key, value in self.body.items() if key != "max_tokens"}
+            if requested is not None:
+                body["max_tokens"] = requested
+            self.assertTrue(self.post(body).json["success"])
+            self.assertEqual(self.store.begin.call_args.args[3]["max_tokens"], expected)
+            self.assertEqual(self.submit.call_args.args[2]["max_tokens"], expected)
+        self.assertEqual(self.post({**self.body, "max_tokens": 393217}).status_code, 400)
+        self.assertEqual((self.store.begin.call_count, self.submit.call_count, self.store.apply.call_count), (3, 3, 3))
+
+    def test_long_reply_only_recovered_from_detail_and_replay_without_rebilling(self):
+        text = "文" * (1024 * 1024)
+        record = {**self.settled, "response_text": text}
+        self.store.get.return_value = {"ok": True, "requests": [record]}
+        self.assertIsNone(self.client.get("/api/tavern/requests").json["requests"][0]["content"])
+        detail = self.client.get("/api/tavern/requests/" + REQUEST)
+        self.assertEqual(detail.json["request"]["content"], text)
+        self.assertLess(len(detail.data), 4 * 1024 * 1024)
+        self.assertIsNone(platform.public_request(record, admin=True)["content"])
+        self.assertIsNone(platform.public_request({**record, "response_text": text + "x"})["content"])
+        self.store.begin.return_value = {"ok": True, "leader": False, "request": record}
+        replay = self.post(headers={**self.headers, "Accept": "application/x-ndjson"})
+        self.assertEqual(replay.json["content"], text)
+        self.assertLess(len(replay.data), 4 * 1024 * 1024)
+        self.submit.assert_not_called()
+        self.store.apply.assert_not_called()
+
     def test_response_recovery_obeys_three_day_expiry_and_admin_privacy(self):
         now = datetime(2026, 11, 14, tzinfo=timezone.utc)
         with patch.object(platform, "datetime", wraps=datetime) as clock:

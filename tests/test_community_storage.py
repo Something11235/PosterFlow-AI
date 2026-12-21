@@ -28,6 +28,15 @@ class CommunityStorageTests(unittest.TestCase):
             'COMMUNITY_STORAGE_SECRET_KEY':'sb_secret_example', 'COMMUNITY_STORAGE_BUCKET': self.bucket,
         }))
 
+    def test_withdrawing_builtin_demo_keeps_shared_cover(self):
+        post_id = str(uuid4())
+        with patch.object(media.requests, 'request') as request:
+            media.delete_public_media('/assets/demo-covers/moon-market-preview.webp', post_id=post_id)
+            for path in ('/assets/demo-covers/../another.webp', 'https://other.invalid/assets/demo-covers/test.webp'):
+                with self.assertRaises(ValueError):
+                    media.delete_public_media(path, post_id=post_id)
+            request.assert_not_called()
+
     def test_upload_and_delete_use_public_copy_only(self):
         post_id = str(uuid4())
         with patch.object(media.requests, 'request', return_value=reply()) as request:

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, Copy, ImagePlus, Loader2, ScanSearch } from "lucide-react";
-import { ASSIST_MODEL_NAME, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
+import { tokenBillingHint } from "../lib/textBilling";
+import { ASSIST_MODEL_NAME, canvasTextFailure, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
 import { analysisImageData, clearAnalysisTask, readAnalysisTask, rememberAnalysisTask } from "../lib/imageAnalysis";
 import { usePlatformStatus } from "../lib/modelBadges";
 import { PromptAssistSession } from "../lib/promptAssistSession";
@@ -89,7 +90,7 @@ export default function ImageAnalysis({ file, references = [], currentPrompt, on
         setSuggestion(response.prompt.trim());
       } else {
         setRecovering(false);
-        setMessage([response.error?.message || "未获得有效提示词，请重试。", canvasTextReceipt(response)].filter(Boolean).join(" "));
+        setMessage(canvasTextFailure(response, "未获得有效提示词，请重试。"));
       }
     } catch (e) {
       if (!active.current) return;
@@ -174,7 +175,7 @@ export default function ImageAnalysis({ file, references = [], currentPrompt, on
             </li>)}
           </ul>
           <div className="mt-auto border-t border-border-subtle pt-3 text-xs leading-5 text-text-muted">
-            <p>确认后发送压缩图片，使用平台积分。预留约 0.5 积分，按实际 Token 用量结算，失败退还预留。</p>
+            <p>确认后发送压缩图片，使用平台积分。{tokenBillingHint}。</p>
           </div>
           {!session.owner ? <button type="button" className={primary} onClick={() => { onClose(); session.login?.(); }}>登录后反推</button>
             : <button type="button" className={primary} disabled={busy || !ready || paused} onClick={run}>

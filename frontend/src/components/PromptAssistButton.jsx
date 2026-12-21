@@ -1,7 +1,9 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
-import { ASSIST_MODEL_NAME, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
+import WebReference from "./WebReference";
+import { tokenBillingHint } from "../lib/textBilling";
+import { ASSIST_MODEL_NAME, canvasTextFailure, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
 import { PromptAssistSession, promptSkillNames } from "../lib/promptAssistSession";
 import "./promptAssist.css";
 
@@ -60,7 +62,7 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
         setResult(response);
       } else {
         setTask(null);
-        setMessage(response.error?.message || "未获得可用建议。");
+        setMessage(canvasTextFailure(response, "未获得可用建议。"));
       }
     } catch (error) {
       if (error.code === "CANVAS_AI_NOT_FOUND" && previous) {
@@ -100,15 +102,21 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
         {source.length > 6000 && !selected && <small>请在原文里选中要处理的段落，每次最多 6000 字。</small>}
         {selected && <small>仅修改选中的 {part.length} 字</small>}
         <label>创作要求<textarea rows={2} maxLength={6000} disabled={Boolean(task)} value={context} onChange={e=>setContext(e.target.value)} placeholder="希望保留或完善哪些内容？"/></label>
+        <WebReference value={context} onChange={setContext} maxLength={6000} disabled={Boolean(task)}/>
         {message && <p role="status">{message}</p>}
-        <footer><small>按实际 Token 计费</small><button type="button" className="pf-primary" disabled={busy || (!task && !valid)}
+        <footer><small>{tokenBillingHint}</small><button type="button" className="pf-primary" disabled={busy || (!task && !valid)}
           onClick={() => run(task, !task || Boolean(task.retryOriginal))}>{busy ? "处理中…" : task ? task.retryOriginal ? "重试原任务" : "查询结果" : "生成建议"}</button></footer>
       </>}
     </AssistDialog>}
   </>;
 }
 
-export default function PromptAssistButton(props) {
+export default function PromptAssistButton({hideReference, onImage, imageDisabled, ...props}) {
   const session = useContext(PromptAssistSession);
-  return <FieldAssistant key={[session.owner, props.purpose, props.fieldLabel].join("/")} {...props} session={session}/>;
+  return <>
+    <FieldAssistant key={[session.owner, props.purpose, props.fieldLabel].join("/")} {...props} session={session}/>
+    {!hideReference && <WebReference value={props.value} onChange={props.onApply} maxLength={props.maxLength}
+      plain={['music','image','video'].includes(props.purpose)} disabled={props.disabled}
+      onImage={onImage} imageDisabled={imageDisabled}/>}
+  </>;
 }

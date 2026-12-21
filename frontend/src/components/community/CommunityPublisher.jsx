@@ -15,6 +15,7 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
   const [title, setTitle] = useState(draft.title || '');
   const [description, setDescription] = useState(draft.description || '');
   const [prompt, setPrompt] = useState(draft.prompt || (typeof draft.content === 'string' ? draft.content : ''));
+  const [sharePrompt, setSharePrompt] = useState(false);
   const initialId = draft.task_id || draft.source_id || '';
   const [sourceId, setSourceId] = useState(initialId);
   const [sources, setSources] = useState(null);
@@ -113,7 +114,10 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
       Object.assign(body,{source_id:sourceId,asset_index:assetIndex});
     } else if (project) {
       if (!draft.content || !draft.cover) {setError('请从创作工作台选择作品。');return;}
+      if (sharePrompt && !prompt.trim()) {setError('请填写公开提示词，或取消勾选。');return;}
+      if (sharePrompt && prompt.trim().length > 32000) {setError('请把公开提示词精简到 32000 字以内。');return;}
       Object.assign(body,{content:draft.content,cover:draft.cover,remix_of:draft.remix_of});
+      if (sharePrompt) body.public_prompt=prompt.trim();
     } else if (book) {
       if (!content || !permission) {setError('请先选择文件并确认公开使用条件。');return;}
       Object.assign(body,{content, attribution:{original:provenance === 'original',author:author.trim(),platform:platform.trim(),url:url.trim(),adapter:adapter.trim(),permission_confirmed:permission}});
@@ -139,7 +143,7 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     <fieldset disabled={busy}>
     {project && <figure className="community-project-card">
       <img alt="即将发布的工程封面" src={draft.cover}/>
-      <figcaption>将公开封面和可编辑的完整工程{['html','three'].includes(draft.content.mode)?'（含全部源码，请检查是否有私人信息）':kind==='3d'?'（含隐藏部件）':''}，其他人可{kind==='game'?'在线试玩和':''}一键复刻。不会额外上传创作描述、参考图和本地记录。</figcaption>
+      <figcaption>将公开封面和可编辑的完整工程{['html','three'].includes(draft.content.mode)?'（含全部源码，请检查是否有私人信息）':kind==='3d'?'（含隐藏部件）':''}，其他人可{kind==='game'?'在线试玩和':''}一键复刻。参考附件和本地记录不会上传。</figcaption>
       {draft.remix_of && <a href={communityPostUrl(draft.remix_of)} target="_blank" rel="noopener noreferrer">保留原作署名 · 查看原作 ↗</a>}
     </figure>}
     {media && <>
@@ -167,6 +171,13 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
       {content && <details className="community-disclosure"><summary><Check size={15}/>预览即将公开的{COMMUNITY_KINDS[kind]}</summary><BookPreview kind={kind} content={content}/></details>}</>}
     <label>作品名称<input required maxLength={120} value={title} onChange={event => setTitle(event.target.value)} placeholder="给作品起个名字"/></label>
     <label>作品简介 <small>选填</small><textarea maxLength={1600} rows={2} value={description} onChange={event => setDescription(event.target.value)} placeholder="说说你的创作想法…"/></label>
+    {project && <>
+      <label className="community-checkbox"><input type="checkbox" checked={sharePrompt} onChange={event=>setSharePrompt(event.target.checked)}/>
+        公开提示词，复刻时自动填入</label>
+      {sharePrompt && <label>公开提示词 <small>请先移除个人信息</small>
+        <textarea required rows={5} value={prompt} onChange={event=>setPrompt(event.target.value)} placeholder="填写希望与作品一起公开的提示词"/>
+      </label>}
+    </>}
     {kind === 'prompt' && <label>公开的提示词<textarea required maxLength={32000} rows={5} value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="写下可供他人使用的提示词…"/></label>}
     {book && <section className="community-attribution-fields"><h3>署名与使用条件</h3>
       <label>作品来源<select required value={provenance} onChange={event => {setProvenance(event.target.value);setPermission(false);}}>

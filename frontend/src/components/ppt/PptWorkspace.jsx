@@ -3,10 +3,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, FileUp, Layers, LoaderCircle, MessageSquare, MousePointer2, Paperclip, Presentation, RefreshCw, Sparkles, X } from "lucide-react";
 import { saveBrowserFile } from "../../lib/browserSave";
 import { userCredits } from "../../lib/credits";
+import { tokenBillingHint } from "../../lib/textBilling";
 import { useTaskSource } from "../../lib/taskCenter";
 import { pptTaskRows } from "../../lib/localCenter";
 import { accessPptProject, continueGuestOriginal, createPptPresentation, deletePptPresentation, finishPptRequest, getPptChat, isPptPreflightError, LEGACY_PPT_PROJECT_ID, newPptChatSession, newPptProject, openPptLibrary, pptChatContext, PPT_MODEL_NAMES, requestPpt, selectPptPresentation, setPptChatDraft } from "../../lib/pptProject";
 import PptChat from "./PptChat";
+import {chatRequest} from "../../lib/aiChat";
+import {needsResearch, researchContext} from "../../lib/webSearch";
 import PptSlide from "./PptSlide";
 import PptPresentationBar from "./PptPresentationBar";
 import PptExtensions from "./PptExtensions";
@@ -235,7 +238,7 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
       ? finishPptStep(current, id, result) : finishPptRequest(current, id, result));
     if (mounted.current && next.pending?.id !== id) {
       setAlert(""); setMissingId("");
-      if (next.lastTask?.action !== "chat") { setSelected([]); setInstruction(""); }
+      if (next.lastTask?.action !== "chat" && next.lastTask?.status !== "failed") { setSelected([]); setInstruction(""); }
       if (following.current && next.lastTask?.id === id && next.generation?.status === "done" && ["generate", "regenerate", "motion"].includes(next.lastTask.action)) {
         setIndex(next.generation.targets?.at(-1)?.index ?? next.generation.completed - 1);
       }
@@ -344,12 +347,19 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
         if (window.matchMedia("(max-width: 940px)").matches) preview.current?.scrollIntoView({ block: "start" });
         return;
       }
+      let reference;
+      if (action==="chat" && needsResearch(project.model,chatText)) {
+        setBusy("正在联网查找资料…");
+        try { reference=await researchContext(headers.current,chatText,chatRequest); }
+        finally { void refresh.current?.(); }
+        if (!mounted.current) return;
+      }
       const id = crypto.randomUUID();
       const snapshot = await patch(current => {
         if (current.pending || current.generation?.status === "paused") throw new Error("请先处理当前生成任务。");
         if (action === "edit" && JSON.stringify(page) !== JSON.stringify(current.deck?.slides.find(slide => slide.id === page?.id))) throw new Error("当前页已更新，请重新选择后修改。");
         const body = { request_id: id, model: current.model, references: current.references };
-        if (action === "chat") Object.assign(body, pptChatContext(current, topic, chatText, page?.id, chatId));
+        if (action === "chat") Object.assign(body, pptChatContext(current, topic, chatText, page?.id, chatId, reference?.context));
         else Object.assign(body, { instruction: instruction.trim(), slide: page, element_ids: selected });
         const saved = action === "chat" ? setPptChatDraft(current, chatId, chatText) : current;
         return { ...saved, topic, pending: { id, action, ...(action === "chat" && { chatId }), model: current.model, slideId: page?.id, body, at: Date.now() } };
@@ -557,7 +567,7 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
           <details className="ppt-format-help"><summary>支持的格式与大小<ChevronDown size={14} aria-hidden="true"/></summary><p>支持 PPTX、DOCX、XLSX、PDF、TXT、MD 和 CSV，单个文件最多 24 MB。每份参考资料读取前 12,000 字，PDF 最多读取前 100 页。</p></details>
         </fieldset>
         {!original && <button className="ppt-primary" disabled={paused || locked || !topic.trim()} onClick={async () => { await switchView("preview"); await submit("generate"); }}><Sparkles size={17}/>{producing ? (planningMotion ? (run.status === "paused" ? "动效编排已暂停" : "正在编排动效") : run.status === "paused" ? "生成已暂停" : regenerating ? "正在重做指定页" : "正在生成演示稿") : project.deck ? "重新生成演示稿" : "生成演示稿"}</button>}
-        {!original && <small className="ppt-format-help">技能 · PPT Master{!producing && "　大纲和每页按实际 Token 分别结算。"}</small>}
+        {!original && <small className="ppt-format-help">技能 · PPT Master{!producing && "　大纲和每页按实际 Token 分别结算，余额不足时自动暂停。"}</small>}
       </section>
       <section ref={preview} className="ppt-editor" aria-label={showChat ? "AI 对话" : "演示稿预览"}>
         {showChat ? <PptChat sessions={project.chatSessions} activeChatId={chatId} onNewChat={() => selectChat()} onSelectChat={selectChat} historyDisabled={!ready}
@@ -597,6 +607,7 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
             <label className="ppt-field"><span className="sr-only">修改要求</span><textarea disabled={locked} rows={2} maxLength={6000} value={instruction} onChange={event => setInstruction(event.target.value)} placeholder="希望怎样修改选中的内容？"/></label>
             <div className="ppt-field-tools"><PromptAssistButton purpose="ppt" fieldLabel="演示稿局部修改要求" value={instruction} onApply={setInstruction} maxLength={6000} disabled={locked} />
             <span className="ppt-action-with-skill">{!original && <small className="ppt-format-help">技能 · PPT Master</small>}<button className="ppt-secondary" disabled={paused || locked || !instruction.trim() || !selected.length} onClick={() => submit("edit")}><Sparkles size={15}/>应用 AI 修改</button></span></div>
+            <small className="ppt-format-help">AI 修改{tokenBillingHint}。</small>
           </section>}
         </> : producing ? null : <div className="ppt-empty">
           <div className="ppt-empty-stack" aria-hidden="true">

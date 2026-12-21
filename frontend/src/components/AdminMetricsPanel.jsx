@@ -263,7 +263,7 @@ export default function AdminMetricsPanel({ open, authHeaders, onClose }) {
               <button type="button" onClick={clearHistoryStorage} disabled={clearingStorage} className="inline-flex min-h-11 flex-none items-center justify-center gap-2 rounded-md border border-error/35 bg-error/10 px-4 text-sm font-medium text-error hover:bg-error/15 disabled:cursor-not-allowed disabled:opacity-50">{clearingStorage ? <Loader2 size={15} className="animate-spin-soft" /> : <RefreshCw size={15} />}{clearingStorage ? "清理中…" : "清空历史图片"}</button>
             </div>
           </section>
-          <DeferredPanel label="模型标记"><AdminModelBadges authHeaders={authHeaders} /></DeferredPanel>
+          <DeferredPanel label="模型排序与角标"><AdminModelBadges authHeaders={authHeaders} /></DeferredPanel>
           <DeferredPanel label="公告管理"><AnnouncementManager authHeaders={authHeaders} /></DeferredPanel>
           <DeferredPanel label="邀请奖励"><Suspense fallback={<p role="status" className="my-5 text-sm text-text-muted">正在读取邀请奖励…</p>}><AdminReferralRewards authHeaders={authHeaders} /></Suspense></DeferredPanel>
           <DeferredPanel label="兑换码管理"><AdminCreditCodes authHeaders={authHeaders} /></DeferredPanel>

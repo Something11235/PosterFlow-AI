@@ -5,7 +5,7 @@ import {canvasEditCapability} from '../src/lib/canvasImageEditing.js';
 import {DEFAULT_MODEL_BADGES} from '../src/lib/modelBadges.js';
 import {imageGenerationFetch} from '../src/lib/apimartImages.js';
 
-test('GPT26 versions lead the active catalog, remain single image 1K, and each cost one credit', () => {
+test('GPT26 versions lead the default order, retain the platform default and 1K reference pricing', () => {
   assert.equal(DEFAULT_PLATFORM_MODEL, 'gpt-image-2.6-flare');
   assert.deepEqual(IMAGE_MODEL_OPTIONS.slice(0, 2).map(m => m.label), ['GPT Image 2.6 Flare', 'GPT Image 2.6 Sunburst']);
   assert.equal(IMAGE_MODEL_OPTIONS.some(m => m.value === 'gpt-image-2'), false);

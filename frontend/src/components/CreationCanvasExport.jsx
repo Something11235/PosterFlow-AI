@@ -30,7 +30,7 @@ export function CanvasDownloadAction({ item, scope }) {
   }
   const link = backup || item.url;
   return <>
-    <button type="button" onClick={() => download(false)} disabled={Boolean(busy)}><Download size={14}/>{busy === "primary" ? "正在下载…" : "下载" + CANVAS_MEDIA_LABELS[item.kind]}</button>
+    <button type="button" onClick={() => download(false)} disabled={Boolean(busy)}><Download size={14}/>{busy === "primary" ? "正在下载…" : "下载" + CANVAS_MEDIA_LABELS[item.kind]}{item.kind === "image" && item.index != null && " " + (item.index + 1)}</button>
     {(item.kind !== "frame" || item.url) && (link
       ? <a className="cc-backup-link" href={link} download={canvasDownloadName(item)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer"><ExternalLink size={14}/>备用下载{backup ? " · 打开文件" : ""}</a>
       : <button type="button" disabled={Boolean(busy)} onClick={() => download(true)}><ExternalLink size={14}/>{busy === "backup" ? "正在准备…" : "备用下载"}</button>)}

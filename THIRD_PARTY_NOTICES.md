@@ -11,8 +11,11 @@
 | `@supabase/supabase-js` | 2.116.0 | MIT |
 | `@tailwindcss/vite`、`tailwindcss` | 4.3.3 | MIT |
 | `@vercel/analytics` | 2.0.1 | MIT |
+| `acorn` | 8.15.0 | [MIT](frontend/public/licenses/acorn.txt) |
 | `fabric` | 7.4.0 | MIT |
 | `fflate` | 0.8.3 | MIT |
+| `gpt-tokenizer` | 3.4.0 | [MIT](frontend/public/licenses/gpt-tokenizer.txt) |
+| `@huggingface/tokenizers` | 0.2.0 | [Apache-2.0](frontend/public/licenses/huggingface-tokenizers.txt) |
 | `pdf-lib`、`@pdf-lib/fontkit` | 1.17.1、1.1.1 | MIT |
 | `@fontsource/noto-sans-sc` | 5.3.2 | [SIL OFL 1.1](frontend/public/licenses/chat-noto-sans-sc.txt) |
 | `libheif-js` | 1.23.5 | LGPL-3.0。HEIC/HEIF 的浏览器备用解码器按需独立加载，含 libheif 1.23.5 与 libde265 1.0.15。[许可证、源码和构建说明](frontend/public/licenses/heif-decoder.txt) |
@@ -29,6 +32,9 @@
 | 后端依赖 | 核对的本地版本 | 原许可 |
 | --- | --- | --- |
 | Flask | 3.1.3 | BSD-3-Clause |
+| tiktoken 和 o200k_base 词表 | 0.12.0 | [MIT](frontend/public/licenses/tiktoken.txt) |
+| tokenizers | 0.22.2 | [Apache-2.0](frontend/public/licenses/huggingface-tokenizers.txt) |
+| DeepSeek V4.1 Flash 分词数据 | [来源及校验值](backend/token_data/README.md) | [MIT](frontend/public/licenses/deepseek-v4.1-tokenizer.txt) |
 | flask-cors | 6.0.5 | MIT |
 | requests | 2.34.2 | Apache-2.0，另附 NOTICE |
 | Pillow | 13.0.0 | MIT-CMU，另附原生组件许可 |

@@ -1,0 +1,52 @@
+.pf-avatar {
+  display:grid; place-items:center; flex:none; width:36px; height:36px; border-radius:50%; overflow:hidden;
+  background:#1c304e; color:#c6e0ff; font:600 16px/1 system-ui; box-shadow:inset 0 0 0 1px #446187;
+}
+.pf-avatar img { display:block; width:100%; height:100%; object-fit:cover; }
+button.pf-account-entry.pf-account-entry {
+  display:inline-flex; align-items:center; justify-content:center; flex:none; gap:7px; white-space:nowrap;
+  min-height:44px; min-width:44px; padding:0; border:0; border-radius:24px; background:transparent;
+  color:#c1dbff; font:550 14px/1.4 system-ui; cursor:pointer;
+}
+button.pf-account-entry:has(.pf-avatar + span) { padding-right:10px; background:#192a43; }
+button.pf-account-entry:has(.pf-avatar + span) .pf-avatar { background:transparent; box-shadow:none; width:29px; }
+button.pf-account-entry:hover .pf-avatar, .pf-avatar-select:hover .pf-avatar { outline:2px solid #8fbaff; outline-offset:1px; }
+button.pf-account-entry:focus-visible, .pf-account-dialog :focus-visible { outline:2px solid #8fbaff; outline-offset:2px; }
+.workspace-topbar > .pf-account-entry { margin-inline-end:12px; }
+.pf-account-dialog { margin:auto; padding:0; width:min(540px,calc(100vw - 24px)); max-width:none; height:fit-content; max-height:92dvh; overflow:auto; overscroll-behavior:contain; border:1px solid #32465e; border-radius:18px; background:#101925; color:#eff5ff; box-shadow:0 24px 90px #0007; }
+.pf-account-dialog::backdrop { background:#03070dc2; backdrop-filter:blur(5px); }
+.pf-account-dialog button { cursor:pointer; }
+.pf-account-dialog button:disabled { opacity:.6; cursor:wait; }
+.pf-identity-row, .pf-avatar-actions, .pf-avatar-editor { display:flex; align-items:center; gap:16px; }
+.pf-avatar-select { position:relative; flex:none; }
+.pf-avatar-select .pf-avatar { width:76px; height:76px; font-size:30px; }
+.pf-avatar-select > span:last-child { position:absolute; right:0; bottom:0; background:#28549a; border:2px solid #101925; width:27px; height:27px; display:grid; place-items:center; border-radius:50%; }
+.pf-avatar-actions { flex-wrap:wrap; gap:0 12px; }
+.pf-avatar-actions button,.pf-avatar-error button { min-height:34px; display:inline-flex; align-items:center; gap:5px; font-size:13px; color:#a5caff; }
+.pf-avatar-actions button:hover,.pf-avatar-error button:hover { color:white; }
+.pf-avatar-actions .pf-avatar-save { border-radius:8px; background:#3666b6; padding:0 12px; color:white; }
+.pf-avatar-editor { margin-top:12px; padding:14px; background:#0a121e; border-radius:12px; font-size:13px; color:#b3c5dc; }
+.pf-avatar-editor canvas { display:block; width:132px; height:132px; border-radius:50%; touch-action:none; cursor:grab; outline:1px solid #7095c3; }
+.pf-avatar-editor canvas:active { cursor:grabbing; }
+.pf-avatar-editor input { width:100%; height:36px; accent-color:#8ebcff; }
+.pf-avatar-error { font-size:13px; color:#ffb9ab; }
+.pf-avatar-error button { margin-left:10px; }
+.pf-account-balance { padding:12px 18px 16px; border-radius:12px; background:linear-gradient(112deg,#1b3353,#152439); border:1px solid #345074; }
+.pf-account-balance strong { color:#c3dfff; }
+@media (min-width:1024px) { button.pf-account-entry[data-mobile=true] { display:none; } }
+@media (max-width:1023px) { button.pf-account-entry[data-mobile=false] { display:none; } }
+@media (max-width:767px) {
+  .studio-app .studio-mobile-account .pf-account-entry > span + span { display:none; }
+  .studio-app .studio-mobile-account button.pf-account-entry { padding:0; background:transparent; }
+  .studio-app .studio-mobile-account .pf-account-entry .pf-avatar { width:36px; background:#1c304e; box-shadow:inset 0 0 0 1px #446187; }
+  .pf-account-dialog { max-height:94dvh; }
+  .pf-avatar-actions button { min-height:40px; }
+}
+@media (max-width:410px) {
+  .pf-avatar-editor { flex-direction:column; text-align:center; }
+  .pf-avatar-editor .pf-avatar-actions { justify-content:center; }
+  .studio-app .studio-phone-home-install { font-size:12px; padding-inline:0; gap:4px; }
+}
+@media (max-width:355px) {
+  .studio-app .studio-with-mobile-dock .studio-phone-home-install { display:none; }
+}

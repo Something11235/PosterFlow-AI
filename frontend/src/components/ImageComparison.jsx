@@ -1,10 +1,12 @@
+import WebReference from "./WebReference";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Columns2, LoaderCircle, Minus, Plus, RotateCcw, Star, X } from "lucide-react";
-import { IMAGE_RATIOS, imagePickerOptions } from "../lib/provider";
+import { isMidjourney, IMAGE_RATIOS, imagePickerOptions } from "../lib/provider";
 import { imageComparePlan } from "../lib/imageComparePlan";
 import { comparisonRequest, comparisonRows, imageServiceFor, lowBalance, nextComparisons, retryComparison } from "../lib/imageCompareJobs";
 import { imageFavoriteId, readStars, toggleFavorite } from "../lib/myWorks";
 import { userCredits } from "../lib/credits";
+import { orderModels } from "../lib/modelOrder";
 import { useModelBadges } from "../lib/modelBadges";
 import GalleryImagePreview from "./GalleryImagePreview";
 import "./imageComparison.css";
@@ -24,6 +26,7 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
   const input = {...draft, ...constraints};
   const plan = imageComparePlan(input,selected);
   const platform = draft.billingMode === "platform";
+  const outputCount = selected.reduce((total, id) => total + (isMidjourney(id) ? 4 : 1), 0);
   const short = platform && lowBalance(balance,plan.total);
   const conflict = plan.items.some(item => item.reason);
   const issue = form.source !== draft.source ? originChanged : access || plan.reason || (short ? "积分不足，请减少模型数量或先补充积分。" : "");
@@ -33,10 +36,15 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
     <div className="ic-body">
       <div className="ic-caption">
         <label htmlFor="ic-prompt">共用提示词</label>
-        <span>{draft.referenceFiles.length ? draft.referenceFiles.length + " 张参考图" : "文生图"} · 每个模型 1 张</span>
+        <WebReference value={draft.prompt} onChange={prompt=>patch({prompt})} maxLength={6000} plain/>
+        <span>{draft.referenceFiles.length ? draft.referenceFiles.length + " 张参考图" : "文生图"} · {selected.some(isMidjourney) ? "Midjourney 每组 4 张，其余各 1 张" : "每个模型 1 张"}</span>
       </div>
       <textarea id="ic-prompt" rows={2} maxLength={6000} placeholder="描述你想对比的画面" value={draft.prompt} onChange={e => patch({prompt:e.target.value})}/>
       <div className="ic-settings">
+        {selected.some(isMidjourney) && <select aria-label="Midjourney 速度" value={draft.mjSettings?.mj_speed || "relax"}
+          onChange={e=>patch({mjSettings:{...draft.mjSettings,mj_speed:e.target.value}})}>
+          <option value="relax">Relax 悠闲</option><option value="fast">Fast 快速</option>
+        </select>}
         <select aria-label="对比清晰度" value={draft.resolution} onChange={e=>patch({resolution:e.target.value})}>
           {["1K","1.5K","2K","4K"].map(tier => <option key={tier}>{tier}</option>)}
         </select>
@@ -72,12 +80,12 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
       <div role="status">
         <strong>{platform ? conflict ? "请调整不兼容的选项" : "预计合计 " + amount(plan.total) + " 积分" : "自带 Key · 不扣网站积分"}</strong>
         <small className={issue && (selected.length >= 2 || access) ? "ic-warn" : ""}>{issue ||
-          (activeCount + selected.length > limit ? `最多同时生成 ${limit} 张，其余将在本页排队。` : "确认后分别提交，按各模型实际结果结算。")}</small>
+          (activeCount + selected.length > limit ? `最多同时提交 ${limit} 个任务，其余将在本页排队。` : "确认后分别提交，按各模型实际结果结算。")}</small>
       </div>
       <div className="ic-actions">
         <button type="button" onClick={onBack}>{previous ? "返回结果" : "取消"}</button>
         {access ? <button type="button" className="ic-primary" onClick={onSetup}>{platform ? "登录" : "配置服务"}</button> :
-          <button type="button" className="ic-primary" disabled={!enabled} onClick={() => enabled && onConfirm(draft,plan)}>开始对比{enabled && " · " + selected.length + " 张"}</button>}
+          <button type="button" className="ic-primary" disabled={!enabled} onClick={() => enabled && onConfirm(draft,plan)}>开始对比{enabled && " · " + outputCount + " 张"}</button>}
       </div>
     </footer>
   </>;
@@ -146,7 +154,7 @@ function Result({row,index,batch,owner,authHeaders,zoom,setZoom,onUse,onView,onR
     </div>}
     {success && <div className="ic-result-actions">
       {error && <span role="alert" className="ic-warn">{error}</span>}
-      <button type="button" onClick={()=>onView(task)}>在画廊查看</button>
+      <button type="button" onClick={()=>onView(task)}>在画廊查看{task.images.length > 1 && "全部 " + task.images.length + " 张"}</button>
       <button type="button" disabled={changed} onClick={()=>onUse(row.model,batch.draft)}>复用参数<ChevronRight size={14}/></button>
     </div>}
   </article>;
@@ -199,11 +207,11 @@ export default function ImageComparison({limit,open,owner,form,configured,servic
   const dialog=useRef(null), reserved=useRef(new Set());
   const [batch,setBatch]=useState(null);
   const [editing,setEditing]=useState(true);
-  const {health}=useModelBadges();
+  const {health,order}=useModelBadges();
   const platform=form.billingMode==="platform";
   const access=platform ? owner==="guest" ? "请登录后使用平台积分。" : "" : !configured ? "请先配置图片服务和 API Key。" : "";
-  const models=useMemo(()=>imagePickerOptions(form.model,form.billingMode,form.customModel)
-    .map(item=>item.value).filter(Boolean),[form.model,form.billingMode,form.customModel]);
+  const models=useMemo(()=>orderModels(imagePickerOptions(form.model,form.billingMode,form.customModel), order)
+    .map(item=>item.value).filter(Boolean),[form.model,form.billingMode,form.customModel,order]);
   const ready=service=>service?.phase==="ready" && service.platformConfigured;
   const legacy=ready(services.legacy), buytoken=ready(services.buytoken), apimart=ready(services.apimart);
   const constraints=useMemo(()=>({

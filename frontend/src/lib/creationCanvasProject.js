@@ -151,6 +151,38 @@ async function releaseRemovedAssets(tx, owner, before, saved) {
   }
 }
 
+// Reuse the chosen image everywhere a downstream node expects a single original.
+// The filenames and asset IDs always come from the locally committed run.
+function withImageOutput(run, index) {
+  const output = run.outputs?.[index];
+  if (!Number.isInteger(index) || !output?.assetId || !output.filename) throw new Error("这张图片已不可用，请重新查看节点结果。");
+  return { ...run, outputIndex: index, filename: output.filename, assetId: output.assetId };
+}
+
+export function chooseCanvasImage(project, nodeId, requestId, index) {
+  const current = project.nodes.find(node => node.id === nodeId);
+  if (current?.type !== "image" || current.run?.status !== "completed" || current.run.requestId !== requestId) {
+    throw new Error("节点结果已变化，请重新查看后再选择。");
+  }
+  const run = withImageOutput(current.run, index);
+  return { ...project, nodes: project.nodes.map(node => node === current ? { ...node, run, assetId: run.assetId } : node) };
+}
+
+// A refreshed signed URL is useful only until this MP3 is saved locally.
+// Never replace the billing receipt, original request or a committed asset.
+function refreshedSpeechRun(run, observed) {
+  const cached = run.outputs?.[0], fresh = observed?.outputs?.[0];
+  if (run.status !== "completed" || run.billingMode !== "platform" ||
+      run.requestId !== observed?.requestId || cached?.assetId ||
+      fresh?.kind !== "audio" || !fresh.url || fresh.url === cached?.url) return run;
+  try {
+    const url = new URL(fresh.url);
+    if (url.protocol !== "https:" || url.username || url.password) return run;
+  } catch { return run; }
+  const output = cached || { kind: "audio", name: fresh.name, label: fresh.label };
+  return { ...run, outputs: [{ ...output, url: fresh.url }] };
+}
+
 export function updateCanvasProject(owner, id, change, blobs = []) {
   return access(owner, [PROJECTS, ASSETS], "readwrite", async tx => {
     const current = assertProject(await request(tx.objectStore(PROJECTS).get(projectKey(owner, id))));
@@ -177,6 +209,12 @@ export function updateCanvasProject(owner, id, change, blobs = []) {
       // A video element may only learn the real duration after its result was
       // saved. Associate this observation with exactly that completed run.
       const observed = node.run;
+      if (node.type === "tts") return { ...node, run: refreshedSpeechRun(run, observed) };
+      if (node.type === "image" && run.status === "completed" && run.outputs?.length &&
+          observed?.requestId === run.requestId && observed.outputIndex !== run.outputIndex) {
+        const selected = withImageOutput(run, observed.outputIndex);
+        return { ...node, run: selected, assetId: selected.assetId };
+      }
       const sameVideo = node.type === "video" && run.status === "completed" && observed?.requestId === run.requestId;
       const retainedRun = sameVideo && !run.duration_ms && Number.isSafeInteger(observed.duration_ms) && observed.duration_ms > 0
         ? { ...run, duration_ms: observed.duration_ms } : run;
@@ -311,7 +349,15 @@ export function finishCanvasRun(owner, projectId, nodeId, requestId, patch) {
     if (!node?.run || node.run.requestId !== requestId || node.run.status !== "pending") return project;
     if (patch.status && !["pending", "completed", "failed"].includes(patch.status)) throw new Error("画布任务状态无效。");
     const before = projectAssetIds(project);
-    const { blob, lastFrameBlob, ...fields } = patch;
+    let { blob, lastFrameBlob, ...fields } = patch;
+    if (node.type === "image" && fields.status === "completed" && fields.outputs?.length) {
+      const outputs = [];
+      for (const image of fields.outputs) {
+        if (!image.blob?.size || !image.filename) throw new Error("画布图片未读取完整，请查询原任务。");
+        outputs.push({ filename: image.filename, assetId: await storeBlob(tx, owner, projectId, image.blob) });
+      }
+      fields = withImageOutput({ ...fields, outputs }, 0);
+    }
     if (blob?.size) fields.assetId = await storeBlob(tx, owner, projectId, blob);
     if (lastFrameBlob?.size) fields.lastFrameAssetId = await storeBlob(tx, owner, projectId, lastFrameBlob);
     node.run = { ...node.run, ...fields, requestId };
@@ -336,8 +382,9 @@ export function storeCanvasOutput(owner, projectId, nodeId, requestId, index, ur
 
 const allowedInputs = {
   image: ["prompt", "reference", "image", "frame"],
-  video: ["prompt", "reference", "image", "frame", "video", "audio"],
-  audio: ["prompt", "reference", "image", "frame", "video", "audio"],
+  video: ["prompt", "reference", "image", "frame", "video", "audio", "tts"],
+  audio: ["prompt", "reference", "image", "frame", "video", "audio", "tts"],
+  tts: ["prompt"],
   frame: ["video"],
 };
 
@@ -346,7 +393,10 @@ export function connectCanvasNodes(project, fromId, toId) {
   const target = project.nodes.find(node => node.id === toId);
   if (!source || !target) throw new Error("请选择画布上的两个节点。");
   if (fromId === toId) throw new Error("请连接到另一个节点。");
-  if (!allowedInputs[target.type]?.includes(source.type)) throw new Error("这两个节点的素材类型不匹配。");
+  if (!allowedInputs[target.type]?.includes(source.type)) {
+    if (target.type === "tts") throw new Error("语音合成仅支持连接提示词，也可以在节点内直接输入朗读内容。");
+    throw new Error("这两个节点的素材类型不匹配。");
+  }
   if (target.type === "audio" && source.type === "reference" && source.assetKind === "document") throw new Error("音频节点接受图片、视频、音频或提示词。请在翻配参数中指定字幕。");
   if (target.type === "image" && source.type === "reference" && source.assetKind && source.assetKind !== "image") throw new Error("生图节点仅支持图片参考素材。");
   if (project.edges.some(edge => edge.from === fromId && edge.to === toId)) throw new Error("这两个节点已经连接。");

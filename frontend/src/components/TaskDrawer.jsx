@@ -1,10 +1,12 @@
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpRight, AudioLines, Bell, BellOff, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock3,
+import { recentAudio } from "../lib/audioLibrary";
+import { loadPersonalProjects, projectTasks } from "../lib/spatial/records";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUpRight, AudioLines, Box, Gamepad2, Bell, BellOff, ChevronRight, CircleAlert, CircleCheck, CircleHelp, Clock3,
   History, Image, ListChecks, Music2, Presentation, Video, Workflow, X } from "lucide-react";
 import "./taskDrawer.css";
 import { taskNames } from "../lib/taskCenter";
 
-const icons = { image:Image, music:Music2, video:Video, audio:AudioLines, ppt:Presentation, canvas:Workflow };
+const icons = { image:Image, music:Music2, video:Video, audio:AudioLines, "3d":Box, game:Gamepad2, ppt:Presentation, canvas:Workflow };
 const filters = { all:"全部", running:"进行中", unknown:"待确认", failed:"失败", completed:"已完成" };
 const statusIcons = { running:Clock3, unknown:CircleHelp, failed:CircleAlert, completed:CircleCheck };
 const billing = { platform:"平台积分", custom:"自带 Key", free:"本地免费" };
@@ -16,7 +18,8 @@ function Entry({ item, act }) {
   const origin = item.source === "canvas" || item.fromCanvas;
   const kind = (origin && item.type !== "canvas" ? "画布 · " : "") + taskNames[item.type];
   const label = item.title || (item.model || kind + "任务") + " · " + item.id.slice(-6);
-  const payment = item.billing === "platform" && item.status === "failed"
+  const textTask = ["ppt", "canvas", "3d", "game"].includes(item.type);
+  const payment = item.billing === "platform" && item.status === "failed" && (!textTask || item.refund)
     ? (item.refund === "refunded" ? (item.type === "ppt" ? "失败步骤预留已退回" : "预留积分已退回") : item.refund === "pending" ? "退款处理中" : "退款状态未确认")
     : billing[item.billing];
   const canAct = item.canRetry || item.canQuery;
@@ -25,7 +28,7 @@ function Entry({ item, act }) {
       <span><Status size={14}/>{filters[item.status]}</span>
     </div>
     <h3 title={label}>{label}</h3>
-    {item.error && ["failed","unknown"].includes(item.status) && <p>{item.refund === "refunded" ? item.error.replace(/，预留积分已退回。$/, "。") : item.error}</p>}
+    {item.error && ["failed","unknown"].includes(item.status) && <p>{item.refund === "refunded" ? item.error.replace(/，预留积分已退回。$/, "。").replace(/ 预留积分已退回$/, "") : item.error}</p>}
     {item.hint && item.hint !== item.error && <p>{item.hint}</p>}
     <footer>
       <div><span>{payment}</span>{item.title && item.model && <small title={item.model}>{item.model}</small>}</div>
@@ -38,11 +41,28 @@ function Entry({ item, act }) {
   </li>;
 }
 
-export default function TaskDrawer({ hub, state, act, onHistory, onImages }) {
+export default function TaskDrawer({ hub, owner, authHeaders, state, act, onHistory, onImages }) {
   const modal = useRef(null);
   const [filter,setFilter] = useState("all");
   const [kind,setKind] = useState("all");
   const { rows, enabled } = state;
+  const [loading, setLoading] = useState(true);
+  const [missing, setMissing] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const sources = ["3d", "game", "audio"];
+    Promise.allSettled(sources.map(source => hub.hydrate(source, async () => {
+      const result = source === "audio" ? await recentAudio(owner, authHeaders, signal)
+        : projectTasks(await loadPersonalProjects(owner, source));
+      return signal.aborted ? null : result;
+    }))).then(results => {
+      if (signal.aborted) return;
+      setMissing(sources.filter((_,i) => results[i].status === "rejected").map(id => taskNames[id]).join("、"));
+      setLoading(false);
+    });
+    return () => controller.abort();
+  }, [hub, owner, authHeaders]);
   const tasks = kind === "all" ? rows : rows.filter(row => kind === "canvas" ? row.source === "canvas" || row.fromCanvas : row.type === kind);
   const match = key => key === "all" ? tasks : tasks.filter(row => row.status === key);
   const list = match(filter);
@@ -86,11 +106,11 @@ export default function TaskDrawer({ hub, state, act, onHistory, onImages }) {
       {list.length ? <ul className="tc-feed" key={filter+kind}>
         {list.map(item => <Entry key={item.type+":"+item.id} item={item} act={act}/>)}
       </ul> : <div className="tc-empty"><ListChecks size={32}/>
-        <strong>{!rows.length ? "还没有任务" : "暂无符合条件的任务"}</strong>
-        <p>{!rows.length ? "创作后可在这里跟进进度。打开原工作区可读取已有记录。" : "试试其他状态或任务类型。"}</p>
+        <strong>{loading ? "正在读取任务…" : !rows.length ? "还没有任务" : "暂无符合条件的任务"}</strong>
+        <p>{loading ? "" : !rows.length ? "创作后可在这里跟进进度。打开原工作区可读取已有记录。" : "试试其他状态或任务类型。"}</p>
       </div>}
       <footer className="tc-bottom">
-        <p>汇总已加载的任务。恢复重试后，需在原页面确认生成。</p>
+        <p role="status">{missing ? missing + "记录暂时无法读取，请重新打开重试。" : loading ? "正在读取近期任务…" : "3D 和游戏任务自动更新，作品保存在当前浏览器。"}</p>
         <div>
           <button type="button" onClick={() => { hub.close(); onHistory(); }}><History size={15}/>我的作品<ArrowUpRight size={14}/></button>
           <button type="button" onClick={() => { hub.close(); onImages(); }}><Image size={15}/>找回生图任务<ArrowUpRight size={14}/></button>

@@ -1,14 +1,17 @@
 import { acceptPauseResponse } from "./modelBadges.js";
 import { incomingNodes, needsFrameUpdate } from "../components/creationCanvasLayout.js";
-import { canvasAudioOutput, canvasInputInfo, readCanvasMediaDuration, readCanvasReference } from "./creationCanvasMedia.js";
+import { canvasInputSource, canvasInputInfo, readCanvasMediaDuration, readCanvasReference } from "./creationCanvasMedia.js";
 import { getCanvasAsset } from "./creationCanvasProject.js";
-import { DEFAULT_AUDIO_MODEL, getAudioModel } from "./audioModels.js";
+import { DEFAULT_AUDIO_MODEL, getAudioModel, SEED_TTS_MODEL } from "./audioModels.js";
 import {
   buildSeedAudioRequest, defaultSeedAudio, fetchSeedAudioQuote, isDefaultSeedAudioRoute, seedAudioAccess, seedAudioApi,
   seedAudioConnectionScope, seedAudioOutputs, uploadSeedAudioReference,
 } from "./seedAudio.js";
 
 export function canvasAudioValues(node) {
+  if (node.type === "tts") {
+    return { ...defaultSeedAudio("tts", SEED_TTS_MODEL), ...node.audioValues, model:SEED_TTS_MODEL, mode:"tts" };
+  }
   const model = node.audioValues?.model || node.model || DEFAULT_AUDIO_MODEL;
   return { ...defaultSeedAudio(node.audioValues?.mode, model), ...node.audioValues, model };
 }
@@ -34,17 +37,17 @@ export function canvasAudioInputs(project, node) {
   }
   for (const input of media) {
     const info = canvasInputInfo(input);
-    const source = input.type === "audio" ? canvasAudioOutput(input) : input.run || input;
+    const source = canvasInputSource(input);
     const stale = needsFrameUpdate(project, input);
     const key = JSON.stringify([input.id, input.run?.requestId, input.outputIndex, source?.url || source?.assetId, info.kind]);
     sources.push([key, input.run?.status, stale]);
-    if ((!source?.assetId && !httpsUrl(source?.url)) || (["audio","image","video"].includes(input.type) && input.run?.status !== "completed") || stale) {
+    if ((!source?.assetId && !httpsUrl(source?.url)) || (["audio","tts","image","video"].includes(input.type) && input.run?.status !== "completed") || stale) {
       unavailable.push(input.title);
       continue;
     }
     // Local-only files have no provider URL until upload. Their stable temporary
     // address is used only to associate the measured duration with the draft quote.
-    const url = httpsUrl(source.url);
+    const url = input.type === "tts" && source.assetId ? "" : httpsUrl(source.url);
     connectedKeys.push(key);
     connected.push(withDuration({ ...info, url: url || "https://canvas.invalid/" + encodeURIComponent(source.assetId), name: input.title + " · " + info.name,
       ...(url && source.duration_receipt && { duration_receipt: source.duration_receipt }) },
@@ -86,7 +89,7 @@ export function canvasAudioResult(data) {
       const label = item.label || { audio: "音轨", video: "视频", subtitle: "字幕" }[item.kind];
       return [{ kind: item.kind, label, url, name: String(index + 1) + "-" + label + "." + ext }];
     });
-    if (outputs.length) return { ...billing, status: "completed", outputs, duration_ms: result.duration_ms, message: "音频任务已完成。" };
+    if (outputs.length) return { ...billing, status: "completed", outputs, duration_ms: result.duration_ms, message: job.model === SEED_TTS_MODEL ? "语音已合成。" : "音频任务已完成。" };
     if (data.warning?.includes("过期")) return { ...billing, status: "completed", message: data.warning };
     return { ...billing, status: "pending", message: data.warning || "服务已完成，正在查询原任务的结果文件。" };
   }
@@ -119,6 +122,10 @@ export async function submitCanvasAudio({ owner, project, node, requestId, conne
   let dispatched = false;
   try {
     const { values, media, direct, connected, connectedKeys, unavailable } = canvasAudioInputs(project, node);
+    if (values.model === SEED_TTS_MODEL) {
+      if (connection.mode !== "platform") throw new Error("语音合成仅支持平台积分。");
+      if (node.type !== "tts" || media.length || direct.length) throw new Error("请使用独立的语音合成节点，仅连接提示词。");
+    }
     if (unavailable.length) throw new Error("请先为「" + unavailable.join("、") + "」准备好素材。");
     const references = [];
     const confirmedDurations = {};

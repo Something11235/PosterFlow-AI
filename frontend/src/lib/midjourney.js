@@ -1,0 +1,35 @@
+import { imageCreditCost, isMidjourney } from "./provider.js";
+
+// Reuse only creative controls. A saved variation or upscale never resubmits
+// its parent task when someone opens the prompt in a new project.
+export function midjourneyFields(model, settings = {}, referenceCount = 0) {
+  if (!isMidjourney(model)) return {};
+  const fields = {
+    count: 4,
+    mj_speed: settings.mj_speed === "fast" ? "fast" : "relax",
+    mj_action: referenceCount && settings.mj_action === "edits" ? "edits" : "imagine",
+  };
+  for (const key of ["mj_raw", "mj_hd", "mj_tile"]) if (settings[key] === true) fields[key] = true;
+  for (const key of ["mj_stylize", "mj_chaos", "mj_weird", "mj_seed"]) {
+    if (Number.isFinite(settings[key])) fields[key] = settings[key];
+  }
+  if (referenceCount && fields.mj_action === "imagine" && Number.isFinite(settings.mj_iw)) {
+    fields.mj_iw = Math.min(model === "midjourney-niji-8" ? 2 : 3, settings.mj_iw);
+  }
+  if (typeof settings.mj_sref === "string" && settings.mj_sref.trim()) {
+    fields.mj_sref = settings.mj_sref.trim();
+    if (Number.isFinite(settings.mj_sw)) fields.mj_sw = settings.mj_sw;
+  }
+  return fields;
+}
+
+export function midjourneyActions(task) {
+  if (!isMidjourney(task?.model) || task.status !== "completed" || !task.images?.length) return [];
+  const {mj_action: parent, mj_hd: hd, mj_speed: speed} = task.parameters || {};
+  if (!["imagine", "reroll", "variation", "edits"].includes(parent)) return [];
+  const cost = imageCreditCost(task.model, 0, "", "png", speed);
+  const actions = [{id:"variation", label:"生成变体", count:4}];
+  if (parent === "imagine" || parent === "reroll") actions.push({id:"reroll", label:"整组重抽", count:4});
+  if (!hd) actions.push({id:"upscale", label:"细节放大 2×", count:1}, {id:"upscale_creative", label:"创意放大 2×", count:1});
+  return actions.map(action => ({...action, credits:cost * action.count}));
+}

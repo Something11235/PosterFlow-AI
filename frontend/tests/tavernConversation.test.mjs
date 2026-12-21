@@ -115,7 +115,9 @@ test('card openings and scenarios survive saving and branching at their original
   const check = messages => normalizeTavernState({ ...stored, sessions: [{ ...original, messages }] });
   assert.throws(() => check([question('q'), { ...original.messages[0] }]), /第一条/);
   assert.throws(() => check([{ ...original.messages[0], role: 'user' }]), /第一条/);
-  assert.throws(() => check([{ ...original.messages[0], isGreeting: false }]), /过长/);
+  const overLimit = { ...original.messages[0], content: 'x'.repeat(TAVERN_MAX_REPLY_CHARS + 1) };
+  assert.equal(check([overLimit]).sessions[0].messages[0].content, overLimit.content);
+  assert.throws(() => check([{ ...overLimit, isGreeting: false }]), /过长/);
   assert.throws(() => check([{ ...original.messages[0], content: 'body\u0001' }]), /无效/);
 });
 

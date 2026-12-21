@@ -4,6 +4,13 @@ import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
 
+// Standalone pages own their canvas, camera and animation loop. Expose
+// the bundled library only inside their isolated document, without a CDN.
+window.installSceneLibraries = () => {
+  window.THREE={...THREE,OrbitControls};
+  window.OrbitControls=OrbitControls;
+};
+
 window.startScene = build => {
   const scene=new THREE.Scene();
   scene.background=new THREE.Color(0x101c30);

@@ -1,7 +1,8 @@
 import { imageGenerationFetch, imageTaskPendingState, readImageTask, readLegacyImageTask, usesBuyToken } from './apimartImages.js';
 import { fetchImageBlob } from './client.js';
 import { imageRefundError } from './imageRefund.js';
-import { APIMART_IMAGE_MODELS, apimartImageModel, DEFAULT_PLATFORM_MODEL, IMAGE_MODEL_OPTIONS, imageCreditCost, imageResolutionSpec, isRetiredImageModel, providerOrigin } from './provider.js';
+import { APIMART_IMAGE_MODELS, apimartImageModel, DEFAULT_PLATFORM_MODEL, IMAGE_MODEL_OPTIONS, imageCreditCost, imageResolutionSpec, isMidjourney, isRetiredImageModel, providerOrigin } from './provider.js';
+import { midjourneyFields } from './midjourney.js';
 import { cleanupReferencePaths, uploadReferenceBlobs } from './referenceUpload.js';
 import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, seedance25AutoVideo } from './seedance25.js';
 import { FLUX3 } from './flux3.js';
@@ -90,6 +91,7 @@ export function canvasGenerationSettings({ kind, context = {}, model, params = {
   }
   const values = canvasParameters(kind, model, { ...resolution && {resolution}, ...duration != null && {duration}, ...params },settings);
   return { ...settings, kind, params: values, resolution: values.resolution,
+    ...(kind === 'image' && isMidjourney(model) && { imageCount: imageResolutionSpec(model).fixedCount }),
     ...(values.duration != null ? { duration: values.duration } : {}) };
 }
 
@@ -132,7 +134,10 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
       validateVideoReferenceDuration(ref.duration_ms / 1000, model);
     }
   }
-  if (kind !== 'video') return;
+  if (kind !== 'video') {
+    if (!partial && params.mj_action === 'edits' && !counts.image) throw new Error('指令编辑需要连接至少一张参考图。');
+    return;
+  }
   if (model === MUSE_VIDEO) return validateMuseImages(refs,params.generation_type,partial);
   const roles = imageRoles(settings, refs);
   const frames = roles.filter(role => role === 'first_frame' || role === 'last_frame');
@@ -204,6 +209,11 @@ function videoParameters(settings, prompt, refs) {
   return buildVideoParameters({...videoSettingsForInputs(settings,refs).values,prompt});
 }
 
+function canvasImageCredits(settings, referenceCount) {
+  return imageCreditCost(settings.model, referenceCount, settings.resolution, 'png', settings.params.mj_speed)
+    * (settings.imageCount || 1);
+}
+
 export function canvasGenerationQuoteDetails(options) {
   const settings = canvasGenerationSettings(options);
   const pause = pausedModelMessage(settings.model, settings.billingMode, options.context?.modelHealth);
@@ -216,7 +226,7 @@ export function canvasGenerationQuoteDetails(options) {
     const result = videoQuote(videoParameters(settings,'费用预估',refs),refs,undefined,{verified:false,rates:options.context?.videoPricing?.config?.video_rates});
     return {credits:Number(result.text),reservedCredits:Number(result.reservedText ?? result.text)};
   }
-  const credits = imageCreditCost(settings.model, refs.length, settings.resolution);
+  const credits = canvasImageCredits(settings, refs.length);
   return {credits,reservedCredits:credits};
 }
 
@@ -315,12 +325,18 @@ async function imageResult(data, context, settings) {
   const filename = data?.images?.[0]?.filename || data?.job?.image_keys?.[0];
   if (filename && (!status || ['succeeded', 'completed'].includes(status))) {
     try {
-      let blob = await fetchImageBlob(filename, { authenticated: context.authenticated, headers: context.authHeaders });
-      if (!blob.type || blob.type === 'application/octet-stream') {
-        const ext = filename.split('.').at(-1).toLowerCase();
-        if (['png', 'webp', 'jpg', 'jpeg', 'gif'].includes(ext)) blob = blob.slice(0, blob.size, 'image/' + (ext === 'jpg' ? 'jpeg' : ext));
-      }
-      return { status: 'completed', message: '图片已生成。', filename, blob };
+      const names = isMidjourney(settings.model)
+        ? (data.images?.length ? data.images.map(item => item.filename) : data.job.image_keys) : [filename];
+      const outputs = await Promise.all(names.map(async name => {
+        let blob = await fetchImageBlob(name, { authenticated: context.authenticated, headers: context.authHeaders });
+        if (!blob.type || blob.type === 'application/octet-stream') {
+          const ext = name.split('.').at(-1).toLowerCase();
+          if (['png', 'webp', 'jpg', 'jpeg', 'gif'].includes(ext)) blob = blob.slice(0, blob.size, 'image/' + (ext === 'jpg' ? 'jpeg' : ext));
+        }
+        return { filename: name, blob };
+      }));
+      if (outputs.length > 1) return { status: 'completed', message: `已生成 ${outputs.length} 张图片，可切换用于后续创作。`, outputs };
+      return { status: 'completed', message: '图片已生成。', ...outputs[0] };
     } catch (error) {
       return { ...pending('原任务已出图，读取图片时遇到问题。' + error.message), filename };
     }
@@ -344,11 +360,12 @@ async function submitImage({ context, settings, prompt, requestId, references, s
   if (references.length > maxReferences) {
     return failed(maxReferences ? `当前模型最多支持 ${maxReferences} 张参考图。` : '当前模型仅支持文字生图，请断开参考图或切换模型。');
   }
-  if (spec && !spec.resolutions.includes(settings.resolution)) return failed('当前模型不支持所选清晰度。');
+  if (spec && !spec.automaticResolution && !spec.resolutions.includes(settings.resolution)) return failed('当前模型不支持所选清晰度。');
+  const imageSettings = isMidjourney(settings.model) ? midjourneyFields(settings.model, settings.params, references.length) : { count: 1, quality: 'auto' };
   const paths = references.length ? await uploadReferenceBlobs(references.map(refEntry), { model: settings.model, headers: uploadHeaders, onUploadProgress }) : [];
   try {
     if (signal?.aborted) return failed('参考图准备已取消，尚未提交生成。');
-    const body = { request_id: requestId, prompt, count: 1, quality: 'auto',
+    const body = { request_id: requestId, prompt, ...imageSettings,
       ...(settings.billingMode === 'platform' ? { platform_model: settings.model } : {}),
       ...(settings.params.size ? { size: settings.params.size } : {}),
       ...(spec && !spec.automaticResolution ? { resolution: settings.resolution } : {}),
@@ -434,7 +451,7 @@ export async function submitCanvasGeneration(options) {
     if (options.kind === 'image') {
       validateCanvasInputs(settings,input.references);
       if (settings.billingMode === 'platform') {
-        const cost = imageCreditCost(settings.model,input.references.length,settings.resolution);
+        const cost = canvasImageCredits(settings, input.references.length);
         if (options.expectedCredits != null && cost !== options.expectedCredits || options.expectedReservedCredits != null && cost !== options.expectedReservedCredits) return failed('图片报价已变化，请重新核对。');
       }
     }

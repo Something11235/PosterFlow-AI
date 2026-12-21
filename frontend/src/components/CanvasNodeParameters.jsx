@@ -26,7 +26,7 @@ export default function CanvasNodeParameters({ title, quote, disabled, onChange,
   const [open, setOpen] = useState(false);
   const dialog = useRef(null);
   const controls = quote.controls || [];
-  const primary = controls.filter(c => c.key === "resolution" || c.key === "duration");
+  const primary = controls.filter(c => c.key === "resolution" || c.key === "duration" || c.key === "mj_speed");
   useEffect(() => {
     if (open && dialog.current && !dialog.current.open) dialog.current.showModal();
   }, [open]);
@@ -46,6 +46,7 @@ export default function CanvasNodeParameters({ title, quote, disabled, onChange,
       </div> : <p>{quote.options.find(option => option.value === quote.model)?.label || quote.model}</p>}
       <div className="cc-param-grid">{controls.map(field)}</div>
       {quote.inputHint && <p className="cc-param-support">{quote.inputHint}</p>}
+      {quote.imageCount > 1 && <p>每组 {quote.imageCount} 张{quote.billingMode === "platform" && Number.isFinite(quote.credits) && `，共 ${quote.credits} 积分`}。可选一张用于后续创作。</p>}
       {quote.reservedCredits > quote.credits && <p>预计 {quote.credits} 积分，本次预留 {quote.reservedCredits} 积分。</p>}
       {quote.error && <p role="status">{quote.error}</p>}
     </dialog>}

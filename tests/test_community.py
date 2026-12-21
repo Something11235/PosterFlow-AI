@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from flask import Flask
 from backend import community_media as media, community_routes as routes, community_sources as sources
 from backend.community_store import CommunityError, CommunityStore
-from tests.spatial_samples import GAME, HTML, SCENE, THREE, jpeg
+from tests.spatial_samples import GAME, HTML, SCENE, SCENE_PAGE, THREE, jpeg
 
 
 BASE = '/api/community'
@@ -97,13 +97,14 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(len(self.make_app().test_client().get(BASE+'/posts').json['posts']),len(items))
 
     def test_source_projects_are_shared_as_json_and_keep_the_original_credit(self):
-        for kind, project in (("game", HTML), ("3d", THREE)):
+        for kind, project in (("game", HTML), ("3d", THREE), ("3d", SCENE_PAGE)):
             item = payload(kind, content=project, cover=jpeg())
             created = self.author.post(BASE+'/posts', json=item)
             self.assertEqual(created.status_code, 201)
             original = created.json['post']
             detail = self.guest.get(BASE+'/posts/'+original['id'])
             self.assertEqual(detail.mimetype, 'application/json')
+            self.assertEqual(detail.json['post']['kind'], kind)
             self.assertEqual(detail.json['post']['content'], project)
             self.assertNotIn('content', self.guest.get(BASE+'/posts').json['posts'][0])
             copy = self.reader.post(BASE+'/posts', json=payload(kind, content=project, cover=jpeg(),
@@ -114,6 +115,33 @@ class CommunityTests(unittest.TestCase):
             malformed = payload(kind, content={**project, 'extra':'not public'}, cover=jpeg())
             self.assertEqual(self.author.post(BASE+'/posts', json=malformed).status_code, 400)
 
+    def test_project_prompts_are_public_only_when_shared(self):
+        for kind, project in (("game", HTML), ("3d", THREE)):
+            with self.subTest(kind=kind):
+                item = payload(kind, content=project, cover=jpeg())
+                legacy = routes.publication(item)
+                self.assertNotIn("prompt", legacy)
+                self.assertEqual(routes.publication({**item, "public_prompt": "  "}), legacy)
+                created = self.author.post(BASE+'/posts', json=item)
+                self.assertEqual(created.status_code, 201)
+                detail = self.guest.get(BASE+'/posts/'+created.json['post']['id'])
+                self.assertFalse(detail.json['post'].get('prompt'))
+                prompt = "月灯便利店\n夜色中有一盏暖灯"
+                shared = payload(kind, content=project, cover=jpeg(), public_prompt="  "+prompt+"  ")
+                created = self.author.post(BASE+'/posts', json=shared)
+                self.assertEqual(created.status_code, 201)
+                detail = self.guest.get(BASE+'/posts/'+created.json['post']['id'])
+                self.assertEqual(detail.json['post']['prompt'], prompt)
+
+    def test_project_prompts_reject_files_invalid_types_and_extra_fields(self):
+        for kind, project in (("game", HTML), ("3d", THREE)):
+            item = payload(kind, content=project, cover=jpeg())
+            self.assertEqual(len(routes.publication({**item, "public_prompt": "灯"*32000})["prompt"]), 32000)
+            for bad in (None, 1, [], {}, "灯"*32001, "data:image/png;base64,AAAA", "file:///local.png", "blob:abc"):
+                with self.subTest(kind=kind, value=repr(bad)[:25]):
+                    self.assertEqual(self.author.post(BASE+'/posts', json={**item, "public_prompt": bad}).status_code, 400)
+            self.assertEqual(self.author.post(BASE+'/posts', json={**item, "model": "extra"}).status_code, 400)
+
     def test_extra_community_transport_space_is_only_for_source_documents(self):
         def send(content, total):
             raw = self.app.json.dumps(payload('game', content=content, cover=jpeg())).encode()
@@ -122,6 +150,29 @@ class CommunityTests(unittest.TestCase):
         self.assertEqual(send(HTML, routes.MAX_SOURCE_BODY).status_code, 201)
         self.assertEqual(send(HTML, routes.MAX_SOURCE_BODY + 1).status_code, 413)
         self.assertEqual(send(GAME, routes.MAX_BODY + 1).status_code, 413)
+
+    def test_shared_html_format_does_not_allow_remixing_between_game_and_scene(self):
+        for kind, other in (("3d", "game"), ("game", "3d")):
+            original = self.author.post(BASE+'/posts', json=payload(kind, content=SCENE_PAGE, cover=jpeg()))
+            self.assertEqual(original.status_code, 201)
+            copy = payload(other, content=SCENE_PAGE, cover=jpeg(), remix_of=original.json["post"]["id"])
+            self.assertEqual(self.reader.post(BASE+'/posts', json=copy).status_code, 400)
+
+    def test_public_source_round_trip_and_remix_at_one_mib(self):
+        for kind, base, key in (("game",HTML,"html"), ("3d",THREE,"code"), ("3d",SCENE_PAGE,"html")):
+            text = base[key]
+            fill = '"' * (1024 * 1024 - len(text.encode()) - 3)
+            source = text + "\n//"+fill if key == "code" else text.replace("<body>", "<body>abc"+fill)
+            project = {**base, key:source}
+            self.assertEqual(len(source.encode()), 1024*1024)
+            post = self.author.post(BASE+'/posts',json=payload(kind,content=project,cover=jpeg()))
+            self.assertEqual(post.status_code,201)
+            post_id = post.json["post"]["id"]
+            detail = self.reader.get(BASE+'/posts/'+post_id).json["post"]
+            self.assertEqual(detail["content"],project)
+            remix = self.reader.post(BASE+'/posts',json=payload(kind,content=project,cover=jpeg(),remix_of=post_id))
+            self.assertEqual(remix.status_code,201)
+            self.assertEqual(remix.json["post"]["remix"]["id"],post_id)
 
     def test_interactions_withdrawal_and_private_scopes(self):
         item = payload('worldbook',content=BOOK,attribution=RIGHTS)

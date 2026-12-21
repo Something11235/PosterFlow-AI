@@ -1,7 +1,6 @@
-import { customImageModelId, savedImageModelFields } from './provider.js';
+import { customImageModelId, savedImageModelFields, isMidjourney } from './provider.js';
 
-// The built-in image protocols do not document an independent negative_prompt.
-// Only expose the opt-in for a custom model on a user-configured endpoint.
+// Built-in protocols declare support separately from the custom endpoint opt-in.
 export function canConfigureNegativePrompt(config) {
   if (!customImageModelId(config?.model)) return false;
   try {
@@ -14,6 +13,7 @@ export function canConfigureNegativePrompt(config) {
 }
 
 export function supportsNegativePrompt(model, billingMode, providerConfig) {
+  if (isMidjourney(model)) return true;
   return billingMode === 'own_key' && model === providerConfig?.model && canConfigureNegativePrompt(providerConfig)
     && savedImageModelFields(providerConfig).supportsNegativePrompt;
 }

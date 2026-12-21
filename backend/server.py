@@ -47,7 +47,7 @@ from flask import Flask, g, jsonify, make_response, redirect, render_template, r
 from flask_cors import CORS
 
 try:
-    from backend import announcement_images
+    from backend import account_avatars, announcement_images
     from backend.prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters, work_history_fields
     from backend.provider_errors import describe_provider_rejection
     from backend.password_recovery import password_recovery
@@ -69,6 +69,7 @@ try:
     )
     from backend.payment_service import PaymentError, configured_payment_channels, create_checkout, parse_alipay_callback, parse_wechat_callback
 except ModuleNotFoundError:  # Allows `python backend/server.py` in local development.
+    import account_avatars
     import announcement_images
     from prompt_history import HISTORY_DAYS, HISTORY_PAGE_SIZE, HISTORY_PREVIEW_HOURS, history_cursor, parse_history_cursor, history_preview_metadata, history_preview_expiry, video_history_parameters, work_history_fields
     from provider_errors import describe_provider_rejection
@@ -195,6 +196,7 @@ CORS(
         "Authorization",
         "X-Billing-Mode",
         "X-Request-Id",
+        "X-Generation-Ticket",
     ],
     supports_credentials=True,
 )
@@ -259,6 +261,8 @@ def access_token_from_request():
 
 
 def optional_authenticated_user(*, report_cookie_errors=False):
+    if g.get("queue_user"):
+        return g.queue_user
     token = access_token_from_request()
     if not token:
         return None
@@ -677,7 +681,7 @@ def _supabase_file_paths(prefix="posterflow/"):
             offset += len(objects)
 
 
-def _supabase_delete(pathnames):
+def _supabase_delete(pathnames, *, allow_missing=False):
     items = [item for item in pathnames if item]
     for start in range(0, len(items), 1000):
         _supabase_storage_request(
@@ -685,6 +689,7 @@ def _supabase_delete(pathnames):
             f"/object/{quote(SUPABASE_STORAGE_BUCKET, safe='')}",
             headers={"Content-Type": "application/json"},
             json={"prefixes": items[start : start + 1000]},
+            _allow_missing=allow_missing,
         )
 
 
@@ -1508,7 +1513,7 @@ def clear_all_stored_images():
 
     if os.path.isdir(SAVE_FOLDER):
         for entry in os.listdir(SAVE_FOLDER):
-            if entry == ".gitkeep":
+            if entry in (".gitkeep", account_avatars.LOCAL_FOLDER):
                 continue
             path = os.path.join(SAVE_FOLDER, entry)
             if os.path.isdir(path):
@@ -1899,6 +1904,9 @@ def is_admin_account(user_id, profile):
     return user_id in ADMIN_USER_IDS or profile.get("role") == "admin"
 
 
+app.register_blueprint(account_avatars.create_blueprint(sys.modules[__name__]))
+
+
 @app.route("/api/account", methods=["GET"])
 def account():
     try:
@@ -1917,8 +1925,10 @@ def account():
 def delete_account():
     try:
         user = require_authenticated_user()
-        SupabaseGateway().delete_user(user.id)
-    except (ProviderError, SupabaseError) as error:
+        gateway = SupabaseGateway()
+        account_avatars.remove(sys.modules[__name__], user.id)
+        gateway.delete_user(user.id)
+    except (ProviderError, SupabaseError, OSError) as error:
         return provider_error_response(as_provider_error(error))
     response = jsonify({"success": True})
     response.delete_cookie(AUTH_COOKIE_NAME, path="/", secure=AUTH_COOKIE_SECURE, httponly=True, samesite="Lax")
@@ -3175,17 +3185,26 @@ app.register_blueprint(create_tavern_blueprint(sys.modules[__name__]))
 try:
     from backend.chat_routes import create_chat_blueprint
     from backend.ppt_routes import create_ppt_blueprint
+    from backend.web_reference import create_web_reference_blueprint
 except ModuleNotFoundError:
     from chat_routes import create_chat_blueprint
     from ppt_routes import create_ppt_blueprint
+    from web_reference import create_web_reference_blueprint
 app.register_blueprint(create_chat_blueprint(sys.modules[__name__]))
 app.register_blueprint(create_ppt_blueprint(sys.modules[__name__]))
+app.register_blueprint(create_web_reference_blueprint(sys.modules[__name__]))
 
 try:
     from backend.canvas_ai import create_canvas_ai_blueprint
 except ModuleNotFoundError:
     from canvas_ai import create_canvas_ai_blueprint
 app.register_blueprint(create_canvas_ai_blueprint(sys.modules[__name__]))
+
+if __package__:
+    from . import generation_queue
+else:
+    import generation_queue
+generation_queue.install(sys.modules[__name__])
 
 try:
     from backend.community_routes import create_community_blueprint

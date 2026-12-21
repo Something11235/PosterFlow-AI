@@ -5,7 +5,7 @@ import StudioArt from "./StudioArt";
 import "./studio-home.css";
 import harborCover from "../../lib/spatial/covers/beacon.webp";
 import valleyCover from "../../lib/spatial/covers/valley.webp";
-import { useActiveSource } from "../../lib/taskCenter";
+import { useActiveSource, usePendingStudio } from "../../lib/taskCenter";
 import WorkspaceTopbar from "./WorkspaceTopbar";
 import CreationCanvasFeature from "./CreationCanvasFeature";
 import communityPrint from "./community-print.svg";
@@ -21,6 +21,8 @@ import { defaultSeedance25 } from "../../lib/seedance25";
 import MusicWorkspace from "./MusicWorkspace";
 import { defaultSuno, musicFromProfile } from "../../lib/music";
 import { restoreCommunityMusic } from "../../lib/musicHistory";
+import { useModelBadges } from "../../lib/modelBadges";
+import { orderModels } from "../../lib/modelOrder";
 import { VIDEO_MODELS, MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
 import { requestPpt } from "../../lib/pptProject";
 
@@ -71,9 +73,14 @@ const openUsageNotice = () => window.open("/legal/", "_blank", "noopener,norefer
 const PAGE_TITLES = { chat: "AI 对话", home: "创作总览", community: "作品广场", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
 const PAGE_GROUPS = { community: "社区中心", materials: "资料与工具", models: "资料与工具" };
 export default function StudioWorkspace({ area, onAreaChange, topbarPreference, onStartImage, backgroundImport, onBackgroundImportHandled, username, identity, authHeaders, canvasGenerationContext, authReady, onGuideResourcesChange, session, account, accountLoading, onLogin, onAccountRefresh, musicHistoryRestore, videoHistoryRestore, onMediaDraft, presetLibrary, onImportCompanion, communityAccess, communityPublished, onCommunityPublishedShown, communityImport, onCommunityImportHandled, incoming, onImported, onSpatialLogin }) {
-  const InteractiveStudio = area === "game" ? GameStudio : SceneStudio;
+  const [runningStudios,setRunningStudios]=useState({});
+  function reportRunning(kind,active) {
+    setRunningStudios(current=>({...current,[kind]:active?identity:null}));
+  }
   const keepPpt = useActiveSource("ppt");
   const keepCanvas = useActiveSource("canvas");
+  const pendingGame=usePendingStudio('game');
+  const pendingScene=usePendingStudio('3d');
   const [bgmIntent,setBgmIntent]=useState(null);
   const [bgmImport,setBgmImport]=useState(null);
   const [idea, setIdea] = useState("");
@@ -120,7 +127,8 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
   }, [area, pptRateRetry]);
   const scrollRef = useRef(null);
   const navigate = next => onAreaChange(next);
-  const models = [...MODEL_CATALOG, ...(pptModels || [])];
+  const {order} = useModelBadges();
+  const models = orderModels([...MODEL_CATALOG, ...(pptModels || [])], order);
   const filteredModels = models.filter(model => (modelFilter === "all" || model.area === modelFilter) && `${model.name} ${model.id} ${model.maker || ""} ${model.area}`.toLowerCase().includes(modelSearch.trim().toLowerCase()));
   const showPptStatus = (modelFilter === "all" || modelFilter === "ppt") && pptModels === null;
 
@@ -230,10 +238,17 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
         <footer className="studio-footer"><span>POSTERFLOW — A SPACE FOR YOUR IDEAS.</span><span>图像 · 音乐 · 视频 · 音频 · AI 酒馆</span></footer>
       </div>}
 
-      {(area === "3d" || area === "game") && (authReady ? <Suspense fallback={<div className="studio-page" role="status">正在打开{area === "game" ? "游戏" : " 3D "}创作…</div>}>
-        <InteractiveStudio kind={area} owner={identity} key={identity+area} incoming={incoming} onImported={onImported}
-          admin={account?.is_admin} authHeaders={authHeaders} onLogin={onSpatialLogin} onAccountRefresh={onAccountRefresh}/>
-      </Suspense> : <div className="studio-page" role="status">正在读取账户…</div>)}
+      {["3d","game"].map(kind=>{
+        const visible=area===kind;
+        if(!visible && runningStudios[kind]!==identity && !(kind==='game'?pendingGame:pendingScene))return null;
+        const InteractiveStudio=kind==="game"?GameStudio:SceneStudio;
+        if(!authReady)return visible && <div key={kind} className="studio-page" role="status">正在读取账户…</div>;
+        return <Suspense key={identity+kind} fallback={visible && <div className="studio-page" role="status">正在打开{kind==="game"?"游戏":" 3D "}创作…</div>}>
+          <InteractiveStudio kind={kind} owner={identity} visible={visible} onRunningChange={reportRunning}
+            incoming={visible?incoming:null} onImported={onImported} admin={account?.is_admin} authHeaders={authHeaders}
+            onLogin={onSpatialLogin} onAccountRefresh={onAccountRefresh}/>
+        </Suspense>;
+      })}
       {(area === "chat" || chatVisited) && authReady && <div hidden={area !== "chat"}>
         <Suspense fallback={<div className="studio-page" role="status">正在打开 AI 对话…</div>}>
           <ChatWorkspace admin={account?.is_admin} key={identity} owner={identity} signedIn={Boolean(session?.user?.id)} authHeaders={authHeaders}
@@ -275,7 +290,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
           if (model.area === "ppt") return <PptModelCard key={model.id} model={model} />;
           const Icon = ICONS[model.area];
           return <article className={`studio-model-card studio-tone-${model.area}`} key={model.id}>
-            <div><span className="studio-model-icon"><Icon size={21} /></span><small>{STUDIO_AREAS.find(item => item.id === model.area).short} / {model.maker}</small></div><h2>{model.name}<ModelBadge model={model.id === "nano-banana-2.1" ? "gemini-nano-banana-2.1" : model.id}/></h2><p>{model.summary}</p><footer><span>{model.area === "image" ? <>{model.capability}<span className="mt-1 block leading-relaxed">{model.pricing}</span></> : model.area === "audio" ? "按实际费用结算 · 0.5 积分为一档" : model.area === "music" ? "音乐创作 · 2 积分 / 次" : model.available ? "按实际费用结算 · 0.5 积分为档 · 提交先预留" : "模型预览 · 规划接入"}</span></footer>
+            <div><span className="studio-model-icon"><Icon size={21} /></span><small>{STUDIO_AREAS.find(item => item.id === model.area).short} / {model.maker}</small></div><h2>{model.name}<ModelBadge model={model.id === "nano-banana-2.1" ? "gemini-nano-banana-2.1" : model.id}/></h2><p>{model.summary}</p><footer><span>{model.area === "image" ? <>{model.capability}<span className="mt-1 block leading-relaxed">{model.pricing}</span></> : model.area === "audio" ? model.pricing || "按实际费用结算 · 0.5 积分为一档" : model.area === "music" ? "音乐创作 · 2 积分 / 次" : model.available ? "按实际费用结算 · 0.5 积分为档 · 提交先预留" : "模型预览 · 规划接入"}</span></footer>
           </article>;
         })}</div>
         {showPptStatus && <div className="studio-help" role="status">{pptRateError ? <>PPT 模型定价暂时无法读取。 <button type="button" className="studio-text-button" onClick={() => setPptRateRetry(value => value + 1)}>重试</button></> : "正在读取 PPT 模型定价…"}</div>}

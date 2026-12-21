@@ -27,7 +27,8 @@ test('Free and inspiration workspaces can each start empty and reopen the origin
     assert.deepEqual(copy.project,draft.project);
     assert.equal(copy.modify,true);
     assert.notEqual(copy.id,draft.id);
-    assert.throws(()=>checkProject(kind==='game'?'3d':'game',draft.project));
+    if(kind==='game')assert.equal(checkProject('3d',draft.project),draft.project);
+    else assert.throws(()=>checkProject('game',draft.project));
     assert.throws(()=>checkProject(kind,{...draft.project,other:1}));
   }
 });
@@ -42,6 +43,9 @@ test('Catch truncated or non-self-contained game scripts and invalid scene docum
     assert.throws(()=>scene(bad));
   const maximum=code+'\n//'+'"'.repeat(sourceLimit-Buffer.byteLength(code)-3);
   assert.equal(sourceOf(scene(maximum)),maximum);
+  const file=exportFile('3d',newProject('3d','最大场景',scene(maximum)));
+  assert.equal(importFile('3d',file).project.code,maximum);
+  assert.throws(()=>importFile('3d','字'.repeat(sourceLimit+1)),/3 MiB/);
   assert.throws(()=>scene(maximum.slice(0,-1)+'图'));
   assert.doesNotMatch(blenderContext(scene(code),true),/planet/);
 });

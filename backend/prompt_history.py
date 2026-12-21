@@ -88,6 +88,11 @@ def work_history_fields(row):
                     (key in ("size", "quality", "resolution", "output_format")
                      and isinstance(value, str) and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,40}", value))
                     or (key in ("custom_width", "custom_height", "count") and type(value) is int and 0 < value <= 65535)}
+        if model in ("midjourney-v8.2", "midjourney-niji-8"):
+            if params.get("mj_speed") in ("relax", "fast"):
+                settings["mj_speed"] = params["mj_speed"]
+            if type(params.get("mj_hd")) is bool:
+                settings["mj_hd"] = params["mj_hd"]
         if settings:
             result["parameters"] = settings
     return result

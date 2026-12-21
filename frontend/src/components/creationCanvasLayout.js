@@ -1,13 +1,19 @@
 import { defaultSeedAudio, SEED_AUDIO_MODEL } from "../lib/seedAudio.js";
+import { SEED_TTS_MODEL } from "../lib/audioModels.js";
 
 export const CANVAS_NODE_TYPES = {
   reference: { label: "参考素材", color: "#73d9b7" },
   prompt: { label: "提示词", color: "#c2aaec" },
   image: { label: "生图", color: "#7daaff" },
   video: { label: "视频", color: "#f3b57b" },
-  audio: { label: "音频", color: "#e69ac4" },
+  tts: { label: "语音合成", color: "#f6c978" },
+  audio: { label: "音频生成", color: "#e69ac4" },
   frame: { label: "尾帧", color: "#71ced2" },
 };
+
+export function isCanvasAudioNode(node) {
+  return node?.type === "audio" || node?.type === "tts";
+}
 
 export const NODE_WIDTH = 226;
 export const NODE_HEIGHT = 177;
@@ -19,7 +25,7 @@ export function canvasNodeHeight(type) {
 export function canvasNodeBox(node) {
   // Keep room for the parameter strip, audio controls and prompt counter.
   const generation = node.type === "image" || node.type === "video";
-  const minimumHeight = generation ? 204 : node.type === "audio" ? 168 : 144;
+  const minimumHeight = generation ? 204 : isCanvasAudioNode(node) ? 168 : 144;
   const minimumWidth = generation ? NODE_WIDTH : node.type === "reference" ? 168 : 204;
   const clamp = (value, fallback, min) => Number.isFinite(value) ? Math.min(1600, Math.max(min, value)) : fallback;
   return {
@@ -77,7 +83,8 @@ export function moveCanvasNode(project, id, dx, dy, viewport) {
 
 export function newCanvasNode(type, x, y, title = CANVAS_NODE_TYPES[type].label) {
   return { id: crypto.randomUUID(), type, title, x, y, text: "",
-    ...(type === "audio" && { model: SEED_AUDIO_MODEL, audioValues: defaultSeedAudio() }) };
+    ...(type === "audio" && { model: SEED_AUDIO_MODEL, audioValues: defaultSeedAudio() }),
+    ...(type === "tts" && { model: SEED_TTS_MODEL, audioValues: defaultSeedAudio("tts", SEED_TTS_MODEL) }) };
 }
 
 export function initialCanvasFields(name = "我的分镜项目") {

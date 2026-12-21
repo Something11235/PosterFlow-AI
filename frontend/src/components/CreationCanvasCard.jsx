@@ -6,21 +6,23 @@ import { Aperture, ArrowRight, AudioLines, CircleAlert, Film, LoaderCircle, More
   Plus, ScanLine, Sparkles, X } from "lucide-react";
 import useCanvasNodeMedia from "./useCanvasNodeMedia";
 import { canvasAudioModelName, canvasAudioValues } from "../lib/creationCanvasAudio";
-import { CANVAS_NODE_TYPES } from "./creationCanvasLayout";
+import { CANVAS_NODE_TYPES, isCanvasAudioNode } from "./creationCanvasLayout";
 import { CANVAS_ICONS } from "./creationCanvasIcons";
 import CanvasNodeParameters from "./CanvasNodeParameters";
+import CanvasImageChoices from "./CanvasImageChoices";
 import CanvasReferenceContent from "./CanvasReferenceContent";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
 import ModelPicker from "./ModelPicker";
+import WebReference from "./WebReference";
 
 import CanvasTimelineMedia from "./CanvasTimelineMedia.jsx";
 import { canvasNodeDownloads } from "../lib/creationCanvasDownloads.js";
 
-function NodeAudioPlayer({owner,projectId,item,onOpen}) {
+function NodeAudioPlayer({owner,projectId,item,onOpen,action}) {
   const url=useCanvasNodeMedia(owner,projectId,item);
   const [duration,setDuration]=useState(0);
   return <div className="cc-node-player">
-    <button type="button" title="打开音频参数" aria-label="打开音频参数" onClick={onOpen}>
+    <button type="button" title={action} aria-label={action} onClick={onOpen}>
       {item.assetId && duration>0 && duration<=180000
         ? <CanvasTimelineMedia audio assetId={item.assetId} scope={{owner,projectId}} endMs={duration}/>
         : <><AudioLines size={18}/><span>{item.label}</span></>}
@@ -31,7 +33,7 @@ function NodeAudioPlayer({owner,projectId,item,onOpen}) {
 }
 
 export default function CreationCanvasCard({
-  node, projectId, owner, position, selected, connectSource, list, quote, inputs, outgoing, staleFrame, menuOpen,
+  node, projectId, owner, position, selected, connectSource, list, quote, inputs, outgoing, staleFrame, menuOpen, onEdit,
   onSelect, onConnectStart, onConnectEnd, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMenu, onModelChange, onParamChange,
 }) {
   const Icon = CANVAS_ICONS[node.type];
@@ -40,11 +42,14 @@ export default function CreationCanvasCard({
   const [badMedia, setBadMedia] = useState(null);
   const [working, setWorking] = useState(false);
   const [draft, setDraft] = useState(node.text || "");
+  const updateText = text => { setDraft(text); onText(node.id, text); };
   const field = useRef(null);
   const uploader = useRef(null);
   const [expanded, setExpanded] = useState(false);
   const isGeneration = node.type === "image" || node.type === "video";
-  const audioOutputs=node.type==="audio" && node.run?.status==="completed"
+  const speech = node.type === "tts";
+  const audioAction = speech ? "设置语音合成" : "打开音频参数";
+  const audioOutputs=isCanvasAudioNode(node) && node.run?.status==="completed"
     ? canvasNodeDownloads(null,node).filter(item=>item.kind==="audio") : [];
   const audioItem=audioOutputs.find(item=>item.index===node.outputIndex)||audioOutputs[0];
   const isPending = node.run?.status === "pending";
@@ -60,8 +65,9 @@ export default function CreationCanvasCard({
     setWorking(true);
     try { await action(); } finally { setWorking(false); }
   };
-  const cost = quote?.billingMode === "own_key" ? "自带 Key" : Number.isFinite(quote?.credits)
-    ? `预计 ${quote.credits} 积分${node.type === "image" ? " / 张" : ""}` : "";
+  const cost = quote?.billingMode === "own_key" ? (quote.imageCount > 1 ? `${quote.imageCount} 张 · 自带 Key` : "自带 Key") : Number.isFinite(quote?.credits)
+    ? quote.imageCount > 1 ? `${quote.imageCount} 张 · ${quote.credits} 积分`
+      : `预计 ${quote.credits} 积分${node.type === "image" ? " / 张" : ""}` : "";
   const reservation = quote?.reservedCredits > quote?.credits ? `预留 ${quote.reservedCredits} 积分` : "";
   const runLabel = isPending ? "查询原任务" : quote?.needsDuration ? "读取时长" : hasOutput ? "重新生成" : node.type === "image" ? "生成图片" : "生成视频";
   const canReceive = !["reference", "prompt"].includes(node.type);
@@ -85,24 +91,28 @@ export default function CreationCanvasCard({
       title={list ? undefined : "拖动节点，或聚焦后用方向键移动"}>
       <div className="cc-node-icon"><Icon size={15} /></div>
       <h3>{node.title}</h3>
+      {node.type === "prompt" && <WebReference compact plain value={draft} onChange={updateText} maxLength={6000}/>}
+      {node.type === "reference" && <WebReference compact imageOnly disabled={working}
+        onImage={file => act(() => onUpload(node.id, file, true))}/>}
       <button className="cc-more" aria-expanded={menuOpen} aria-label={`${node.title}节点操作`} onClick={() => onMenu(node.id)}><MoreHorizontal size={17} /></button>
     </header>
     <div className="cc-node-contents">
       {node.type === "prompt" ? <textarea ref={field} aria-label="节点提示词" placeholder="描述画面、角色与镜头…" maxLength={6000} value={draft}
-        onChange={e => { setDraft(e.target.value); onText(node.id, e.target.value); }} />
+        onChange={e => updateText(e.target.value)} />
       : node.type === "reference" ? <CanvasReferenceContent node={node} media={media} hasMedia={hasMedia} uploader={uploader} working={working}
         onUpload={file => act(() => onUpload(node.id, file))} onExpand={() => setExpanded(true)} onMediaError={() => setBadMedia(media)} />
-      : audioItem ? <NodeAudioPlayer key={node.run.requestId+"-"+audioItem.id} item={audioItem} owner={owner} projectId={projectId} onOpen={()=>onOpenAudio(node.id)}/>
-      : node.type === "audio" ? <button className="cc-placeholder cc-audio-summary" type="button" onClick={() => onOpenAudio(node.id)}>
-        {isPending ? <LoaderCircle className="cc-spin" size={23}/> : <AudioLines size={26}/>}
+      : audioItem ? <NodeAudioPlayer action={audioAction} key={node.run.requestId+"-"+audioItem.id} item={audioItem} owner={owner} projectId={projectId} onOpen={()=>onOpenAudio(node.id)}/>
+      : isCanvasAudioNode(node) ? <button className="cc-placeholder cc-audio-summary" type="button" onClick={() => onOpenAudio(node.id)}>
+        {isPending ? <LoaderCircle className="cc-spin" size={23}/> : <Icon size={26}/>}
         <strong>{canvasAudioModelName(isPending && node.run.model || canvasAudioValues(node).model)}</strong>
-        <span>{isPending || isFailed ? node.run.message || "任务待确认" : node.run?.outputs?.length ? node.run.outputs.length + " 个结果文件" : "设置配声、翻配或分轨"}</span>
+        <span>{isPending || isFailed ? node.run.message || "任务待确认" : node.run?.outputs?.length ? node.run.outputs.length + " 个结果文件" : speech ? node.audioValues?.prompt?.trim()?.slice(0,48) || (inputs.length ? "已连接提示词，点击选择音色" : "输入朗读文本或连接提示词") : "设置配声、翻配或分轨"}</span>
       </button>
       : quote?.upload ? <div className="cc-upload-progress"><ReferenceUploadProgress progress={quote.upload} /></div>
       : hasMedia && !staleFrame ? displayMedia : <div className={`cc-placeholder cc-placeholder-${node.type}`}>
         {isPending || working ? <LoaderCircle className="cc-spin" size={21} /> : isFailed ? <CircleAlert size={21} /> : node.type === "video" ? <Film size={24} /> : node.type === "frame" ? <ScanLine size={25} /> : <Aperture size={24} />}
         <span>{staleFrame ? "视频已变化，请重新取帧" : badMedia && badMedia === media ? "素材暂时无法预览" : isPreparing ? "准备素材中" : isPending ? "等待原任务结果" : isFailed ? node.run?.message || "生成未完成" : node.type === "video" ? "视频预览" : node.type === "image" ? "分镜预览" : "视频末帧"}</span>
       </div>}
+      <CanvasImageChoices node={node} onEdit={onEdit}/>
       {hasMedia && !staleFrame && (node.type === "image" || node.type === "frame" || (node.type === "reference" && (node.assetKind || "image") === "image")) &&
         <ImageToolButton className="absolute bottom-1.5 right-1.5" source={{ name: node.filename || node.title, url: media }} />}
     </div>
@@ -115,7 +125,7 @@ export default function CreationCanvasCard({
     <footer className="cc-node-footer">
       {node.type === "prompt" ? <><button type="button" title="Prompt Engineering Patterns · ZenStory" onClick={() => onAssist(node.id)}><Sparkles size={13}/>AI 助写 <small>{ASSIST_MODEL_NAME}</small></button><span>{draft.length} / 6000</span></>
       : node.type === "reference" ? <><span title={node.filename}>{node.filename || "参考素材"}</span><button onClick={() => uploader.current?.click()}>{hasMedia ? "替换" : "选择"}</button></>
-      : node.type === "audio" ? <><span>{inputs.length} 个连接输入</span><button className="cc-run" onClick={() => onOpenAudio(node.id)}><AudioLines size={13}/>{node.run ? "查看任务" : "打开音频参数"}</button></>
+      : isCanvasAudioNode(node) ? <><span>{inputs.length} 个连接输入</span><button className="cc-run" onClick={() => onOpenAudio(node.id)}><Icon size={13}/>{node.run ? "查看任务" : audioAction}</button></>
       : isGeneration ? <>{node.type === "video" && node.run?.status === "completed" && <button type="button" title="连接音频节点为视频配声" onClick={() => onVideoAudio(node)}><AudioLines size={13}/>配声</button>}<span title={quote?.error || [cost, reservation, quote?.model].filter(Boolean).join(" · ")}>{quote?.error || reservation || cost || (quote?.needsDuration ? "待核对报价" : stateText)}</span>{isPreparing ? <button className="cc-run"
         onClick={() => onCancel(node.id,node.run.requestId)}><X size={12}/>取消准备</button> : <button className="cc-run" disabled={working || Boolean(quote?.error && !isPending)}
         onClick={() => act(() => onRun(node.id, node.run?.requestId || null, quote))}>{working ? <LoaderCircle className="cc-spin" size={12}/> : <Play size={11} fill="currentColor" />}{runLabel}</button>}</>

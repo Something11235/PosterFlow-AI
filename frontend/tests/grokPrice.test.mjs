@@ -7,7 +7,10 @@ test("Grok uses one text credit or two reference credits with three reference li
   assert.equal(apimartImageModel("grok-imagine-image-2.0").maxReferences, 3);
   assert.equal(imageCreditCost("grok-imagine-image-2.0", 0), 1);
   for (const count of [1, 2, 3]) assert.equal(imageCreditCost("grok-imagine-image-2.0", count), 2);
-  for (const model of IMAGE_MODEL_OPTIONS.filter(m => m.value !== "grok-imagine-image-2.0" && !m.value.startsWith("seedream-") && !m.value.startsWith("gpt-image-2.6-"))) assert.equal(imageCreditCost(model.value, 1), 1);
+  for (const {value} of IMAGE_MODEL_OPTIONS.filter(m => m.value !== "grok-imagine-image-2.0" && !m.value.startsWith("seedream-") && !m.value.startsWith("gpt-image-2.6-"))) {
+    const midjourney = ["midjourney-v8.2", "midjourney-niji-8"].includes(value);
+    assert.equal(imageCreditCost(value, 1), midjourney ? 1.5 : 1, value);
+  }
 });
 test("Nano tiers are one, one-and-half and two, independent of reference count", () => {
   for (const refs of [0, 1, 8]) {
@@ -19,7 +22,7 @@ test("Nano tiers are one, one-and-half and two, independent of reference count",
 });
 test("all image cards describe capabilities without migration or configuration jargon", () => {
   const images = MODEL_CATALOG.filter(model => model.area === "image");
-  assert.equal(images.length, 11);
+  assert.equal(images.length, 13);
   assert.ok(!images.some(model => model.id === 'seedream-5-0-lite'));
   for (const model of images) {
     assert.ok(model.summary && model.capability);

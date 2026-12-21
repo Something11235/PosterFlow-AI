@@ -12,7 +12,7 @@ export default function ProjectPreview({post}) {
     return <p role="alert" className="community-error">这件作品暂时无法预览，请更新页面后重试。</p>;
   }
   if(post.content.mode==='html'||post.content.mode==='three')return <Suspense fallback={<div role="status">正在加载预览…</div>}>
-    <FreeView publicView api={api} title={post.title} data={post.content} cover={post.media_url}/>
+    <FreeView publicView kind={post.kind} api={api} title={post.title} data={post.content} cover={post.media_url}/>
   </Suspense>;
   if(post.kind==='game')return <Suspense fallback={<div role="status">正在加载游戏…</div>}>
     <GameView publicView api={api} data={post.content}/>

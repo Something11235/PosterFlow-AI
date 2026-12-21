@@ -1,3 +1,5 @@
+import { generationFetch } from "./generationQueue.js";
+import { textBalanceMessage } from "./textBilling.js";
 import { acceptPauseResponse, pausedModelMessage } from "./modelBadges.js";
 
 const storeName = "projects";
@@ -241,13 +243,14 @@ export function accessPptProject(owner, update, projectId) {
   });
 }
 
-export function pptChatContext(project, topic, message, slideId, chatId = project.activeChatId) {
+export function pptChatContext(project, topic, message, slideId, chatId = project.activeChatId, webContext) {
   const slides = project.deck?.slides || [];
   const currentSlide = slides.find(slide => slide.id === slideId);
   // Chat accepts sixteen titles. For a longer original, give it the nearby pages.
   const firstTitle = Math.max(0, Math.min(slides.indexOf(currentSlide) - 7, slides.length - 16));
   const nearby = project.originalPptx ? slides.slice(firstTitle, firstTitle + 16) : slides;
   const context = { topic: topic.trim(), message: message.trim(), references: project.references,
+    ...(webContext && { web_context: webContext }),
     deck_title: (project.deck?.title || "").slice(0, 240),
     slide_titles: nearby.map((slide, i) => (slide.title || `第 ${firstTitle + i + 1} 页`).slice(0, 240)),
     slide_text: (currentSlide?.elements || []).filter(el => el.type === "text" && !el.originalLocked).map(el => el.text).join("\n").slice(0, 12000) };
@@ -260,7 +263,23 @@ export function pptChatContext(project, topic, message, slideId, chatId = projec
   for (const turn of session.turns.slice(-20).reverse()) {
     const pair = [{ role: "user", content: turn.message }, { role: "assistant", content: turn.reply }];
     const size = encoder.encode(JSON.stringify(pair)).byteLength;
-    if (size > remaining) break;
+    if (size > remaining) {
+      // Keep a clearly marked tail when even the latest reply cannot fit.
+      // Full turns stay in the local project. Allow for UTF-8 and JSON escapes.
+      if (!history.length) {
+        const marker = "【上次回答过长，仅附末尾节选】\n";
+        pair[1].content = marker;
+        const room = remaining - encoder.encode(JSON.stringify(pair)).byteLength;
+        if (room >= 3) {
+          const tail = turn.reply.slice(-Math.min(16000, Math.floor(room / 3))).replace(/^[\uDC00-\uDFFF]/, "");
+          if (tail.trim()) {
+            pair[1].content += tail;
+            history.push(...pair);
+          }
+        }
+      }
+      break;
+    }
     history.unshift(...pair);
     remaining -= size;
   }
@@ -296,7 +315,7 @@ export function finishPptRequest(project, requestId, result) {
   }
   return { ...project, deck, deckTemplate, deckFont, chatSessions, pending: null,
     lastTask: { id: requestId, at: pending.at, slideId: pending.slideId, action: pending.action, ...(chatId && { chatId }), model: pending.model,
-      status: result.status, billing: result.billing, error: result.error?.message, note: result.note?.message } };
+      status: result.status, billing: result.billing, error: textBalanceMessage(result.error?.code || result.error_code) || result.error?.message, note: result.note?.message } };
 }
 
 export { TEXT_MODEL_NAMES as PPT_MODEL_NAMES } from "./modelBadgeCatalog.js";
@@ -307,29 +326,52 @@ export function isPptPreflightError(error) {
 }
 
 function pptError(data, status) {
-  const error = new Error(data?.error?.message || data?.message || "PPT 服务暂时无法连接，请稍后重试。");
+  const code = data?.error?.code || data?.code;
+  const error = new Error(textBalanceMessage(code) || data?.error?.message || data?.message || "PPT 服务暂时无法连接，请稍后重试。");
   error.status = status;
-  error.code = data?.error?.code || data?.code;
+  error.code = code;
   return error;
+}
+
+// A mid-step stop is terminal for this ID. It must pause the deck and follow
+// the same manual resume path as a failed result, even in an error frame.
+function interruptedPpt(data) {
+  const code = data?.error?.code || data?.code;
+  return ["PPT_BALANCE_EXHAUSTED", "PPT_BUDGET_UNAVAILABLE"].includes(code) ? { status: "failed", error: { code }, billing: data.billing } : null;
 }
 
 async function readPptEvents(response, onFrame) {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let buffer = "";
+  // Up to 4 MiB of validated result plus the request receipt and frame.
+  const maxFrameBytes = 4 * 1024 * 1024 + 64 * 1024;
+  const parts = [];
+  let size = 0;
   try {
     while (true) {
       const { value, done } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done });
-      const lines = buffer.split("\n");
-      buffer = done ? "" : lines.pop();
-      if (buffer.length > 1024 * 1024) throw new Error("生成进度响应过大。");
-      for (const line of lines) {
+      const bytes = value || new Uint8Array();
+      let start = 0;
+      while (start < bytes.length || (done && size)) {
+        const end = bytes.indexOf(10, start);
+        const part = bytes.subarray(start, end < 0 ? bytes.length : end);
+        size += part.length;
+        if (size > maxFrameBytes) throw new Error("生成进度响应过大。");
+        const partial = end < 0 && !done;
+        parts.push(decoder.decode(part, { stream: partial }));
+        if (partial) break;
+        const line = parts.join("");
+        parts.length = size = 0;
+        start = end < 0 ? bytes.length : end + 1;
         if (!line.trim()) continue;
         const event = JSON.parse(line);
         if (event.type === "result" && event.data) return event.data;
-        if (event.type === "error") throw pptError(event, event.status || 503);
-        if (event.type === "progress" || event.type === "element") onFrame(event);
+        if (event.type === "error") {
+          const stopped = interruptedPpt(event);
+          if (stopped) return stopped;
+          throw pptError(event, event.status || 503);
+        }
+        if (event.type === "progress" || event.type === "element") onFrame?.(event);
       }
       if (done) throw new Error("生成进度连接已结束，正在确认结果。");
     }
@@ -346,17 +388,19 @@ export async function requestPpt(path, headers, body, onFrame, signal) {
   if (paused) throw pptError({code:"MODEL_PAUSED",message:paused},423);
   const outbound = new Headers(headers);
   if (body) outbound.set("Content-Type", "application/json");
-  if (onFrame && typeof ReadableStream !== "undefined") outbound.set("Accept", "application/x-ndjson");
-  const response = await fetch("/api/ppt/" + path, {
+  if (body && typeof ReadableStream !== "undefined") outbound.set("Accept", "application/x-ndjson");
+  const response = await generationFetch("/api/ppt/" + path, {
     method: body ? "POST" : "GET",
     headers: outbound, signal,
     body: body ? JSON.stringify(body) : undefined,
     cache: "no-store",
   });
-  if (response.ok && onFrame && response.headers.get("Content-Type")?.split(";")[0].trim() === "application/x-ndjson") {
+  if (response.ok && response.headers.get("Content-Type")?.split(";")[0].trim() === "application/x-ndjson") {
     return readPptEvents(response, onFrame);
   }
   const data = await response.json().catch(() => null);
+  const stopped = interruptedPpt(data);
+  if (stopped) return stopped;
   if (!response.ok || !data) {
     const error = pptError(data, response.status);
     acceptPauseResponse(body?.model, "platform", error);

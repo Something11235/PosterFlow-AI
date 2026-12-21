@@ -1,8 +1,9 @@
 import { usePlatformStatus } from "../lib/modelBadges";
 import PromptAssistButton from "./PromptAssistButton";
-import React, { useRef } from "react";
+import React, { useEffect, useRef } from "react";
 import ImageModelSelect from "./ImageModelSelect";
-import { MAX_REFERENCE_IMAGES, imageResolutionSpec, imageCreditCost } from "../lib/provider";
+import { MAX_REFERENCE_IMAGES, imageResolutionSpec, imageCreditCost, isMidjourney } from "../lib/provider";
+import MidjourneyControls from "./MidjourneyControls";
 import { canvasEditCapability, canvasReferenceError } from "../lib/canvasImageEditing";
 import {
   CheckCircle2,
@@ -16,8 +17,24 @@ import {
   X,
 } from "lucide-react";
 
+function ReferenceThumbnail({ image }) {
+  const thumbnail = useRef(null);
+  useEffect(() => {
+    // Reuse the pixels already decoded by Fabric, even for very large imports.
+    const source = image.getElement();
+    const context = thumbnail.current.getContext("2d");
+    const scale = 80 / Math.max(source.width, source.height);
+    const w = source.width * scale, h = source.height * scale;
+    context.clearRect(0, 0, 80, 80);
+    context.drawImage(source, (80 - w) / 2, (80 - h) / 2, w, h);
+  }, [image]);
+  return <canvas ref={thumbnail} width={80} height={80} aria-hidden="true" className="h-9 w-9 rounded bg-bg-primary" />;
+}
+
 export default function CanvasAiPanel({
   imageModel,
+  mjSettings,
+  onMjSettingsChange,
   resolution = "1K",
   onResolutionChange,
   onImageModelChange,
@@ -31,8 +48,11 @@ export default function CanvasAiPanel({
   onRatioChange,
   onCreateFrame,
   selection,
+  multiSelect,
+  onSetPrimaryImage,
   prompt,
   onPromptChange,
+  onWebImage,
   onInsertMention,
   onPreviewReferences,
   previewBusy,
@@ -94,7 +114,7 @@ export default function CanvasAiPanel({
       </div>
 
       <div className="p-4">
-        <ImageModelSelect model={imageModel} resolution={resolution} referenceCount={isFrameWorkflow ? 0 : Math.max(1, selection.images?.length || 1)} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} disabled={busy} />
+        <ImageModelSelect model={imageModel} mjSpeed={mjSettings?.mj_speed} resolution={resolution} referenceCount={isFrameWorkflow ? 0 : Math.max(1, selection.images?.length || 1)} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} disabled={busy} />
         {resolutionSpec?.resolutions?.length > 1 && !resolutionSpec.automaticResolution && <label className="mb-4 block text-xs text-text-secondary">分辨率<select aria-label="画布图片分辨率" value={resolution} disabled={busy} onChange={event => onResolutionChange?.(event.target.value)} className="mt-2 min-h-10 w-full rounded border border-border-default bg-bg-primary px-2">{resolutionSpec.resolutions.map(tier => <option key={tier} value={tier}>{tier}{billingMode === 'platform' ? ` · ${imageCreditCost(imageModel, isFrameWorkflow ? 0 : 1, tier)} 积分 / 张` : ''}</option>)}</select></label>}
         {editCapability.kind === "disabled" && <p role="alert" className="mb-3 text-xs leading-5 text-gold">当前模型未确认支持局部编辑，已禁用无限画布 AI 功能。切换模型可继续使用，画布内容已保留。</p>}
         <div className="grid grid-cols-2 rounded-md border border-border-subtle bg-bg-primary p-1" role="tablist">
@@ -126,6 +146,10 @@ export default function CanvasAiPanel({
           </button>
         </div>
 
+        {isMidjourney(imageModel) && <fieldset className="mt-3 min-w-0" disabled={busy}>
+          <MidjourneyControls model={imageModel} settings={mjSettings} onChange={onMjSettingsChange} billingMode={billingMode}
+            referenceCount={isFrameWorkflow ? 0 : selection.imageCount + Number(Boolean(selection.annotationCount))}/>
+        </fieldset>}
         {!isFrameWorkflow && <p className="mt-3 text-xs leading-5 text-text-muted" role="status">
           {editCapability.kind === "mask" ? "支持框选或画笔选区编辑；文字与箭头用于说明。模型会尽量保留选区外内容，无法保证像素完全不变。"
             : editCapability.kind === "interactive" ? "支持坐标与手绘标记编辑。矩形或圆形框会用于定位，画笔、箭头与文字会作为标注说明；无法保证其他区域像素完全不变。"
@@ -151,7 +175,7 @@ export default function CanvasAiPanel({
               >
                 {Object.entries(ratios).map(([key, ratio]) => (
                   <option key={key} value={key}>
-                    {ratio.label} · {ratio.width}×{ratio.height}
+                    {ratio.label}{!isMidjourney(imageModel) && ` · ${ratio.width}×${ratio.height}`}
                   </option>
                 ))}
               </select>
@@ -189,7 +213,7 @@ export default function CanvasAiPanel({
                   : "请选择一个 AI 图片框"
                 : selection.image
                   ? selection.imageCount > 1
-                    ? `已选 ${selection.imageCount} 张图，可用 @图1、@图2 指定素材`
+                    ? `已选 ${selection.imageCount} 张图 · @图1 为主图`
                     : "已选重绘原图"
                   : "请选择一张画布图片"}
             </p>
@@ -209,11 +233,17 @@ export default function CanvasAiPanel({
                       : (selection.annotationSource === "nearby" ? "自动关联 " : "同时包含 ") +
                         selection.annotationCount +
                         " 个标注"
-                    : "未检测到邻近标注，仅使用干净原图"
-                  : selection.imageCount > 1
-                    ? "可同时选择多张原图（最多 " + referenceLimit + " 张），并按图1、图2顺序用于 @引用。"
-                    : "选择原图后，可用矩形框、圆形框或画笔标出修改区域，再用 @图1、@图2 指定素材。"}
+                    : "未选中标注，将使用原图"
+                  : "选择原图后，可用矩形框、圆形框或画笔标出修改区域。"}
             </p>
+            {!isFrameWorkflow && referenceLimit > 1 && (
+              <p className="mt-1 text-xs leading-5 text-text-secondary">
+                {multiSelect
+                  ? "多选已开启，依次点选图片，再点取消。"
+                  : <>点击左侧「多选」，或按住 <strong className="text-accent">Ctrl / Shift</strong>（Mac 用 ⌘）依次点选图片。</>}
+                首张为主图。
+              </p>
+            )}
           </div>
         </div>
 
@@ -222,7 +252,12 @@ export default function CanvasAiPanel({
             <label htmlFor="canvas-ai-prompt" className="text-xs font-medium text-text-muted">
               {isFrameWorkflow ? "生成提示词" : "修改要求"}
             </label>
-            <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={isFrameWorkflow ? "画布图框生成提示词" : "画布标注重绘要求"} maxLength={6000} disabled={busy} />
+            <div className="flex flex-wrap items-center gap-2">
+              <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" maxLength={6000} disabled={busy || previewBusy}
+                fieldLabel={isFrameWorkflow ? "画布图框生成提示词" : "画布标注重绘要求"}
+                onImage={isFrameWorkflow || editCapability.kind === "disabled" ? undefined : onWebImage}
+                imageDisabled={selection.imageCount + Number(Boolean(selection.annotationCount)) >= referenceLimit}/>
+            </div>
           </div>
           <textarea
             ref={promptRef}
@@ -237,25 +272,31 @@ export default function CanvasAiPanel({
           {!isFrameWorkflow && selection.images?.length > 0 && (
             <div className="mt-2 rounded-md border border-border-subtle bg-bg-primary/60 p-2">
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-medium text-text-secondary">本次参考图片</p>
+                <p className="text-xs font-medium text-text-secondary">本次参考图片 {selection.imageCount}/{referenceLimit}</p>
                 <span className="text-[11px] text-text-muted">点击插入 @引用</span>
               </div>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 {selection.images.map((image, index) => (
-                  <button
-                    key={image.id || index}
-                    type="button"
-                    onClick={() => insertMention(index + 1)}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border-default bg-bg-secondary px-2.5 text-xs text-text-secondary transition hover:border-accent/55 hover:bg-accent/10 hover:text-text-primary"
-                    title={`在提示词中插入 @图${index + 1}`}
-                  >
-                    <ImageIcon size={14} />
-                    @图{index + 1}
-                    {index === 0 && <span className="text-[10px] text-text-muted">主画面</span>}
-                  </button>
+                  <div key={image.id || index} className="flex flex-col rounded-md border border-border-default bg-bg-secondary text-xs">
+                    <button
+                      type="button"
+                      onClick={() => insertMention(index + 1)}
+                      disabled={busy || previewBusy}
+                      className="flex min-h-11 items-center justify-center gap-2 rounded-md px-1 text-text-primary transition hover:bg-accent/10 hover:text-accent"
+                      title={`在提示词中插入 @图${index + 1}`}
+                    >
+                      <ReferenceThumbnail image={image.raw} />
+                      @图{index + 1}
+                    </button>
+                    {index === 0
+                      ? <span className="flex min-h-11 items-center justify-center text-mint sm:min-h-8">主画面</span>
+                      : <button type="button" disabled={busy || previewBusy} onClick={() => onSetPrimaryImage(image)}
+                          className="min-h-11 rounded-b-md text-accent hover:bg-accent/10 sm:min-h-8"
+                          aria-label={`将 @图${index + 1} 设为主图`}>设为主图</button>}
+                  </div>
                 ))}
               </div>
-              <p className="mt-2 text-[11px] leading-5 text-text-muted">图1是主要画面，其余图片是可引用素材。比如：把 @图2 的人物放到 @图1 的椅子上。</p>
+              {selection.imageCount > 1 && <p className="mt-2 text-[11px] leading-5 text-text-muted">主图始终是 @图1。切换主图后，请核对修改要求中的图片编号。</p>}
             </div>
           )}
           <p className="mt-1 text-right text-xs tabular-nums text-text-muted">{prompt.length}/6000</p>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 export const TaskCenterContext = createContext(null);
-export const taskNames = { image: "图像", video: "视频", music: "音乐", audio: "音频", ppt: "PPT", canvas: "画布" };
+export const taskNames = { image: "图像", video: "视频", music: "音乐", audio: "音频", "3d": "3D 创作", game: "游戏创作", ppt: "PPT", canvas: "画布" };
 const states = ["running", "unknown", "failed", "completed"];
 const terminal = row => row.status === "completed" || row.status === "failed";
 const validId = value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value);
@@ -69,7 +69,7 @@ export function createTaskCenter(owner, env = globalThis) {
   try {
     const json = env.sessionStorage.getItem(cacheKey);
     const saved = json && json.length < 180000 && JSON.parse(json);
-    if (Array.isArray(saved)) for (const item of saved.slice(0, MAX_PER_SOURCE * 6)) {
+    if (Array.isArray(saved)) for (const item of saved.slice(0, MAX_PER_SOURCE * Object.keys(taskNames).length)) {
       if (!validType(item?.source) || item.source === "image" || !Number.isFinite(item.createdAt) || item.createdAt < now - WEEK) continue;
       const row = normalize(item.source, bookmark(item), now);
       if (!row) continue;
@@ -78,7 +78,7 @@ export function createTaskCenter(owner, env = globalThis) {
       groups.set(item.source, group);
     }
   } catch { /* Storage is optional. */ }
-  let state = { rows:mergeCenterRows(groups.values()), open:false, enabled, unseen, notice:null, command:null };
+  let state = { rows:mergeCenterRows(groups.values()), open:false, enabled, unseen, notice:null, command:null, unread:[] };
   const publish = fields => {
     state = { ...state, ...fields };
     for (const fn of listeners) fn();
@@ -88,12 +88,16 @@ export function createTaskCenter(owner, env = globalThis) {
     groups.set(source, group);
     const rows = mergeCenterRows(groups.values());
     let notice = state.notice;
+    let unread=state.unread.filter(key=>rows.some(row=>keyOf(row)===key && terminal(row)));
     if (state.enabled && !state.open) {
       const finished = rows.filter(row => {
         const before = previous.get(keyOf(row));
         return terminal(row) && before && !terminal(before);
       });
-      if (finished.length) notice = { row:finished[0], count:finished.length + (notice?.count || 0) };
+      if (finished.length) {
+        notice = { row:finished[0], count:finished.length + (notice?.count || 0) };
+        unread=[...new Set([...unread,...finished.map(keyOf)])];
+      }
     }
     if (source !== "image") {
       try {
@@ -101,7 +105,7 @@ export function createTaskCenter(owner, env = globalThis) {
         env.sessionStorage.setItem(cacheKey, JSON.stringify(saved));
       } catch { /* An unavailable cache must never block generation. */ }
     }
-    publish({rows, notice});
+    publish({rows, notice, unread});
   }
 
   return {
@@ -112,14 +116,14 @@ export function createTaskCenter(owner, env = globalThis) {
       if (state.unseen) {
         try { env.localStorage.setItem(seenKey, "1"); } catch { /* Session only. */ }
       }
-      publish({open:true, unseen:false, notice:null});
+      publish({open:true, unseen:false, notice:null, unread:[]});
     },
     close: () => publish({open:false}),
     dismiss: () => publish({notice:null}),
     toggle() {
       const enabled = !state.enabled;
       try { env.localStorage.setItem(prefKey, enabled ? "on" : "off"); } catch { /* Session only. */ }
-      publish({ enabled, notice:null });
+      publish({ enabled, notice:null, unread:[] });
     },
     attach(source, callback) {
       handlers.set(source, callback);
@@ -131,19 +135,29 @@ export function createTaskCenter(owner, env = globalThis) {
         if (old?.length) update(source, old.map(detach));
       };
     },
+    async hydrate(source, read) {
+      if (handlers.has(source)) return;
+      const baseline = groups.get(source);
+      const rows = await read();
+      if (rows && !handlers.has(source) && groups.get(source) === baseline) this.sync(source, rows);
+    },
     sync(source, rows) {
       const time = Date.now(), old = groups.get(source) || [];
       const previous = new Map(old.map(row => [row.id, row]));
       const next = rows.map(row => normalize(source, row, previous.get(row?.id)?.createdAt || time)).filter(Boolean);
-      if (source !== "image") {
+      if (!["image", "3d", "game"].includes(source)) {
         const ids = new Set(next.map(keyOf));
         for (const item of old) if (!ids.has(keyOf(item)) && item.createdAt > time - WEEK) next.push(detach(item));
       }
       const group = next.sort((a,b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt - a.createdAt).slice(0, MAX_PER_SOURCE);
       if (JSON.stringify(old) !== JSON.stringify(group)) update(source, group);
     },
-    openProject(source, projectId) {
-      if (!["canvas", "ppt"].includes(source) || !projectId) return;
+    openProject(source, projectId, billing) {
+      if (source === "audio" && projectId) {
+        publish({open:false, notice:null, command:{action:"open", row:{source, id:projectId, billing}}});
+        return;
+      }
+      if (!["canvas", "ppt", "3d", "game"].includes(source) || !projectId) return;
       publish({ open:false, notice:null, command:{ action:"project", row:{source, projectId} } });
     },
     request(action, row) {
@@ -180,4 +194,12 @@ const empty = () => false;
 export function useActiveSource(source) {
   const hub = useContext(TaskCenterContext);
   return useSyncExternalStore(hub?.subscribe || empty, () => hub?.active(source) || false);
+}
+
+// Session bookmarks and the drawer's local project scan can both discover
+// detached requests. Keep only the corresponding workspace alive for recovery.
+export function usePendingStudio(source) {
+  const hub=useContext(TaskCenterContext);
+  return useSyncExternalStore(hub?.subscribe || empty,()=>hub?.getSnapshot().rows.some(
+    row=>row.source===source && row.projectId && !terminal(row)) || false);
 }

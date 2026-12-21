@@ -4,6 +4,7 @@ import { Trash2, Unlink, X } from "lucide-react";
 import { canvasCommunityDraft, canvasNodeDownloads } from "../lib/creationCanvasDownloads";
 import CommunityPublishButton from "./community/CommunityPublishButton";
 import { CanvasDownloadAction } from "./CreationCanvasExport";
+import { isCanvasAudioNode } from "./creationCanvasLayout";
 
 export default function CreationCanvasNodeMenu({ node, project, downloadScope, anchor, board, view, onClose, onDisconnect, onRemove }) {
   const panel = useRef(null);
@@ -75,7 +76,7 @@ export default function CreationCanvasNodeMenu({ node, project, downloadScope, a
     onKeyDown={onKeyDown} onBlur={e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget) && e.relatedTarget !== anchor) onClose(); }}>
     <div className="cc-menu-heading"><b>{node.title}</b><button aria-label="关闭节点操作" onClick={closeAndReturn}><X size={15}/></button></div>
     {canvasNodeDownloads(project, node).map(item => <Fragment key={[item.id, item.assetId, item.key, item.url, node.run?.requestId].join("|")}>
-      {node.type === "audio" && <span className="cc-track-label">{item.label}</span>}
+      {isCanvasAudioNode(node) && <span className="cc-track-label">{item.label}</span>}
       <CanvasDownloadAction item={item} scope={downloadScope}/></Fragment>)}
     {publishDraft && <CommunityPublishButton className="cc-publish" getDraft={() => {
       onClose();

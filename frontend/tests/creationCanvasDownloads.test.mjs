@@ -1,7 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { unzipSync } from "fflate";
-import { canvasBatchDownloads, canvasBackupUrl, canvasNodeDownloads, createCanvasArchive, readCanvasDownload } from "../src/lib/creationCanvasDownloads.js";
+import { canvasBatchDownloads, canvasBackupUrl, canvasCommunityDraft, canvasNodeDownloads, createCanvasArchive, readCanvasDownload } from "../src/lib/creationCanvasDownloads.js";
+import { chooseCanvasImage } from "../src/lib/creationCanvasProject.js";
+
+test("selecting a new image changes the connected and published output while preserving every file for export", () => {
+  const requestId = crypto.randomUUID();
+  const outputs = Array.from({length:4}, (_,i) => ({filename:`image-${i}.png`,assetId:`asset-${i}`}));
+  const image = {id:"node", type:"image", title:"镜头一", assetId:outputs[0].assetId,
+    run: { status:"completed", requestId, outputs, outputIndex:0, ...outputs[0] }};
+  const original = {nodes:[image], edges:[]};
+  const chosen = chooseCanvasImage(original, image.id, requestId, 2);
+  const node = chosen.nodes[0];
+  assert.equal(node.run.assetId, outputs[2].assetId);
+  assert.equal(node.assetId, outputs[2].assetId);
+  assert.equal(node.run.filename, outputs[2].filename);
+  assert.equal(canvasCommunityDraft(node).asset_index, 2);
+  assert.equal(canvasCommunityDraft(image).asset_index, 0);
+  assert.deepEqual(canvasBatchDownloads(chosen).map(item=>item.key), outputs.map(item=>item.filename));
+  assert.throws(() => chooseCanvasImage(chosen, image.id, requestId, 4), /不可用/);
+  assert.throws(() => chooseCanvasImage(chosen, image.id, crypto.randomUUID(), 1), /变化/);
+});
 
 test("only current outputs can be exported, and an extracted tail appears once", () => {
   const video = { id: "v", type: "video", title: "镜头", run: { requestId: "new", status: "completed", url: "https://cdn.example/clip.mp4", lastFrameAssetId: "tail" } };

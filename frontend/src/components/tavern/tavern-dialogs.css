@@ -1,4 +1,4 @@
-.tv-dialog, .tv-context {
+.tv-dialog, .tv-context, .tv-service-config {
   --tv-d-bg: var(--color-bg-secondary, #0f1623);
   --tv-d-surface: var(--color-bg-tertiary, #151f2e);
   --tv-d-deep: var(--color-bg-primary, #090d14);
@@ -105,7 +105,7 @@
 .tv-discard { margin-top: 16px; padding: 14px; border: 1px solid #d6a84f55; background: #d6a84f0b; border-radius: 9px; }
 .tv-discard > p { margin: 0 0 12px; color: #e4c888; font-size: 13px; }
 .tv-discard > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.tv-settings-dialog { width: min(590px, calc(100vw - 32px)); }
+.tv-service-config .tv-language-note { margin: 12px 0; }
 .tv-mode-options { margin: 0 0 23px; padding: 0; border: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .tv-mode-options legend { margin-bottom: 12px; }
 .tv-mode-option { position: relative; display: flex; align-items: center; gap: 10px; padding: 15px 12px; min-height: 84px; background: var(--tv-d-deep); border: 1px solid var(--tv-d-border); border-radius: 10px; cursor: pointer; }
@@ -119,14 +119,6 @@
 .tv-mode-option.is-selected > svg { color: #96bbff; }
 .tv-radio-mark { display: grid; place-items: center; flex: 0 0 auto; margin-left: auto; width: 16px; height: 16px; border: 1px solid #5f7390; border-radius: 50%; }
 .is-selected .tv-radio-mark { background: #3977ea; color: white; border-color: #4f8cff; }
-.tv-platform-info { position: relative; display: flex; gap: 14px; align-items: flex-start; padding: 22px 17px; border: 1px solid var(--tv-d-border-subtle); border-radius: 10px; margin-bottom: 24px; background: var(--tv-d-surface); }
-.tv-provider-monogram { display: grid; place-items: center; width: 45px; height: 45px; border: 1px solid #4f8cff40; border-radius: 12px; color: #96bbff; background: #4f8cff10; flex: 0 0 auto; }
-.tv-platform-info > div { min-width: 0; padding-top: 2px; }
-.tv-platform-info small { font-size: 9px; color: var(--tv-d-muted); letter-spacing: .12em; }
-.tv-platform-info h3 { margin: 6px 0 10px; font-size: 17px; font-weight: 500; line-height: 1.4; padding-right: 42px; }
-.tv-platform-info p { margin: 0; color: var(--tv-d-muted); font-size: 12px; line-height: 1.9; }
-.tv-status-label { position: absolute; right: 14px; top: 16px; padding: 3px 7px; border-radius: 4px; color: #e4c888; border: 1px solid #d6a84f40; font-size: 10px; }
-.tv-platform-pricing-intro { margin-bottom: 13px; }
 .tv-pricing-panel { min-width: 0; margin-bottom: 23px; padding: 17px 18px; border: 1px solid var(--tv-d-border-subtle); border-radius: 10px; background: var(--tv-d-deep); }
 .tv-pricing-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
 .tv-pricing-table caption { margin-bottom: 13px; color: var(--tv-d-secondary); font-size: 13px; font-weight: 500; line-height: 1.6; text-align: left; }
@@ -149,11 +141,6 @@
 .tv-pricing-examples > p { margin: 11px 0 0; color: var(--tv-d-muted); font-size: 10px; line-height: 1.7; }
 .tv-pricing-unavailable { margin: 0 0 24px; padding: 14px 16px; border: 1px dashed #3b4d67; border-radius: 9px; color: #b2c1d6; font-size: 12px; line-height: 1.9; }
 .tv-pricing-example-unavailable { margin: 12px 0 0; color: var(--tv-d-muted); font-size: 11px; line-height: 1.8; }
-.tv-secret-input { display: flex; position: relative; align-items: center; }
-.tv-secret-input > input { padding-right: 48px; }
-.tv-secret-input > button { position: absolute; right: 3px; top: 2px; }
-.tv-service-note { display: flex; align-items: flex-start; gap: 8px; margin: -2px 0 22px; color: var(--tv-d-muted); font-size: 12px; line-height: 1.7; }
-.tv-service-note > svg { flex: 0 0 auto; margin-top: 3px; }
 .tv-two-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .tv-context { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--tv-d-bg); }
 .tv-context-head { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 23px 20px 16px; flex: 0 0 auto; }
@@ -242,10 +229,6 @@
   .tv-radio-mark { margin-left: auto; }
   .tv-mode-option strong { font-size: 13px; }
   .tv-mode-option small { font-size: 11px; }
-  .tv-platform-info { padding: 19px 13px; gap: 10px; }
-  .tv-platform-info h3 { padding-right: 0; font-size: 16px; }
-  .tv-provider-monogram { width: 38px; height: 38px; }
-  .tv-status-label { top: 12px; right: 11px; }
   .tv-pricing-panel { padding: 15px 13px; }
   .tv-pricing-examples { padding: 12px 10px; }
   .tv-pricing-examples dl > div { gap: 8px; }

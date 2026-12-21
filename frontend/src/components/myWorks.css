@@ -78,6 +78,9 @@
   color: #93b6e8; background: #233956; display: grid; place-items: center;
 }
 .mw-thumb[data-kind=music] { background: #332e4e; color: #c5abfb; }
+.mw-thumb[data-kind=audio] { background: #3c283b; color: #ffaacb; }
+.mw-thumb[data-kind="3d"] { background: #253451; color: #a8caff; }
+.mw-thumb[data-kind=game] { background: #1f3a38; color: #86e4bd; }
 .mw-thumb[data-kind=video] { background: #2e3a42; color: #9cddd3; }
 .mw-thumb[data-kind=ppt] { background: #41312c; color: #ffbb8c; }
 .mw-thumb img { width: 100%; height: 100%; min-height: 0; object-fit: cover; }
@@ -125,7 +128,7 @@
   text-align: center; padding: 40px 20px; font-size: 14px; color: var(--mw-dim); line-height: 1.8; }
 .mw-empty strong, .mw-draft strong { color: #d7e3f3; }
 .mw-draft { border: 1px solid #2d3e55; background: #151f30; border-radius: 10px; }
-.mw-draft p { max-width: 28em; }
+.mw-draft p { max-width: min(100%, 28em); overflow-wrap: anywhere; }
 .mw-hint, .mw-problem { color: #a8b9d0; line-height: 1.7; padding: 12px; font-size: 13px; overflow-wrap: anywhere; }
 .mw-detail .mw-hint { background: #14233a; border-radius: 8px; }
 .mw-problem, .mw-flash[role=alert] { color: #ffb597; }

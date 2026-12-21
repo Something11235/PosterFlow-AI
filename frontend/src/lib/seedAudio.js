@@ -1,6 +1,8 @@
+import { generationFetch } from "./generationQueue.js";
 import { clearProfile, readProfile, writeProfile } from './serviceProfiles.js';
 import { sha256 } from 'js-sha256';
-import { DEFAULT_AUDIO_MODEL, getAudioModel } from './audioModels.js';
+import { DEFAULT_AUDIO_MODEL, SEED_TTS_MODEL, getAudioModel } from './audioModels.js';
+import { isSpeechLanguage } from './seedTtsLanguages.js';
 
 export const SEED_AUDIO_MODEL = DEFAULT_AUDIO_MODEL;
 export const SEED_AUDIO_MODES = {reference:'视频配声', text:'文字配音', dubbing:'视频翻配', separate:'音轨分离'};
@@ -57,10 +59,11 @@ export function seedAudioAccess(connection,session) {
   return {needsLogin,needsKey,needsEndpoint,ready:!needsLogin&&!needsKey&&!needsEndpoint};
 }
 export function seedAudioPendingIds(jobs) {
-  return jobs.filter(job=>['submitted','pending','processing','unknown','submission_unknown'].includes(job.status) &&
+  return jobs.filter(job=>job.model===SEED_TTS_MODEL && job.status==='submitting' || ['submitted','pending','processing','unknown','submission_unknown'].includes(job.status) &&
     (!['unknown','submission_unknown'].includes(job.status)||job.provider_task_id)).map(job=>job.request_id);
 }
 export function defaultSeedAudio(mode='reference',model=DEFAULT_AUDIO_MODEL) {
+  if (model===SEED_TTS_MODEL) return {mode:'tts',model,prompt:'',voice_id:'multi_female_tuanzi_v3_uranus_bigtts',speed:1,volume:1,language_code:'auto'};
   return {mode,model,prompt:'',reference_kind:'video',output_format:'mp3',sample_rate:'',speech_rate:0,loudness_rate:0,pitch_rate:0,
     watermark:false,include:['reference','dubbing'].includes(mode)?['video_url']:[],target_language:'zh',dialogue_enhancement:'off',glossaries:[],custom_subtitle:'',voices:[]};
 }
@@ -121,6 +124,13 @@ function range(value,min,max,integer=false) {
 export function buildSeedAudioParameters(values, references=[], {forQuote=false}={}) {
   const v={...defaultSeedAudio(values.mode),...values}, mode=v.mode,model=getAudioModel(values.model??DEFAULT_AUDIO_MODEL);
   if (!model?.available) throw new Error('音频模型不可用，请重新选择。');
+  if (model.id===SEED_TTS_MODEL) {
+    const prompt=String(v.prompt||'').trim();
+    if (mode!=='tts' || references.length) throw new Error('语音合成只接受朗读文本，请移除参考素材。');
+    if (!prompt || Array.from(prompt).length>10000) throw new Error('请输入 1–10000 字的朗读文本。');
+    if (!v.voice_id || !isSpeechLanguage(v.language_code)) throw new Error('请选择合成音色和语言。');
+    return {model:model.id,prompt,voice_id:v.voice_id,speed:range(v.speed,0.5,2),volume:range(v.volume,0.5,2),language_code:v.language_code};
+  }
   if (!Object.hasOwn(SEED_AUDIO_MODES,mode) || !model.modes.includes(mode)) throw new Error('请选择该音频模型支持的任务模式。');
   const generate = mode==='text'||mode==='reference';
   const body={model:model.id,task_type:generate?'generate':mode,output_format:v.output_format,watermark:Boolean(v.watermark)};
@@ -173,6 +183,7 @@ export function buildSeedAudioParameters(values, references=[], {forQuote=false}
 
 export function buildSeedAudioRequest(values,references=[],options={}) {
   const parameters=buildSeedAudioParameters(values,references,options);
+  if (parameters.model===SEED_TTS_MODEL) return {parameters};
   const duration_hints=[], reference_receipts=new Set();
   for (const ref of references) {
     if (!['audio','video'].includes(ref.kind) || !seedAudioUrl(ref.url)) continue;
@@ -195,13 +206,16 @@ export async function readSeedAudioDuration(source,kind,signal) {
 
 export async function fetchSeedAudioQuote(request,{signal}={}) {
   const {quote}=await seedAudioApi('/quote',{body:request,signal});
+  const units=request.parameters?.model===SEED_TTS_MODEL ? quote?.characters : quote?.estimated_duration_ms;
   if (!Number.isFinite(quote?.reserved_credits) || quote.reserved_credits<=0 ||
-      !Number.isSafeInteger(quote.estimated_duration_ms) || quote.estimated_duration_ms<=0) {
+      !Number.isSafeInteger(units) || units<=0) {
     throw new Error('暂未取得有效的音频报价，请重新估算。');
   }
   return quote;
 }
 export async function seedAudioApi(path,{mode='platform',key='',endpoint='',queryTemplate='',authType='bearer',legacy=false,authHeaders={},signal,body,method=body===undefined?'GET':'POST'}={}) {
+  const speech=body?.parameters?.model===SEED_TTS_MODEL;
+  if (speech && mode!=='platform') throw new Error('语音合成仅支持平台积分。');
   const headers=new Headers(authHeaders);
   for (const name of ['X-Music-Api-Key','X-Music-Endpoint','X-Music-Query-Template','X-Music-Auth-Type']) headers.delete(name);
   headers.set('X-Billing-Mode',mode);
@@ -215,9 +229,9 @@ export async function seedAudioApi(path,{mode='platform',key='',endpoint='',quer
     }
   }
   if (body!==undefined) headers.set('Content-Type','application/json');
-  const timeout=AbortSignal.timeout(60000);
-  const response=await fetch('/api/seed-audio'+path,{method,credentials:'include',cache:'no-store',headers,
-    signal:signal?AbortSignal.any([signal,timeout]):timeout,...(body!==undefined?{body:JSON.stringify(body)}:{})});
+  const timeout=speech && path==='/generations' ? 600000 : 60000;
+  const response=await generationFetch('/api/seed-audio'+path,{method,credentials:'include',cache:'no-store',headers,
+    signal,...(body!==undefined?{body:JSON.stringify(body)}:{})},timeout);
   let data;
   try { data=await response.json(); } catch {throw Object.assign(new Error('服务响应暂时无法确认，请通过原任务编号查询。'),{status:response.status,submission_unknown:method==='POST'});}
   if (!response.ok || data.error) throw Object.assign(new Error(typeof data.error==='string'?data.error:'音频请求未完成，请稍后重试。'),

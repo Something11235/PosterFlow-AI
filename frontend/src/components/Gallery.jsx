@@ -1,3 +1,4 @@
+import { imageResolutionSpec } from "../lib/provider";
 import ImageToolButton from "./ImageToolButton";
 import PromptAssistButton from "./PromptAssistButton";
 import React, { useState } from "react";
@@ -23,6 +24,7 @@ import { imageRefundError } from "../lib/imageRefund";
 import { imageAuthNeedsRefresh, imageAuthRefreshHint, imageDiagnosticText, imageFailureTitle, referenceNetworkInterrupted, referenceNetworkRetryHint } from "../lib/imageGenerationError";
 
 export default function Gallery({
+  mjActions = [], onMjAction,
   images,
   isGenerating,
   error,
@@ -58,18 +60,19 @@ export default function Gallery({
   const [modifyText, setModifyText] = useState("");
 
   const hasImages = images.length > 0;
+  const resultModel = imageResolutionSpec(providerModel);
   const visibleDownloadError = hasImages && downloadError?.filenames?.some(filename => images.some(image => image.filename === filename)) ? downloadError : null;
 
   return (
     <div className="surface flex min-h-0 flex-1 flex-col rounded-lg">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
         <div className="min-w-0 flex-[1_1_18rem]">
-          <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
+          <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
             <ImagePlus size={17} className="text-accent" />
             生成画廊
             {hasImages && (
               <span className="rounded-md bg-bg-elevated px-2 py-0.5 text-xs font-medium text-text-muted">
-                {images.length} 张
+                {resultModel?.fixedCount === images.length ? `${resultModel.label} · 固定生成 ${images.length} 张` : `${images.length} 张`}
               </span>
             )}
           </div>
@@ -247,6 +250,17 @@ export default function Gallery({
                     </div>
                   </div>
                   <div className="px-3 pb-3">
+                    {mjActions.length > 0 && <details className="mb-2 rounded-lg border border-accent/25 bg-accent/5 text-xs">
+                      <summary className="cursor-pointer px-3 py-3 font-semibold text-accent">Midjourney · 变体{mjActions.some(a=>a.count===1) && "与放大"}</summary>
+                      <div className="grid grid-cols-2 gap-2 px-2 pb-2">
+                        {mjActions.map(action=><button type="button" key={action.id}
+                          className="min-h-11 rounded-md border border-border-default bg-bg-primary px-1 py-2 text-text-secondary hover:border-accent hover:text-accent"
+                          onClick={()=>onMjAction(action,index+1)}>
+                          <span className="block font-medium">{action.label}</span>
+                          <span className="mt-1 block text-text-muted">{action.count} 张 · {billingMode==="platform" ? action.credits+" 积分" : "自带 Key"}</span>
+                        </button>)}
+                      </div>
+                    </details>}
                     {requestId && billingMode === "platform" && <CommunityPublishButton draft={{kind:"image", source_id:requestId, asset_index:index, title:currentPrompt?.slice(0,60)}} />}
                     <BackupImageDownload filename={img.filename} authenticated={authenticated} authHeaders={authHeaders} />
                     <p className="mt-2 text-xs leading-5 text-text-muted">若网络不佳或下载失败，请点击“备用下载”。</p>

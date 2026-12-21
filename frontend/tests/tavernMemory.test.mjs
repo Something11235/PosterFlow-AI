@@ -110,7 +110,7 @@ test('restoring keeps at most five prior snapshots, can return to no summary, an
 
 test('manual summary sends every eligible source message intact even with an old 12k setting', () => {
   const source = session(84, { contextChars: 12000 });
-  source.messages[0] = { ...source.messages[0], role: 'assistant', content: '文'.repeat(65536) };
+  source.messages[0] = { ...source.messages[0], role: 'assistant', content: '文'.repeat(262144) };
   const plan = planTavernSummary(character, source, { force: true });
   assert.equal(plan.sourceCount, 80);
   assert.equal(plan.throughMessageId, source.messages[79].id);

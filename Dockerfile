@@ -3,6 +3,8 @@ WORKDIR /build/frontend
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
+COPY backend/seed_tts_languages.json /build/backend/seed_tts_languages.json
+COPY backend/token_data/deepseek-v4.1.bin /build/backend/token_data/deepseek-v4.1.bin
 RUN npm run build
 
 FROM python:3.12-slim AS runtime

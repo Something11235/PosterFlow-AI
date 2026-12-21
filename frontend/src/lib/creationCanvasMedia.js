@@ -1,4 +1,5 @@
 import { getCanvasAsset } from './creationCanvasProject.js';
+import { isCanvasAudioNode } from '../components/creationCanvasLayout.js';
 import { imageReferenceLimits, prepareReferenceImage, referenceImageName, referenceImageType } from './referenceImage.js';
 import { NANO_BANANA_3 } from './provider.js';
 import { HAPPYWAN } from './happywan.js';
@@ -66,11 +67,13 @@ export async function prepareCanvasReference(file, signal) {
 }
 
 export function canvasInputInfo(input) {
-  if (input.type === 'audio') {
+  if (isCanvasAudioNode(input)) {
     const selected = canvasAudioOutput(input);
     const measured = input.outputDurations?.requestId === input.run?.requestId
       ? input.outputDurations?.values?.[input.run?.outputs?.indexOf(selected)] : null;
-    const duration = selected?.duration_ms || measured;
+    // A TTS task produces a single MP3. Other audio jobs may report the
+    // combined billable time of many stems, which cannot describe one input.
+    const duration = selected?.duration_ms || measured || (input.type === 'tts' && selected && input.run?.duration_ms);
     return { kind: selected?.kind || 'audio', name: selected?.name || 'audio.mp3',
       ...(Number.isSafeInteger(duration) && duration > 0 && { duration_ms: duration }) };
   }
@@ -85,9 +88,14 @@ export function canvasInputInfo(input) {
 export function canvasAudioOutput(node) {
   const outputs = node.run?.status === 'completed' && node.run.outputs;
   if (!Array.isArray(outputs)) return null;
+  if (node.type === 'tts') return outputs.find(item => item.kind === 'audio') || null;
   const selected = outputs[node.outputIndex];
   return selected && ['audio', 'video'].includes(selected.kind) ? selected
     : outputs.find(item => item.kind === 'audio') || outputs.find(item => item.kind === 'video') || null;
+}
+
+export function canvasInputSource(input) {
+  return isCanvasAudioNode(input) ? canvasAudioOutput(input) : input.run || input;
 }
 
 async function fetchRemoteImage(url, maxImageBytes) {
@@ -120,10 +128,10 @@ export async function readCanvasReference(owner, projectId, input, targetKind, m
   if (info.kind === 'text' || targetKind === 'image' && info.kind !== 'image') {
     throw new Error('生图节点只接受图片参考；视频、音频和文档请连接视频节点。');
   }
-  const source = input.type === 'audio' ? canvasAudioOutput(input) : input.run || input;
+  const source = canvasInputSource(input);
   const assetId = source?.assetId;
   let blob = assetId ? await getCanvasAsset(owner, projectId, assetId) : null;
-  const url = remoteUrl(source?.url);
+  const url = input.type === 'tts' && blob?.size ? '' : remoteUrl(source?.url);
   if (!blob?.size && !url) throw new Error(`请先为「${input.title}」添加或生成素材。`);
   const filename = source?.filename || source?.name;
   const urlExt = url && extensions(new URL(url).pathname);

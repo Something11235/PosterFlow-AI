@@ -1,4 +1,5 @@
-import { apimartImageModel, imageResolutionSpec } from "./provider.js";
+import { midjourneyFields } from "./midjourney.js";
+import { isMidjourney, apimartImageModel, imageResolutionSpec } from "./provider.js";
 import { creditUnits } from "./credits.js";
 
 export function imageServiceFor(model, services) {
@@ -21,7 +22,8 @@ export function comparisonRequest(draft, model, id) {
     body:{
       prompt:draft.prompt.trim(), request_id:id, count:1, quality:"auto",
       ...(draft.billingMode === "platform" ? {platform_model:model} : {}),
-      ...(draft.negativeModel === model && draft.negativePrompt.trim() && draft.billingMode === "own_key"
+      ...midjourneyFields(model, draft.mjSettings, draft.referenceFiles?.length),
+      ...(draft.negativePrompt?.trim() && (isMidjourney(model) || (draft.negativeModel === model && draft.billingMode === "own_key"))
         ? {negative_prompt:draft.negativePrompt.trim()} : {}),
       ...(draft.size ? {size:draft.size} : {}),
       ...(draft.size === "custom" ? {custom_width:draft.customSize.width, custom_height:draft.customSize.height} : {}),

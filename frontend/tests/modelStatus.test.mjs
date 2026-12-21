@@ -142,7 +142,7 @@ test('saving manual labels broadcasts only the public values and does not change
   });
   publishModelBadges({revision:4,badges:{suno:'healthy'},updated_by:'private'}, {broadcast:true});
   assert.equal(sent.length,1);
-  assert.deepEqual(Object.keys(sent[0]),['type','revision','badges']);
+  assert.deepEqual(Object.keys(sent[0]),['type','revision','badges','order']);
   assert.equal(sent[0].badges.suno,'healthy');
   channel.onmessage({data:{type:'badges',revision:5,badges:{suno:'down'}}});
   channel.onmessage({data:sent[0]});

@@ -51,12 +51,14 @@ def sse_data(chunks, *, max_event_bytes=None):
 
 
 def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, structured=False,
-                      max_event_bytes=None):
+                      max_event_bytes=None, meter=None, max_content_bytes=None):
     text, size = [], 0
+    limit = max_chars if max_content_bytes is None else max_content_bytes
     final_usage = None
     finished_choice = False
     finish_reason = None
     refused = False
+    preserve_length = structured or meter is not None
     for event in sse_data(chunks, max_event_bytes=max_event_bytes):
         if event is None:
             yield None
@@ -81,18 +83,28 @@ def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, st
                 raise IncompleteStream()
             if structured and (delta.get("refusal") or choice.get("finish_reason") == "content_filter"):
                 refused = True
+            # Some providers report reasoning separately, but bill it as output.
+            # Count it for the budget without retaining or publishing the text.
+            reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+            if meter is not None and isinstance(reasoning, str) and reasoning:
+                final_usage = None
+                finished_choice = False
+                meter.observe_reasoning(reasoning)
             fragment = delta.get("content")
             if fragment is not None and not isinstance(fragment, str):
                 raise IncompleteStream()
             if fragment:
-                fragment.encode("utf-8")
+                encoded = fragment.encode("utf-8")
                 # A counter received before further output is not a final bill.
                 final_usage = None
                 finished_choice = False
-                size += len(fragment)
-                if size <= max_chars and not refused:
+                size += len(fragment) if max_content_bytes is None else len(encoded)
+                if size <= limit and not refused:
                     text.append(fragment)
                     yield fragment
+                elif meter is not None:
+                    # Suppressed output still consumes the provider budget.
+                    meter.observe_reasoning(fragment)
             if choice.get("finish_reason") is not None:
                 finished_choice = True
                 finish_reason = choice["finish_reason"]
@@ -109,17 +121,33 @@ def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, st
     else:
         # Some compatible providers attach the final counts to the terminal
         # choice itself and cleanly close without a separate DONE message.
-        explicit_stop = structured and (refused or finish_reason == "length")
+        explicit_stop = refused or (preserve_length and finish_reason == "length")
         if not finished_choice or (not explicit_stop and normalize_usage(final_usage)["status"] != "confirmed"):
             raise IncompleteStream()
     content = "".join(text)
     usage = normalize_usage(final_usage)
-    if structured and (refused or finish_reason == "length"):
-        return {"content": content if not refused and size <= max_chars else "", "usage": usage, "streaming": True,
+    if max_content_bytes is not None and size > limit:
+        raise invalid_content(usage)
+    if refused or (preserve_length and finish_reason == "length"):
+        return {"content": content if not refused and size <= limit else "", "usage": usage, "streaming": True,
                 "finish_reason": "content_filter" if refused else "length"}
-    if not content.strip() or size > max_chars:
+    if not content.strip() or size > limit:
         raise invalid_content(usage)
     return {"content": content, "usage": usage, "streaming": True}
+
+
+def map_deltas(work, transform=None):
+    """Keep the final record and publish only events allowed by the downstream API."""
+    try:
+        while True:
+            try:
+                fragment = next(work)
+            except StopIteration as completed:
+                return completed.value
+            if transform is not None:
+                yield from transform(fragment)
+    finally:
+        work.close()
 
 
 def run_without_deltas(work):
@@ -132,13 +160,18 @@ def run_without_deltas(work):
     raise RuntimeError("unexpected delta in a non-streaming request")
 
 
-def stream_response(work, error_payload, finish_on_disconnect, *, delta_packet=None, result_packet=None):
+def tavern_json(data):
+    # Preserve UTF-8 instead of doubling long Chinese replies with ASCII escapes.
+    return Response(json.dumps(data, ensure_ascii=False, separators=(",", ":")), mimetype="application/json")
+
+
+def stream_response(work, error_payload, finish_on_disconnect, *, delta_packet=None, result_packet=None, json_response=jsonify):
     # Start the upstream while Flask still handles HTTP errors normally. A
     # provider returning ordinary JSON (or an idempotent replay) needs no stream.
     try:
         first = next(work)
     except StopIteration as completed:
-        return jsonify(completed.value)
+        return json_response(completed.value)
 
     def encode(packet):
         return (json.dumps(packet, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")

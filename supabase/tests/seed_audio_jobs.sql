@@ -15,9 +15,9 @@ begin
     on conflict(user_id) do update set balance=excluded.balance;
   -- Reserve using each input estimate, settle using actual usage, and keep the first quote on retries.
   for pricing in select * from (values
-    ('generate','text',5000,'text',0.5,3.5),('generate','reference',28000,'text',2,3.5),
-    ('generate','reference-video',10000,'media',3.5,20),('dubbing','dubbing',30000,'media',7,13.5),
-    ('separate','separate',120000,'stems',2.5,1.5)) as p(task,kind,ms,basis,held,one_minute) loop
+    ('generate','text',5000,'text',0.30,3.35),('generate','reference',28000,'text',1.55,3.35),
+    ('generate','reference-video',10000,'media',3.35,19.90),('dubbing','dubbing',30000,'media',6.65,13.30),
+    ('separate','separate',120000,'stems',2.25,1.15)) as p(task,kind,ms,basis,held,one_minute) loop
     rid:=gen_random_uuid();
     response:=public.begin_seed_audio_job(own,uid,rid,'platform',pricing.task,repeat('a',64),pricing.kind,pricing.ms,pricing.basis,pricing.held);
     assert (response->>'ok')::boolean and (response->'job'->>'reserved_credits')::numeric=pricing.held;
@@ -41,20 +41,20 @@ begin
     assert (select balance=initial_balance from public.credit_accounts where user_id=uid);
   end loop;
   rid:=gen_random_uuid();
-  response:=public.begin_seed_audio_job(own,uid,rid,'platform','dubbing',repeat('c',64),'dubbing',10000,'media',2.5);
+  response:=public.begin_seed_audio_job(own,uid,rid,'platform','dubbing',repeat('c',64),'dubbing',10000,'media',2.25);
   perform public.apply_seed_audio_job(own,rid,'submission_unknown');
   update public.seed_audio_jobs set last_checked_at=null where owner_scope=own and request_id=rid;
   response:=public.apply_seed_audio_job(own,rid,'checked');
   assert response->'job'->>'last_checked_at' is not null and response->'job'->>'status'='submission_unknown';
-  assert (select balance=initial_balance-2.5 from public.credit_accounts where user_id=uid);
+  assert (select balance=initial_balance-2.25 from public.credit_accounts where user_id=uid);
   perform public.apply_seed_audio_job(own,rid,'failed',null,'UPSTREAM_DECLINED');
   perform public.apply_seed_audio_job(own,rid,'failed');
   assert (select balance=initial_balance from public.credit_accounts where user_id=uid);
   rid:=gen_random_uuid();
-  response:=public.begin_seed_audio_job(own,uid,rid,'platform','separate',repeat('d',64),'separate',30000,'stems',1);
+  response:=public.begin_seed_audio_job(own,uid,rid,'platform','separate',repeat('d',64),'separate',30000,'stems',0.60);
   response:=public.apply_seed_audio_job(own,rid,'completed',null,null,0.38,360000);
-  assert response->'job'->>'billing_status'='settled' and (response->'job'->>'charged_credits')::numeric=8.5;
-  initial_balance:=initial_balance-8.5;
+  assert response->'job'->>'billing_status'='settled' and (response->'job'->>'charged_credits')::numeric=8.4;
+  initial_balance:=initial_balance-8.4;
   rid:=gen_random_uuid();
   perform public.begin_seed_audio_job('guest-opaque',null,rid,'own_key','separate',repeat('e',64),'separate',null,null,null);
   response:=public.apply_seed_audio_job(own,rid,'completed');
@@ -67,7 +67,7 @@ begin
     values(own,uid,rid,repeat('b',64),'platform','reserved','generate','reference-video',
            '{"version":1,"usd_per_minute":0.90,"usd_cny":7,"credit_cny":0.38,"markup":1.2,"max_billable_minutes":6}',119.5);
   update public.credit_accounts set balance=balance-119.5 where user_id=uid;
-  response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('b',64),'reference-video',10000,'media',3.5);
+  response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('b',64),'reference-video',10000,'media',3.35);
   assert (response->>'existing')::boolean and (response->'job'->>'reserved_credits')::numeric=119.5;
   response:=public.apply_seed_audio_job(own,rid,'completed',null,null,null,10000);
   assert (response->'job'->>'charged_credits')::numeric=3.5;
@@ -80,27 +80,27 @@ begin
   response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'reference-video',10000,'text',3.5);
   assert response->>'code'='INVALID_AUDIO_ESTIMATE';
   response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'reference-video',10000,'media',119.5);
-  assert response->>'code'='AUDIO_QUOTE_CHANGED' and (response->>'reserved_credits')::numeric=3.5;
+  assert response->>'code'='AUDIO_QUOTE_CHANGED' and (response->>'reserved_credits')::numeric=3.35;
   assert not exists(select from public.seed_audio_jobs where owner_scope=own and request_id=rid);
   assert (select balance=initial_balance from public.credit_accounts where user_id=uid);
   -- A user with the exact short-clip quote can submit and recover the full hold after failure.
-  update public.credit_accounts set balance=3.5 where user_id=uid;
-  response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'reference-video',10000,'media',3.5);
+  update public.credit_accounts set balance=3.35 where user_id=uid;
+  response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'reference-video',10000,'media',3.35);
   assert (response->>'ok')::boolean and (select balance=0 from public.credit_accounts where user_id=uid);
   perform public.apply_seed_audio_job(own,rid,'failed');
-  assert (select balance=3.5 from public.credit_accounts where user_id=uid);
+  assert (select balance=3.35 from public.credit_accounts where user_id=uid);
   update public.credit_accounts set balance=20 where user_id=uid;
   rid:=gen_random_uuid();
-  response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'reference-video',66000,'media',22);
+  response:=public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'reference-video',66000,'media',21.9);
   assert response->>'code'='INSUFFICIENT_CREDITS';
-  perform public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'text',360000,'text',20);
+  perform public.begin_seed_audio_job(own,uid,rid,'platform','generate',repeat('f',64),'text',360000,'text',19.9);
   response:=public.apply_seed_audio_job(own,rid,'completed',null,null,1,null);
   assert response->'job'->>'billing_status'='awaiting_balance';
   perform public.apply_seed_audio_job(own,rid,'failed');
   update public.credit_accounts set balance=10 where user_id=uid;
   response:=public.apply_seed_audio_job(own,rid,'completed',null,null,12,null);
-  assert (response->'job'->>'charged_credits')::numeric=22.5;
-  assert (select balance=7.5 from public.credit_accounts where user_id=uid);
+  assert (response->'job'->>'charged_credits')::numeric=22.15;
+  assert (select balance=7.75 from public.credit_accounts where user_id=uid);
   assert not has_function_privilege('anon','public.begin_seed_audio_job(text,uuid,uuid,text,text,text,text,bigint,text,numeric)','execute');
   assert not has_table_privilege('authenticated','public.seed_audio_voices','select');
   assert not has_table_privilege('anon','public.seed_audio_jobs','insert');

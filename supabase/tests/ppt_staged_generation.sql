@@ -67,7 +67,10 @@ begin
   assert public.finish_ppt_request(owner_id,finished_id,null,null,'PPT_RESULT_EXPIRED')=settled_page;
   assert (select total_spent=0.0791 and balance=19.9209 from public.credit_accounts where user_id=owner_id);
   assert (select count(*)=2 from public.credit_transactions where user_id=owner_id and type='spend');
-  assert (select count(*)=3 from public.credit_transactions where user_id=owner_id and type='reserve');
+  assert (select count(*)=3 from public.credit_transactions where user_id=owner_id and type='reserve'
+          and metadata->>'incremental' is distinct from 'true');
+  assert (select count(*)=1 from public.credit_transactions where user_id=owner_id and type='reserve'
+          and metadata->>'incremental'='true' and delta=-0.0021);
 
   stats := public.get_admin_ppt_overview(report_date,report_date,owner_id::text)->'metrics';
   assert stats @> '{"requests":3,"generate":0,"outline":1,"page":2,"completed":2,"failed":1,"input_tokens":2000,"output_tokens":500,"credits":0.0791}';

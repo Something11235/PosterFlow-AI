@@ -34,6 +34,7 @@ class TavernTests(unittest.TestCase):
         self.assertFalse(config.json["platform_configured"])
         self.assertTrue(config.json["streaming"])
         self.assertTrue(config.json["own_key_supported"])
+        self.assertEqual(config.json["output_limit"], 393216)
         self.assertFalse(config.json["pricing"]["billing_enabled"])
         self.assertEqual(config.json["pricing"]["precision"], "0.0001")
         self.assertEqual(config.json["pricing"]["rates"], {"input_uncached": "6", "output": "24", "cache_read": "0.12"})
@@ -125,7 +126,8 @@ class TavernTests(unittest.TestCase):
             ({**self.body, "messages": [{"role": "user", "content": " \n "}]}, self.headers, 400),
             ({**self.body, "messages": [{"role": "user", "content": 123}]}, self.headers, 400),
             ({**self.body, "max_tokens": True}, self.headers, 400),
-            ({**self.body, "max_tokens": 4097}, self.headers, 400),
+            ({**self.body, "max_tokens": 393217}, self.headers, 400),
+            ({**self.body, "model": "gpt-6.2-sol", "max_tokens": 128001}, self.headers, 400),
             ({**self.body, "temperature": -1}, self.headers, 400),
             ({**self.body, "temperature": 10 ** 1000}, self.headers, 400),
             ({**self.body, "model": "bad model"}, self.headers, 400),
@@ -136,6 +138,39 @@ class TavernTests(unittest.TestCase):
                 with self.subTest(body=str(body)[:100], headers=list(headers)):
                     self.assertEqual(self.client.post("/api/tavern/chat", json=body, headers=headers).status_code, expected)
             submit.assert_not_called()
+
+    def test_own_service_keeps_its_default_and_accepts_larger_explicit_limits(self):
+        params = {key: value for key, value in self.body.items() if key != "max_tokens"}
+        self.assertEqual(tavern.build_chat_request(params)["max_tokens"], 1024)
+        for model, limit in (("gpt-6.3-astra", 128000), ("gpt-6.2-sol", 128000),
+                             ("deepseek-v4.1-flash", 393216), ("custom", 393216)):
+            body = {**params, "model": model, "max_tokens": limit}
+            self.assertEqual(tavern.build_chat_request(body)["max_tokens"], limit)
+            with self.assertRaises(tavern.TavernError):
+                tavern.build_chat_request({**body, "max_tokens": limit + 1})
+
+    def test_long_utf8_json_and_sse_obey_content_not_cumulative_framing_size(self):
+        text = "文" * (1024 * 1024)
+        connection = self.transport(payload={"choices": [{"message": {"content": text}}]})
+        self.assertEqual(self.call_transport(connection)[0]["content"], text)
+        # JSON buffering is bounded, but a stream may contain substantially
+        # more than 8 MiB of framing and metadata over many small events.
+        frames = [{"choices": [{"delta": {"content": part}}], "meta": "x" * 65536}
+                  for part in [text[:8192]] * 128]
+        frames += [{"choices": [{"finish_reason": "stop"}]},
+                   {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 393216}}]
+        transport = self.transport()
+        source = transport.getresponse.return_value
+        source.getheader.return_value = "text/event-stream"
+        source.isclosed.side_effect = None
+        source.isclosed.return_value = False
+        source.read1.side_effect = [("data: " + json.dumps(frame) + "\n\n").encode() for frame in frames]
+        with patch.object(tavern, "resolve_public_host", return_value=["8.8.8.8"]), patch.object(tavern, "PinnedConnection", return_value=transport):
+            response = self.client.post("/api/tavern/chat", json={**self.body, "max_tokens": 393216},
+                                        headers={**self.headers, "Accept": "application/x-ndjson"})
+            final = json.loads(response.data.splitlines()[-1])
+            self.assertEqual((final["type"], final["content"], final["usage"]["output_tokens"]), ("done", text, 393216))
+        transport.request.assert_called_once()
 
     def test_context_larger_than_all_previous_limits_reaches_provider_unchanged(self):
         messages = [{"role": "user" if i % 2 == 0 else "assistant", "content": str(i)} for i in range(150)]
@@ -214,7 +249,7 @@ class TavernTests(unittest.TestCase):
     def test_redirect_error_empty_and_timeout_do_not_retry_or_expose_details(self):
         cases = [self.transport(status=302), self.transport(status=503, raw=b"synthetic-secret private-url"),
                  self.transport(payload={"choices": []}), self.transport(raw=b"not json synthetic-secret"),
-                 self.transport(raw=b"x" * (tavern.MAX_RESPONSE_BYTES + 1))]
+                 self.transport(raw=b"x" * (tavern.TAVERN_MAX_RESPONSE_BYTES + 1))]
         timeout = self.transport()
         timeout.getresponse.side_effect = TimeoutError("synthetic-secret https://private.invalid")
         cases.append(timeout)
@@ -252,7 +287,7 @@ class TavernTests(unittest.TestCase):
     def test_invalid_reply_preserves_actual_usage_without_exposing_private_response(self):
         raw_usage = {"prompt_tokens": 100, "completion_tokens": 10, "total_tokens": 110,
                      "completion_tokens_details": {"reasoning_tokens": 10}, "private": "never-expose"}
-        for content in [None, "", "  ", [], "x" * (tavern.MAX_RESPONSE_CHARS + 1)]:
+        for content in [None, "", "  ", [], "x" * (tavern.MAX_REPLY_BYTES + 1), "文" * 1048576 + "x"]:
             with self.subTest(content_type=type(content).__name__):
                 connection = self.transport(payload={"choices": [{"message": {
                     "content": content, "reasoning_content": "private reasoning"}, "finish_reason": "length"}],
@@ -308,15 +343,17 @@ class TavernTests(unittest.TestCase):
         timer = Mock()
         callback = []
         def timer_factory(seconds, function):
-            self.assertGreater(seconds, 0)
-            self.assertLessEqual(seconds, 120)
+            self.assertEqual(seconds, 600)
             callback.append(function)
             return timer
         def blocked_header_read():
             callback[0]()
             raise OSError("synthetic transport closed")
         connection.getresponse.side_effect = blocked_header_read
-        with patch.object(tavern.threading, "Timer", side_effect=timer_factory), self.assertRaises(tavern.TavernError) as caught:
+        # Use an exact tick so deadline subtraction cannot introduce rounding noise.
+        with patch.object(tavern, "time", monotonic=lambda: 1500.0), \
+                patch.object(tavern.threading, "Timer", side_effect=timer_factory), \
+                self.assertRaises(tavern.TavernError) as caught:
             self.call_transport(connection)
         self.assertTrue(caught.exception.uncertain)
         connection.sock.shutdown.assert_called_once_with(socket.SHUT_RDWR)

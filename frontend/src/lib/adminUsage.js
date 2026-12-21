@@ -29,6 +29,9 @@ export function filterUsageRows(rows, state='all', query='') {
 }
 
 const CHAT_ERRORS = {
+  AI_CHAT_BALANCE_EXHAUSTED: '可用积分不足，生成已停止',
+  AI_CHAT_BUDGET_UNAVAILABLE: '暂时无法核对可用积分',
+  AI_CHAT_OUTPUT_LIMIT: '达到单次输出上限',
   AI_CHAT_TIMEOUT: '服务超时',
   AI_CHAT_EVENT_TOO_LARGE: '响应片段过大',
   AI_CHAT_RESPONSE_INTERRUPTED: '回复中断',

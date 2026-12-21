@@ -1,4 +1,5 @@
 import React, {lazy, Suspense, useEffect, useRef, useState} from 'react';
+import { moonMarketPrompt, moonMarketReference, sharedProjectPrompt } from '../../lib/spatial/sharedPrompts.js';
 import { Bookmark, Copy, Download, ExternalLink, EyeOff, Heart, MessageCircle, Send, Trash2, WandSparkles } from 'lucide-react';
 import { COMMUNITY_KINDS, communityDate, communityRequest, communityPostUrl, isCommunityBook, isCommunityMedia, isCommunityProject } from '../../lib/community.js';
 import { AccessControls, Attribution, BookPreview, CommunityDialog, PromptParameters, WorkCover } from './CommunityParts';
@@ -70,6 +71,7 @@ export default function CommunityDetail({id, headers, access, reactions, summary
     window.dispatchEvent(new CustomEvent('posterflow:remix', {detail:data.post}));
     onClose();
   }
+  const projectPrompt = data && isCommunityProject(data.post.kind) ? sharedProjectPrompt(data.post) : '';
   const snapshot = data?.post || (!error && summary);
   const fetchedAt = data?.fetchedAt ?? summaryVersion;
   const post = snapshot && (access.viewer ? reactions.apply(snapshot, fetchedAt) : {...snapshot, liked:false, saved:false, is_mine:false});
@@ -95,6 +97,12 @@ export default function CommunityDetail({id, headers, access, reactions, summary
         <div className="community-detail-heading"><h3>{post.title}</h3><p>{post.author_name} · <time dateTime={post.created_at}>{communityDate(post.created_at)}</time></p></div>
         {post.description && <p className="community-prose">{post.description}</p>}
         <Attribution value={post.attribution}/>
+        {projectPrompt === moonMarketPrompt && <a className="community-project-credit" href={moonMarketReference.href} target="_blank" rel="noopener noreferrer">
+          {moonMarketReference.label} ↗</a>}
+        {projectPrompt && <details className="community-disclosure">
+          <summary>查看公开提示词</summary>
+          <PromptParameters prompt={projectPrompt}/>
+        </details>}
         {!data ? <p role="status" className="community-muted">正在加载作品详情和评论…</p> : isCommunityProject(post.kind)
           ? post.remix && <a className="community-project-credit" href={communityPostUrl(post.remix.id)} target="_blank" rel="noopener noreferrer">
             复刻自 {post.remix.author_name} 的《{post.remix.title}》 ↗</a>

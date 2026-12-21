@@ -62,7 +62,7 @@ export default function PptRegeneratePages({ project, page, locked, onStart }) {
           <button type="button" disabled={!selection.ids.length} onClick={() => setSelection({ ...selection, ids: [] })}>清除选择</button>
         </fieldset>
         <div className="ppt-regenerate-summary"><strong aria-live="polite">{numbers.length > 8 ? `已选中 ${numbers.length} 页` : numbers.length ? (original ? "将修改第 " : "将替换第 ") + numbers.join("、") + " 页" : "请选择至少一页"}</strong>
-          <p>{!original && "技能 · PPT Master　"}{PPT_MODEL_NAMES[selection.model]} 将按页生成，每页按实际 Token 单独结算。其他页面保持原样。</p></div>
+          <p>{!original && "技能 · PPT Master　"}{PPT_MODEL_NAMES[selection.model]} 将按页生成，每页按实际 Token 单独结算，余额不足时自动暂停。其他页面保持原样。</p></div>
         {error && <p role="alert" className="ppt-page-error">{error}</p>}
         <div className="ppt-page-dialog-actions">
           <button type="button" className="ppt-secondary" disabled={saving} onClick={() => setSelection(null)}>取消</button>

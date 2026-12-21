@@ -28,6 +28,24 @@ test("when the standalone media page and canvas report the same run, count and n
   assert.equal(hub.getSnapshot().notice, null);
 });
 
+test("unread results remain on the launcher after the toast expires, until opened or disabled",()=>{
+  const hub=createTaskCenter("one",environment());
+  hub.sync("3d",[job("running")]);
+  hub.sync("3d",[job("completed")]);
+  hub.dismiss();
+  assert.deepEqual(hub.getSnapshot().unread,["3d:request-1"]);
+  hub.sync("game",[job("running")]);
+  hub.sync("game",[job("failed")]);
+  assert.equal(hub.getSnapshot().unread.length,2);
+  hub.open();
+  assert.deepEqual(hub.getSnapshot().unread,[]);
+  hub.close();
+  hub.toggle();
+  hub.sync("audio",[job("running")]);
+  hub.sync("audio",[job("failed")]);
+  assert.deepEqual(hub.getSnapshot().unread,[]);
+});
+
 test("unknown jobs never offer retries and only dispatch once to the ready workspace", () => {
   const hub = createTaskCenter("one", environment());
   hub.sync("audio", [job("unknown")]);

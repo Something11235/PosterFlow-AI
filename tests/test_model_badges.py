@@ -15,19 +15,23 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual({model for model, tag in badges.DEFAULTS.items() if tag == 'hot'},
                          {'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash'})
         self.assertEqual(badges.DEFAULTS['gemini-nano-banana-3'], 'new')
-        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 9)
+        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 12)
+        self.assertEqual(badges.IMAGE_MODEL_IDS[-2:], ('midjourney-v8.2', 'midjourney-niji-8'))
+        self.assertEqual([badges.DEFAULTS[model] for model in badges.IMAGE_MODEL_IDS[-2:]], ['new', 'new'])
         self.assertEqual(badges.DEFAULTS['muse-video-2-ext'], 'new')
         self.assertEqual(badges.VIDEO_MODEL_IDS[0], 'muse-video-2-ext')
         self.assertEqual(badges.DEFAULTS['seed-audio-1.5'], 'new')
+        self.assertEqual(badges.DEFAULTS['doubao-seed-tts-3.0'], 'new')
         with patch.object(badges, 'is_supabase_configured', return_value=False), patch.object(badges, 'SupabaseGateway') as gateway:
             response = self.client.get('/api/model-badges')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json['badges'], badges.DEFAULTS)
+        self.assertEqual(response.json['order'], {})
         gateway.assert_not_called()
 
     def test_music_video_and_legacy_image_reads_preserve_existing_tags(self):
-        self.assertEqual(len(badges.MEDIA_MODEL_IDS),28)
-        self.assertEqual(len(set(badges.MODEL_IDS)),31)
+        self.assertEqual(len(badges.MEDIA_MODEL_IDS),31)
+        self.assertEqual(len(set(badges.MODEL_IDS)),34)
         self.gateway.rpc.return_value={'revision':7,'badges':{model:('new' if model=='gpt-image-2.6-flare' else '') for model in badges.IMAGE_MODEL_IDS}}
         with patch.object(badges,'is_supabase_configured',return_value=True),patch.object(badges,'SupabaseGateway',return_value=self.gateway):
             response=self.client.get('/api/model-badges')
@@ -39,7 +43,8 @@ class ModelBadgeTests(unittest.TestCase):
         self.gateway.rpc.return_value.update(updated_by='private-identifier', updated_at='private-date')
         with patch.object(badges, 'is_supabase_configured', return_value=True), patch.object(badges, 'SupabaseGateway', return_value=self.gateway):
             response = self.client.get('/api/model-badges')
-        self.assertEqual(set(response.json), {'success', 'revision', 'badges'})
+        self.assertEqual(set(response.json), {'success', 'revision', 'badges', 'order'})
+        self.assertEqual(response.json['order'], {})
         self.assertEqual(response.headers['Cache-Control'], 'public, max-age=300')
         self.assertEqual(self.client.post('/api/model-badges', json={}).status_code, 405)
 
@@ -61,6 +66,65 @@ class ModelBadgeTests(unittest.TestCase):
     def post(self, body, **kwargs):
         with patch.object(server, 'require_admin_user', return_value=(self.user, self.gateway)), patch.object(server, 'enforce_rate_limit'):
             return self.client.post('/api/admin/model-badges', json=body, **kwargs)
+
+    def test_read_projects_surviving_models_then_appends_new_models_in_catalog_order(self):
+        stored = {'image': ['retired', 'seedream-5-5', 'seedream-5-5', 'suno', None, []],
+                  'music': ['retired'], 'video': 'bad data', 'unknown': ['private']}
+        self.gateway.rpc.return_value.update(order=stored, health={'suno': 'paused'})
+        expected = {'image': ['seedream-5-5', *(m for m in badges.IMAGE_MODEL_IDS if m != 'seedream-5-5')]}
+        with patch.object(badges, 'is_supabase_configured', return_value=True), \
+                patch.object(badges, 'SupabaseGateway', return_value=self.gateway), \
+                patch.object(server, 'require_admin_user', return_value=(self.user, self.gateway)):
+            public = self.client.get('/api/model-badges').json
+            admin = self.client.get('/api/admin/model-badges').json
+        self.assertEqual(public['health'], {'suno': 'paused'})
+        self.assertEqual(public['order'], expected)
+        self.assertEqual(admin['order'], expected)
+        self.assertNotIn('health', admin)
+
+    def test_combined_save_uses_one_revision_and_returns_all_five_groups(self):
+        order = {group: list(reversed(models)) for group, models in badges.MODEL_GROUPS.items()}
+        self.assertEqual(set(order), {'image', 'music', 'video', 'audio', 'text'})
+        edited = {**badges.DEFAULTS, 'midjourney-niji-8': 'hot'}
+        self.gateway.rpc.return_value = {'ok': True, 'revision': 2, 'badges': edited, 'order': order}
+        response = self.post({'revision': 1, 'badges': edited, 'order': order})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {'success': True, 'revision': 2, 'badges': edited, 'order': order})
+        self.gateway.rpc.assert_called_once_with('update_model_display', {
+            'p_admin': self.user.id, 'p_revision': 1, 'p_badges': edited, 'p_order': order,
+        })
+
+    def test_legacy_save_preserves_order_but_explicit_reset_removes_it(self):
+        body = {'revision': 1, 'badges': badges.DEFAULTS}
+        order = {'music': ['flowmusic', 'suno']}
+        self.gateway.rpc.return_value = {'ok': True, 'revision': 2, 'badges': badges.DEFAULTS, 'order': order}
+        self.assertEqual(self.post(body).json['order'], order)
+        self.assertEqual(self.gateway.rpc.call_args.args[0], 'update_model_badges')
+        self.assertNotIn('p_order', self.gateway.rpc.call_args.args[1])
+        self.gateway.rpc.return_value['order'] = {}
+        for reset in ({}, {'music': ['suno', 'flowmusic']}):
+            self.assertEqual(self.post({**body, 'order': reset}).json['order'], {})
+            self.assertEqual(self.gateway.rpc.call_args.args[0], 'update_model_display')
+            self.assertEqual(self.gateway.rpc.call_args.args[1]['p_order'], {})
+
+    def test_invalid_order_is_rejected_before_any_rpc(self):
+        for order in (None, [], 'image', {'extra': []}, {'music': []}, {'music': 'suno'},
+                      {'music': ['suno']}, {'music': ['suno', 'suno']}, {'music': ['suno', 'seed-audio-1.5']},
+                      {'music': ['suno', 'flowmusic', 'retired']}, {'music': [1, {}]}, {'image': [None]}):
+            with self.subTest(order=order):
+                res = self.post({'revision': 1, 'badges': badges.DEFAULTS, 'order': order})
+                self.assertEqual(res.status_code, 400)
+                self.assertEqual(res.json['code'], 'MODEL_BADGES_INVALID')
+        legacy = {m: badges.DEFAULTS[m] for m in badges.IMAGE_MODEL_IDS}
+        self.assertEqual(self.post({'revision': 1, 'badges': legacy, 'order': {}}).status_code, 400)
+        self.gateway.rpc.assert_not_called()
+
+    def test_combined_save_conflicts_do_not_retry_or_fall_back_to_badges_only(self):
+        self.gateway.rpc.return_value = {'ok': False, 'code': 'MODEL_BADGES_CONFLICT'}
+        result = self.post({'revision': 1, 'badges': badges.DEFAULTS, 'order': {'music': ['flowmusic', 'suno']}})
+        self.assertEqual(result.status_code, 409)
+        self.assertEqual(self.gateway.rpc.call_count, 1)
+        self.assertEqual(self.gateway.rpc.call_args.args[0], 'update_model_display')
 
     def test_invalid_values_ids_revision_and_extra_fields_never_write(self):
         for body in [None, {}, {'revision': True, 'badges': badges.DEFAULTS}, {'revision': 0, 'badges': badges.DEFAULTS}, {'revision': 1, 'badges': {}}, {'revision': 1, 'badges': {**badges.DEFAULTS, 'unknown': 'hot'}}, {'revision': 1, 'badges': {**badges.DEFAULTS, badges.MODEL_IDS[0]: '<script>'}}, {'revision': 1, 'badges': badges.DEFAULTS, 'price': 0}]:
@@ -98,6 +162,14 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual(self.post({'revision': 2, 'badges': old}).json['badges'], changed)
         self.assertEqual(self.gateway.rpc.call_args.args[1]['p_badges'], changed)
         self.assertEqual(self.post({'revision': 3, 'badges': {**changed, 'suno': 'paused'}}).status_code, 400)
+
+    def test_pre_midjourney_tts_admin_preserves_explicit_choices(self):
+        current = {**badges.DEFAULTS, 'midjourney-v8.2': '', 'midjourney-niji-8': 'hot', 'doubao-seed-tts-3.0': ''}
+        previous = {key: value for key, value in current.items() if key not in (*badges.MIDJOURNEY_IDS, badges.SEED_TTS_MODEL)}
+        self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
+                                        {'ok': True, 'revision': 9, 'badges': current}]
+        self.assertEqual(self.post({'revision': 8, 'badges': previous}).status_code, 200)
+        self.assertEqual(self.gateway.rpc.call_args.args[1]['p_badges'], current)
 
     def test_foreign_origin_never_writes(self):
         response = self.post({'revision': 1, 'badges': badges.DEFAULTS}, headers={'Origin': 'https://untrusted.invalid'})

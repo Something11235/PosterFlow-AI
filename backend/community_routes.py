@@ -31,8 +31,8 @@ KINDS = sources.MEDIA | {'character','worldbook','prompt', *spatial.KINDS}
 COOKIE = 'community_local_session'
 ACCOUNTS = {'creator': '本地创作者', 'reader': '本地读者', 'admin': '本地管理员'}
 MAX_BODY = 384 * 1024
-# A source file with many quotes or backslashes can double on JSON encoding.
-MAX_SOURCE_BODY = 2 * spatial.SOURCE_BYTES + 210000 + 16 * 1024
+# Allow JSON escaping, the cover and metadata for up to 100 UTF-8 file names.
+MAX_SOURCE_BODY = 2 * spatial.SOURCE_BYTES + 210000 + 48 * 1024
 PARAMETERS = set('size custom_width custom_height count quality strength aspect_ratio resolution style seed version duration length bpm generate_audio return_last_frame nsfw_check draft output_format watermark omni_reference_task_type generation_type task audio safety_tolerance custom instrumental negative_tags operation auto_lyrics style_weight weirdness_constraint audio_weight vocal_gender variety audio_format web_search'.split())
 BOOK_FIELDS = set('name description version entries extensions'.split())
 ENTRY_FIELDS = set('id uid key keys keysecondary secondary_keys name comment content constant selective order insertion_order enabled disable position extensions'.split())
@@ -178,7 +178,7 @@ def public_book_file(post_id, kind, title, content, credit):
 
 def publication(raw):
     if isinstance(raw, dict) and raw.get("kind") in spatial.KINDS:
-        checked_object(raw, {"kind", "title", "description", "content", "request_id", "cover", "remix_of"})
+        checked_object(raw, {"kind", "title", "description", "content", "request_id", "cover", "remix_of", "public_prompt"})
         kind = raw["kind"]
         try:
             document = spatial.check_project(kind, raw.get("content"))
@@ -188,11 +188,18 @@ def publication(raw):
             cover = prepare_jpeg(cover)
         except (TypeError, ValueError, RecursionError):
             raise invalid("请从工作台发布有效的工程和预览图。") from None
-        return dict(kind=kind, request_id=identifier(raw.get("request_id")),
+        item = dict(kind=kind, request_id=identifier(raw.get("request_id")),
                     title=text_field(raw.get("title"), 120, "标题", required=True),
                     description=text_field(raw.get("description", ""), 1600, "简介"),
                     content=document, cover=cover,
                     remix_of=identifier(raw["remix_of"]) if "remix_of" in raw else None)
+        # Keep the original request fingerprint when no prompt is shared.
+        if "public_prompt" in raw:
+            prompt = text_field(raw["public_prompt"], 32000, "提示词")
+            validate_document_values(prompt)
+            if prompt:
+                item["prompt"] = prompt
+        return item
     checked_object(raw, {'kind','title','description','prompt','model','parameters','content','attribution',
                          'request_id','source_id','asset_index'})
     kind = raw.get('kind')
@@ -363,8 +370,7 @@ def create_community_blueprint(server):
             raise invalid('请提交 JSON 对象。')
         if len(request.get_data()) > MAX_BODY:
             content = raw.get('content')
-            if (raw.get('kind') not in spatial.KINDS or not isinstance(content, dict)
-                    or content.get('mode') != spatial.FORMATS[raw['kind']]):
+            if not isinstance(content, dict) or not spatial.source_format(raw.get('kind'), content.get('mode')):
                 raise CommunityError('CONTENT_TOO_LARGE','发布内容超过限制。',413)
         return raw
 

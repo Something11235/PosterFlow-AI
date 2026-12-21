@@ -81,7 +81,8 @@ class StagedDocumentTests(unittest.TestCase):
         self.assertIn("json", messages[0]["content"].lower())
         self.assertIn("Roster", messages[0]["content"])
         self.assertNotIn("元素格式为", messages[0]["content"])
-        self.assertLess(bound, prepare("generate", data)[1])
+        self.assertEqual(bound, 128000)
+        self.assertEqual(bound, prepare("generate", data)[1])
         self.assertEqual(result_document("outline", json.dumps(PLAN), "auto", None, []), {"outline": PLAN})
         for invalid in ([PLAN["slides"][0]], [{"title": "标题"}] * 2, [1, 2], [PLAN["slides"][0]] * (MAX_PAGES+1)):
             with self.subTest(invalid=invalid), self.assertRaises(InvalidDocument):
@@ -93,7 +94,7 @@ class StagedDocumentTests(unittest.TestCase):
                 "template": {"accent": "#9AB445"}, "template_source": ref}
         messages, bound, original, selected = prepare("page", data)
         context = json.loads(messages[-1]["content"])
-        self.assertLessEqual(bound, 3500)
+        self.assertEqual(bound, 128000)
         self.assertEqual(context["current_page"], PLAN["slides"][1])
         self.assertEqual(context["slide_titles"], ["研究目标", "轨迹误差"])
         self.assertEqual(context["template"], data["template"])
@@ -169,7 +170,7 @@ class StagedDocumentTests(unittest.TestCase):
         self.assertNotIn("其他页的私有正文", messages[1]["content"])
         self.assertIn("ABLATION_MEAN 17 mm", ctx["references"][0]["text"])
         self.assertIn("不要仅因页码自动生成封面", messages[0]["content"])
-        self.assertEqual(bound, 3000)
+        self.assertEqual(bound, 128000)
         for instruction in ({}, {"instruction": ""}):
             optional = prepare("page", {**data, "regenerate": {"slide": existing, **instruction}})
             self.assertNotIn("instruction", json.loads(optional[0][1]["content"])["regenerate"])

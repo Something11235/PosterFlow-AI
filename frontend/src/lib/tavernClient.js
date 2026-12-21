@@ -1,14 +1,28 @@
+import { generationFetch } from "./generationQueue.js";
+import { textBalanceMessage, textChargeNote } from "./textBilling.js";
 // Credentials are supplied by the caller from session state; never persist here.
 import { normalizeTavernBilling, normalizeTavernUsage } from "./tavernUsage.js";
 
+export const TAVERN_REPLY_BYTES = 3 * 1024 * 1024;
+const MAX_STREAM_FRAME = 8 * 1024 * 1024;
+export const OWN_KEY_DEFAULT_TOKENS = 1024;
 export const DEFAULT_TAVERN_SETTINGS = Object.freeze({
   billingMode: "platform",
   model: "deepseek-v4.1-flash",
   endpoint: "https://api.buytoken.work/v1/chat/completions",
   apiKey: "",
   temperature: 0.8,
-  maxTokens: 1024,
+  maxTokens: 393216,
 });
+export function tavernOutputLimit(model) {
+  return ['gpt-6.3-astra', 'gpt-6.2-sol'].includes(model?.trim()) ? 128000 : DEFAULT_TAVERN_SETTINGS.maxTokens;
+}
+
+function validReply(value) {
+  return typeof value === 'string' && value.length <= TAVERN_REPLY_BYTES && value.trim()
+    && new TextEncoder().encode(value).byteLength <= TAVERN_REPLY_BYTES;
+}
+
 const activeRequests = new Set();
 const validRequestId = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
@@ -20,7 +34,7 @@ function normalizeBillingRequest(value) {
     request_status: ['reserved', 'completed', 'failed', 'unknown'].includes(value.request_status) ? value.request_status : null,
     model: typeof value.model === 'string' ? value.model.slice(0, 128) : '',
     kind: ['summary', 'assist'].includes(value.kind) ? value.kind : 'chat', usage: normalizeTavernUsage(value.usage),
-    content: typeof value.content === 'string' && value.content.length <= 65536 ? value.content : null,
+    content: validReply(value.content) ? value.content : null,
     created_at: typeof value.created_at === 'string' ? value.created_at.slice(0, 50) : '',
     error_code: typeof value.error_code === 'string' ? value.error_code.slice(0, 100) : null,
     ...(validRequestId(value.user_id) ? { user_id: value.user_id.toLowerCase() } : {}) };
@@ -132,6 +146,7 @@ async function readTavernStream(response, onDelta, signal) {
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
   const handleLine = line => {
+    if (line.length > MAX_STREAM_FRAME) throw new Error('Invalid tavern stream frame');
     if (!line.trim()) return null; // Heartbeat.
     const event = JSON.parse(line);
     if (event?.type === 'delta' && typeof event.text === 'string') {
@@ -151,7 +166,7 @@ async function readTavernStream(response, onDelta, signal) {
       buffer += decoder.decode(value, { stream: !done });
       const lines = buffer.split('\n');
       buffer = done ? '' : lines.pop();
-      if (buffer.length > 2 * 1024 * 1024) throw new Error('Invalid tavern stream frame');
+      if (buffer.length > MAX_STREAM_FRAME) throw new Error('Invalid tavern stream frame');
       for (const line of lines) {
         const final = handleLine(line);
         if (final) return final;
@@ -195,9 +210,11 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
     headers.set("X-Tavern-Api-Key", key);
     headers.set("X-Tavern-Endpoint", endpoint.href);
   }
-  const body = JSON.stringify({ billing_mode: mode, model: settings.model || DEFAULT_TAVERN_SETTINGS.model,
+  const model = settings.model || DEFAULT_TAVERN_SETTINGS.model;
+  const maxTokens = settings.maxTokens ?? settings.max_tokens ?? (mode === 'own_key' ? OWN_KEY_DEFAULT_TOKENS : tavernOutputLimit(model));
+  const body = JSON.stringify({ billing_mode: mode, model,
     messages, temperature: settings.temperature ?? 0.8,
-    max_tokens: settings.maxTokens ?? settings.max_tokens ?? 1024,
+    max_tokens: kind === 'chat' ? maxTokens : Math.min(maxTokens, kind === 'summary' ? 2048 : 1024),
     ...(mode === 'platform' ? { request_id: requestId, kind } : {}) });
   // Ephemeral only, without keys: block the same in-flight intent in this page.
   // This does not claim durable/server-wide idempotency or retry unknown calls.
@@ -214,7 +231,7 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
   const abort = () => controller.abort();
   if (signal?.aborted) controller.abort();
   else signal?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(abort, mode === 'platform' ? 180000 : 125000);
+  const timeout = 675000;
   let started = false;
   activeRequests.add(intent);
   try {
@@ -225,10 +242,10 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
       throw error;
     }
     started = true;
-    const response = await fetch("/api/tavern/chat", {
+    const response = await generationFetch("/api/tavern/chat", {
       method: "POST", headers, signal: controller.signal, credentials: "same-origin", cache: "no-store",
       redirect: "error", referrerPolicy: "no-referrer", body,
-    });
+    }, timeout);
     const streamed = response.ok && response.headers.get('Content-Type')?.split(';')[0].trim() === 'application/x-ndjson';
     const data = streamed
       ? await readTavernStream(response, notifyDelta, controller.signal)
@@ -244,10 +261,17 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
         error.request_id = requestId;
         const billing = normalizeTavernBilling(data?.billing);
         if (billing?.request_id === requestId.toLowerCase()) error.billing = billing;
+        const message = textBalanceMessage(error.code);
+        if (message) {
+          error.message = [message, textChargeNote(error.billing)].filter(Boolean).join(" ");
+          if (error.code === "TAVERN_BALANCE_EXHAUSTED" && error.billing?.status === "settled") {
+            error.message += "。可在平台账单中查看已保存的部分回复。";
+          }
+        }
       }
       throw error;
     }
-    if (typeof data.content !== "string" || !data.content.trim()) {
+    if (!validReply(data.content)) {
       const error = new Error('对话服务未返回有效文字，请核对平台账单或服务商记录。');
       error.code = 'TAVERN_RESPONSE_INVALID'; error.submission_unknown = true;
       error.usage = normalizeTavernUsage(data.usage);
@@ -277,7 +301,6 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
     if (mode === 'platform') error.request_id = requestId;
     throw error;
   } finally {
-    clearTimeout(timer);
     activeRequests.delete(intent);
     signal?.removeEventListener("abort", abort);
   }

@@ -127,6 +127,11 @@ test('connection credentials are scoped by account and the current browser tab',
   assert.equal(loadSeedAudioConnection('guest').endpoint,customService.endpoint);
   assert.equal(loadSeedAudioConnection('user-b').mode,'platform');
   assert.equal(loadSeedAudioConnection('user-b').key,'');
+  saveSeedAudioConnection('user-a',{mode:'own_key'},{forgetPrevious:true});
+  const cleared=loadSeedAudioConnection('user-a');
+  assert.equal(cleared.key,'');
+  assert.equal(cleared.mode,'own_key');
+  assert.equal(seedAudioAccess(cleared,{}).ready,false);
 });
 test('signed uploads of local files use the site for signing and completion, and never send credentials with the file',async t=>{
   const old=globalThis.location;globalThis.location=new URL('http://127.0.0.1:4173/');

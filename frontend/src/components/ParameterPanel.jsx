@@ -36,6 +36,7 @@ export default function ParameterPanel({
   mode,
   billingMode = "platform",
   apimartSpec,
+  mjSpeed,
   availableRatios = imageRatioKeys(apimartSpec?.value),
   resolution,
   onResolutionChange,
@@ -187,7 +188,7 @@ export default function ParameterPanel({
         </div>
       </fieldset>
 
-      <fieldset className="mb-4">
+      {!apimartSpec?.fixedCount && <fieldset className="mb-4">
         <legend className="mb-2 text-sm font-medium text-text-secondary">批量生成</legend>
         <div className="grid grid-cols-4 gap-2">
           {[1, 2, 3, 4].filter(value => !apimartSpec || value <= (svgMode ? 1 : apimartSpec.maxCount)).map((value) => (
@@ -206,11 +207,18 @@ export default function ParameterPanel({
             </button>
           ))}
         </div>
-      </fieldset>
+      </fieldset>}
 
       {apimartSpec && <div className="mb-4 space-y-3 rounded-lg border border-accent/25 bg-accent/5 p-3">
         {!apimartSpec.automaticResolution && apimartSpec.resolutions.length > 1 && <label className="block text-xs text-text-secondary">分辨率<select aria-label="图片清晰度" value={resolution} disabled={customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec.value)} onChange={event => onResolutionChange(event.target.value)} className="mt-2 min-h-11 w-full rounded-md border border-border-default bg-bg-primary px-3 text-sm text-text-primary disabled:opacity-50">{apimartSpec.resolutions.filter(value => !svgMode || value !== "4K").map(value => <option key={value} value={value}>{value === "quality" ? "质量模式" : value}</option>)}</select>{customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec.value) && <span className="mt-2 block leading-5 text-text-muted">自定义尺寸按总像素计档：当前按 {priceResolution} 计费。</span>}</label>}
-        <p className="text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "own_key" ? "自带 API Key 不扣网站积分" : `${imageSelectedPricingLabel(apimartSpec.value, referenceCount, priceResolution, outputFormat)}${count > 1 ? `，${count} 张共 ${count * imageCreditCost(apimartSpec.value, referenceCount, priceResolution, outputFormat)} 积分` : ""}`}</p>
+        <p className="text-xs leading-5 text-text-muted" aria-live="polite">
+          {billingMode === "own_key" ? <>
+            {apimartSpec.fixedCount && `固定生成 ${apimartSpec.fixedCount} 张 · `}自带 API Key 不扣网站积分
+          </> : <>
+            {imageSelectedPricingLabel(apimartSpec.value, referenceCount, priceResolution, outputFormat, mjSpeed)}
+            {!apimartSpec.fixedCount && count > 1 && `，${count} 张共 ${count * imageCreditCost(apimartSpec.value, referenceCount, priceResolution, outputFormat)} 积分`}
+          </>}
+        </p>
       </div>}
 
       <div className="rounded-lg border border-border-subtle bg-bg-primary/55 p-3">

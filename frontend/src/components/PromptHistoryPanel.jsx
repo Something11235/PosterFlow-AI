@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Archive, Check, ChevronRight, Download, FolderHeart, Image, ImageOff, Music2, Presentation,
+import { ArrowLeft, AudioLines, Box, Gamepad2, Archive, Check, ChevronRight, Download, FolderHeart, Image, ImageOff, Music2, Presentation,
   RefreshCw, Search, Star, Video, Workflow, X } from "lucide-react";
 import { getLocalWorkBlob, deleteLocalWork, getLocalWorksLocation } from "../lib/localWorksStore";
 import { notifyLocalWorks } from "../lib/localWorksCapture";
@@ -12,7 +12,7 @@ import useWorksLibrary from "./useWorksLibrary";
 import WorkDetails from "./WorkDetails";
 import "./myWorks.css";
 
-const kinds = { image:Image, music:Music2, video:Video, ppt:Presentation, canvas:Workflow };
+const kinds = { image:Image, music:Music2, video:Video, audio:AudioLines, "3d":Box, game:Gamepad2, ppt:Presentation, canvas:Workflow };
 const scopes = { all:"全部", starred:"收藏", local:"本机原件", temp:"临时预览", history:"历史记录", draft:"项目草稿" };
 const defaults = { query:"", scope:"all", type:"", date:"" };
 const clock = new Intl.DateTimeFormat("zh-CN", { timeZone:"Asia/Shanghai", hour12:false, hour:"2-digit", minute:"2-digit" });
@@ -62,10 +62,10 @@ function WorksRow({ owner, row, active, favorite, onStar, onPick, batch, selecte
   </li>;
 }
 
-export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, onClose, onUsePrompt, onOpenImageTasks, onOpenProject }) {
+export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, onClose, onUsePrompt, onOpenImageTasks, onOpenTasks, onOpenProject }) {
   const owner = userId || "guest";
   const modal = useRef(null), list = useRef(null), backup = useRef(null), pending = useRef(null);
-  const { entries, drafts, library, now, cursor, loading, error, warning, draftError, load, refresh } = useWorksLibrary(userId, authHeaders, Boolean(onOpenProject));
+  const { entries, drafts, audio, library, now, cursor, loading, error, warning, draftError, load, refresh } = useWorksLibrary(userId, authHeaders, Boolean(onOpenProject));
   const [filters, setFilters] = useState(defaults);
   const [stars, setStars] = useState(() => readStars(owner));
   const [limit, setLimit] = useState(40);
@@ -74,8 +74,8 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
   const [selection, setSelection] = useState(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
-  const rows = useMemo(() => collectWorks({entries, files:library.files, drafts, imageTasks, guest:!userId}, now),
-    [entries, library.files, drafts, imageTasks, userId, now]);
+  const rows = useMemo(() => collectWorks({entries, files:library.files, drafts, audio, imageTasks, guest:!userId}, now),
+    [entries, library.files, drafts, audio, imageTasks, userId, now]);
   const filtered = useMemo(() => filterWorks(rows, filters, stars, now), [rows, filters, stars, now]);
   const visible = filtered.slice(0,limit);
   const current = visible.find(row => row.id === picked) || visible[0];
@@ -228,7 +228,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
         {settings ? <button className="mw-btn" onClick={back}><ArrowLeft size={16}/>返回作品</button> : <FolderHeart size={23}/>}
         <h2 id="mw-title" tabIndex={-1}>{settings ? "保存与备份" : "我的作品"}</h2>
         {!settings && !detail && <>
-          <button className="mw-btn" onClick={onOpenImageTasks}>生图任务</button>
+          <button className="mw-btn" onClick={onOpenTasks || onOpenImageTasks}>{onOpenTasks ? "任务中心" : "生图任务"}</button>
           <button ref={backup} className="mw-btn" disabled={busy} onClick={() => {setScreen("backup");setSelection(null);setMessage(null);}}>
             <Archive size={16}/>保存与备份</button>
         </>}
@@ -241,7 +241,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
             value={filters.query} onChange={e => change({query:e.target.value})} disabled={busy}/></label>
           <select aria-label="作品类别" value={filters.type} onChange={e=>change({ type:e.target.value })} disabled={busy}>
             <option value="">全部类别</option>
-            {Object.entries(categories).filter(([id])=>onOpenProject || !["ppt","canvas"].includes(id)).map(([id, name])=><option key={id} value={id}>{name}</option>)}
+            {Object.entries(categories).filter(([id])=>onOpenProject || ["music","video","image"].includes(id)).map(([id, name])=><option key={id} value={id}>{name}</option>)}
           </select>
           <label className="mw-date">
             {!filters.date && <span>全部日期</span>}

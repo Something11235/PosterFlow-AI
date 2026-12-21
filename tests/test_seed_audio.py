@@ -559,14 +559,14 @@ class RouteTests(unittest.TestCase):
 
     def test_public_quote_measures_each_task_and_never_submits(self):
         samples = [
-            ({"prompt": "时长10秒"}, [], "text", 10000, 1, 1),
-            ({"prompt": "试音", "image_urls": [INPUT]}, [], "text", 5000, 1, 0.5),
-            ({"prompt": "试音", "audio_urls": ["speaker://one"]}, [], "text", 5000, 1, 0.5),
-            ({"audio_urls": [INPUT]}, [("audio", 12000)], "media", 12000, 1, 1),
-            ({"prompt": "时长20秒", "audio_urls": [INPUT]}, [("audio", 12000)], "text", 20000, 1, 1.5),
-            ({"video_urls": [INPUT]}, [("video", 10000)], "media", 10000, 1, 3.5),
-            ({"task_type": "dubbing", "video_urls": [INPUT]}, [("video", 10000)], "media", 10000, 1, 2.5),
-            ({"task_type": "separate", "audio_urls": [INPUT]}, [("audio", 60000)], "stems", 60000, 1, 1.5),
+            ({"prompt": "时长10秒"}, [], "text", 10000, 1, 0.6),
+            ({"prompt": "试音", "image_urls": [INPUT]}, [], "text", 5000, 1, 0.3),
+            ({"prompt": "试音", "audio_urls": ["speaker://one"]}, [], "text", 5000, 1, 0.3),
+            ({"audio_urls": [INPUT]}, [("audio", 12000)], "media", 12000, 1, 0.7),
+            ({"prompt": "时长20秒", "audio_urls": [INPUT]}, [("audio", 12000)], "text", 20000, 1, 1.15),
+            ({"video_urls": [INPUT]}, [("video", 10000)], "media", 10000, 1, 3.35),
+            ({"task_type": "dubbing", "video_urls": [INPUT]}, [("video", 10000)], "media", 10000, 1, 2.25),
+            ({"task_type": "separate", "audio_urls": [INPUT]}, [("audio", 60000)], "stems", 60000, 1, 1.15),
             (
                 {
                     "task_type": "separate",
@@ -577,7 +577,7 @@ class RouteTests(unittest.TestCase):
                 "stems",
                 180000,
                 3,
-                3.5,
+                3.35,
             ),
         ]
         with patch.object(api, "request_api") as upstream, patch.object(routes, "Store") as store:
@@ -659,14 +659,14 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(rejected.json["reserved_credits"], quote["reserved_credits"])
             submit.assert_not_called()
             store.begin.assert_not_called()
-            started = self.send(params, PLATFORM, duration_hints=hints, expected_reserved_credits=3.5)
+            started = self.send(params, PLATFORM, duration_hints=hints, expected_reserved_credits=3.35)
             self.assertEqual(started.status_code, 202, started.json)
             self.assertEqual(store.begin.call_args.args[-1], quote)
             self.assertNotIn("duration_hints", submit.call_args.args[1])
             store.jobs.return_value = [{**job, "request_fingerprint": store.begin.call_args.args[-2]}]
             replay = self.send(params, PLATFORM)
             self.assertTrue(replay.json["idempotent"])
-            self.assertEqual(replay.json["job"]["reserved_credits"], 3.5)
+            self.assertEqual(replay.json["job"]["reserved_credits"], 3.35)
             submit.assert_called_once()
             store.begin.assert_called_once()
 
@@ -886,7 +886,7 @@ class RouteTests(unittest.TestCase):
                 self.send(
                     {"prompt": "测试", "audio_urls": ["file://voice-other"]},
                     PLATFORM,
-                    expected_reserved_credits=0.5,
+                    expected_reserved_credits=0.3,
                 ).status_code,
                 404,
             )

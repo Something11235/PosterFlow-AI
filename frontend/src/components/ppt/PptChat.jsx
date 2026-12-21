@@ -1,4 +1,6 @@
 import PromptAssistButton from "../PromptAssistButton";
+import { tokenBillingHint } from "../../lib/textBilling";
+import {assistedSearchHint, needsResearch} from "../../lib/webSearch";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ArrowUpRight, Check, History, MessageSquare, Plus, Send } from "lucide-react";
 import { PPT_MODEL_NAMES } from "../../lib/pptProject";
@@ -67,6 +69,7 @@ export default function PptChat({
       {question && <div className="ppt-chat-user"><span>你</span><p>{question}</p></div>}
     </div>
     <form className="ppt-chat-compose" onSubmit={event => { event.preventDefault(); if (!busy && value.trim()) onSend(); }}>
+      {needsResearch(model,value) && <small role="status">{assistedSearchHint}</small>}
       <label className="ppt-field"><span>发送消息</span><textarea rows={3} maxLength={6000} placeholder="输入问题，或继续追问…" value={value}
         disabled={composerDisabled} onChange={event => onChange(event.target.value)} onBlur={onSaveDraft}
         onKeyDown={event => {
@@ -74,7 +77,7 @@ export default function PptChat({
             event.preventDefault(); event.currentTarget.form.requestSubmit();
           }
         }}/></label>
-      <div><PromptAssistButton key={activeChatId} purpose="ppt" fieldLabel="PPT 对话提问" value={value} maxLength={6000} onApply={onChange} disabled={composerDisabled}/><small>对话按实际 Token 用量计费</small><button type="submit" className="ppt-primary" disabled={busy || !value.trim()}><Send size={15}/>发送</button></div>
+      <div><PromptAssistButton key={activeChatId} purpose="ppt" fieldLabel="PPT 对话提问" value={value} maxLength={6000} onApply={onChange} disabled={composerDisabled}/><small>对话{tokenBillingHint}</small><button type="submit" className="ppt-primary" disabled={busy || !value.trim()}><Send size={15}/>发送</button></div>
     </form>
   </>;
 }

@@ -30,6 +30,18 @@ class StreamAccountingTests(unittest.TestCase):
         with self.assertRaises(IncompleteStream):
             self.read([{"choices": [{"delta": {"content": "部分"}}]}, {"choices": [], "usage": self.usage}])
 
+    def test_utf8_limit_rejects_excess_without_losing_real_usage_or_publishing_overflow(self):
+        frames = [{"choices": [{"delta": {"content": "字"}}]},
+                  {"choices": [{"delta": {"content": "续"}, "finish_reason": "length"}]},
+                  {"choices": [], "usage": self.usage}]
+        work = completion_deltas([("data: " + json.dumps(frame) + "\n\n").encode() for frame in frames],
+                                 tavern.normalize_usage, 65536, tavern.invalid_reply,
+                                 max_content_bytes=5, structured=True)
+        self.assertEqual(next(work), "字")
+        with self.assertRaises(tavern.TavernError) as caught:
+            next(work)
+        self.assertEqual(caught.exception.usage["total_tokens"], 11)
+
     def test_interim_usage_is_never_charged_and_missing_reply_keeps_final_usage(self):
         text, result = self.read([
             {"choices": [{"delta": {"content": "a"}}], "usage": self.usage},

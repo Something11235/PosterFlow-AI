@@ -9,10 +9,95 @@ from flask import Flask
 
 from backend import chat_routes as chat, community_routes as community, spatial_projects as studio
 from backend.community_store import CommunityError
-from tests.spatial_samples import GAME, HTML, PART, SCENE, THREE, jpeg
+from backend.context_tokens import count_tokens
+from tests.spatial_samples import GAME, HTML, PART, SCENE, SCENE_PAGE, THREE, jpeg
 
 
 class FreeFormDocuments(unittest.TestCase):
+    def test_3d_html_document_uses_its_own_runtime_and_requires_complete_inline_scripts(self):
+        doc = {"kind": "3d", "format": "html"}
+        prompt = studio.brief(doc)
+        self.assertIn("window.THREE", prompt)
+        self.assertIn("window.OrbitControls", prompt)
+        self.assertIn("@preview box", prompt)
+        self.assertNotIn("END_SCENE", prompt)
+        self.assertNotIn("游戏", prompt)
+        html = SCENE_PAGE["html"]
+        expected = {"title": "星球", "project": SCENE_PAGE}
+        self.assertEqual(studio.check_project("3d", SCENE_PAGE), SCENE_PAGE)
+        self.assertEqual(json.loads(studio.result(html, doc)), expected)
+        no_title = html.replace("<title>星球</title>", "")
+        self.assertEqual(json.loads(studio.result(no_title, doc))["title"], "未命名场景")
+        self.assertEqual(json.loads(studio.result(no_title, {**doc, "kind": "game"}))["title"], "未命名游戏")
+        prefix = studio.checkpoint_source(html[:-16], doc)
+        self.assertTrue(prefix)
+        resume = dict(doc, continuation=prefix)
+        self.assertIn("window.THREE", studio.brief(resume))
+        self.assertEqual(json.loads(studio.result(html[len(prefix):], resume)), expected)
+        for bad in (html[:-7], html.replace("<script>", '<script src="https://example.invalid/x.js"></script><script>'),
+                    html.replace("<script>", '<script src="scene.js"></script><script>'),
+                    html.replace("<script>", '<script type="application/json">')):
+            with self.assertRaises(ValueError):
+                studio.result(bad, doc)
+        from tests.test_game_files import GAME as multi
+        with self.assertRaises(ValueError):
+            studio.check_project("3d", multi)
+        with self.assertRaises(ValueError):
+            studio.brief(dict(doc, base=multi))
+
+    def test_3d_html_scoped_edit_repair_and_patch_continuation(self):
+        html = SCENE_PAGE["html"]
+        doc = {"kind": "3d", "format": "html", "base": SCENE_PAGE}
+        before, after = "0x112233", "0xff3311"
+        change = studio.dumps({"edits": [{"before": before, "after": after}]})
+        left = html.encode().index(before.encode())
+        read = {"file": "index.html", "start": left, "end": left + len(before)}
+        for options in (doc, dict(doc, repair=True), dict(doc, reads=[read])):
+            prefix = studio.checkpoint_source(change[:-6], options)
+            self.assertTrue(prefix)
+            resume = dict(options, continuation=prefix)
+            self.assertIn("window.OrbitControls", studio.brief(resume))
+            expected = html.replace(before, after)
+            for settings, reply in ((options, change), (resume, change[len(prefix):])):
+                project = json.loads(studio.result(reply, settings))["project"]
+                self.assertEqual(project, {**SCENE_PAGE, "html": expected})
+        excerpt = dict(doc, reads=[read])
+        self.assertNotIn("new THREE.Scene()", studio.brief(excerpt))
+        with self.assertRaises(ValueError):
+            studio.result(change.replace(before, "new THREE.Scene()"), excerpt)
+        with self.assertRaises(ValueError):
+            studio.brief(dict(doc, reads=[dict(read, file="scene.js")]))
+        injected = {"before": "<script>", "after": '<script src="https://example.invalid/a.js"></script><script>'}
+        with self.assertRaises(ValueError):
+            studio.result(studio.dumps({"edits": [injected]}), doc)
+
+    def test_preview_annotations_belong_only_in_full_source_instructions(self):
+        for kind, sample, prefix, marker in [
+            ("game", HTML, "<html>", "// @preview rect x y 宽 高 #RRGGBB 名称"),
+            ("3d", THREE, "// 标题：海边", "// @preview box x y z 宽 高 深 #RRGGBB 名称"),
+        ]:
+            doc = {"kind": kind, "format": sample["mode"]}
+            self.assertIn(marker, studio.brief(doc))
+            self.assertIn(marker, studio.brief({**doc, "continuation": prefix}))
+            self.assertNotIn("@preview", studio.brief({"kind": kind}))
+            self.assertNotIn("@preview", studio.brief({**doc, "base": sample, "repair": True}))
+            self.assertNotIn("@preview", studio.brief({**doc, "base": sample, "continuation": '{"edits":['}))
+        game = studio.brief({"kind": "game", "format": "html", "multifile": True})
+        self.assertIn("<!-- @preview rect x y 宽 高 #RRGGBB 名称 -->", game)
+        self.assertIn("<<<FILE index.html>>>", game)
+        self.assertIn("960×540", game)
+
+    def test_existing_game_accepts_targeted_edits_without_replacing_unchanged_code(self):
+        options = {"kind": "game", "format": "html", "base": HTML}
+        patch_text = json.dumps({"edits":[{"before":"score=0","after":"score=10"}]})
+        edited = json.loads(studio.result(patch_text, options))["project"]
+        self.assertEqual(edited["html"], HTML["html"].replace("score=0", "score=10"))
+        self.assertEqual(json.loads(studio.result(HTML["html"], options))["project"], HTML)
+        with self.assertRaises(ValueError):
+            studio.result(patch_text.replace("score=0", "score=9999"), options)
+        with self.assertRaises(ValueError):
+            studio.result(patch_text, {"kind": "game", "format": "html"})
+
     def test_html_raw_document_and_model_wrappers(self):
         options = {"kind": "game", "format": "html"}
         for prefix, suffix in (("", ""), ("成品如下：\n~~~html\n", "\n~~~\n完成。"),
@@ -54,15 +139,49 @@ class FreeFormDocuments(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 studio.check_project("3d", {**THREE, "code": bad})
 
+    def test_three_namespace_alias_needs_a_declaration_and_matching_member(self):
+        for declaration, alias in [
+            ("const T=THREE, scale=2;", "T"),
+            ("  let _view9 = THREE ;", "_view9"),
+            ("var $kit$ = THREE\r\n", "$kit$"),
+            ("const n=1;const SceneLib=THREE", "SceneLib"),
+        ]:
+            code = "// 标题：湖畔\n" + declaration + "\nconst root = new " + alias + " . Group();\nscene.add(root);"
+            project = {**THREE, "code": code}
+            self.assertEqual(studio.check_project("3d", project), project)
+            raw = code + "\n// END_SCENE"
+            result = studio.result(raw, {"kind": "3d", "format": "three"})
+            self.assertEqual(json.loads(result)["project"], project)
+        for bad in [
+            "scene.add(new T.Group());", "const T=THREE; scene.add(root);",
+            "const T=THREE; scene.add(new TT.Group());", "const T=THREE; scene.add(new obj.T.Group());",
+            "const T=THREE2; scene.add(new T.Group());", "const T=THREE || {}; scene.add(new T.Group());",
+            "// const T=THREE;\nscene.add(new T.Group());", "let T=THREE; new T.Group();",
+            "const T=THREE; scene.add(new T.Group());\nexport default T;",
+            "const T=THREE; scene.add(new T.Group());\n<script>bad()</script>",
+        ]:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                studio.check_three_scene({**THREE, "code": bad})
+
+    def test_long_resumed_scene_accepts_alias_declared_before_visible_tail(self):
+        code = "// 标题：湖畔\nconst T=THREE, size=2;\nconst root=new T.Group();\nscene.add(root);\n"
+        code += "//" + "x" * (71281 - len(code) - 3) + "\n"
+        for extra in ({}, {"tail_start": len(code.encode()) - 48 * 1024}):
+            options = {"kind": "3d", "format": "three", "continuation": code, **extra}
+            if extra:
+                self.assertNotIn("const T=", studio.brief(options))
+            reply = studio.result("root.add(new T.Group());\n// END_SCENE", options)
+            self.assertEqual(json.loads(reply)["project"]["code"], code + "root.add(new T.Group());")
+
     def test_free_form_source_byte_limit_independent_of_json_escaping(self):
         for kind, sample, field in (("3d", THREE, "code"), ("game", HTML, "html")):
             text = sample[field]
-            padding = 98304 - len(text.encode())
+            padding = 1024 * 1024 - len(text.encode())
             if kind == "3d":
                 text += "\n//" + '"' * (padding-3)
             else:
                 text = text.replace("<body>", "<body>" + '"' * padding)
-            self.assertEqual(len(text.encode()), 98304)
+            self.assertEqual(len(text.encode()), 1024 * 1024)
             project = {**sample, field: text}
             self.assertGreater(len(studio.dumps(project).encode()), 128 * 1024)
             self.assertEqual(studio.check_project(kind, project), project)
@@ -171,6 +290,32 @@ class StudioChat(unittest.TestCase):
         self.rpc = self.enterContext(patch.object(chat,"rpc"))
         self.provider = self.enterContext(patch.object(chat.models,"provider_reply"))
 
+    def test_studio_reasoning_levels_match_chat_including_search_and_continuations(self):
+        config = self.client.get("/api/chat/config").json
+        model = next(row for row in config["models"] if row["id"] == studio.MODEL)
+        self.assertEqual(config["default_effort"], "high")
+        self.assertEqual(model["efforts"], ["low", "medium", "high", "xhigh", "max"])
+        for kind, fmt, prefix in (("3d", "three", "// 标题：海岛"), ("game", "html", "<html>")):
+            for doc in ({"kind": kind}, {"kind": kind, "format": fmt},
+                        {"kind": kind, "format": fmt, "continuation": prefix}):
+                data = {**self.body, "studio": doc}
+                self.assertEqual(chat.prepare(data)[0]["reasoning_effort"], "high")
+                for effort in ["auto", *model["efforts"]]:
+                    with self.subTest(doc=doc, effort=effort):
+                        body, _ = chat.prepare({**data, "reasoning_effort": effort, "web_search": "auto"})
+                        search = chat.chat_search.options(body, doc)
+                        if effort == "auto":
+                            self.assertNotIn("reasoning_effort", body)
+                            self.assertNotIn("reasoning", search)
+                        else:
+                            self.assertEqual(body["reasoning_effort"], effort)
+                            self.assertEqual(search["reasoning"], {"effort": effort})
+                rejected = self.client.post("/api/chat/messages", json={**data, "reasoning_effort": "none"})
+                self.assertEqual(rejected.status_code, 400)
+                self.assertEqual(rejected.json["code"], "AI_CHAT_INPUT_INVALID")
+        self.rpc.assert_not_called()
+        self.provider.assert_not_called()
+
     def test_request_category_is_derived_from_verified_mode_before_reservation(self):
         body = {k:v for k,v in self.body.items() if k != "studio"}
         self.rpc.return_value = {"leader":False, "request":{"status":"processing"}}
@@ -178,6 +323,8 @@ class StudioChat(unittest.TestCase):
             ({}, "chat"), ({"assistant":"blender"}, "blender"),
             ({"studio":{"kind":"3d"}}, "3d_demo"), ({"studio":{"kind":"game"}}, "game_demo"),
             ({"studio":{"kind":"3d","format":"three","base":THREE}}, "3d_free"),
+            ({"studio":{"kind":"3d","format":"html"}}, "3d_free"),
+            ({"studio":{"kind":"3d","format":"html","base":SCENE_PAGE,"repair":True}}, "3d_free"),
             ({"studio":{"kind":"game","format":"html"}}, "game_free"),
             ({"studio":{"kind":"3d","format":"three","demo":True}}, "3d_demo"),
             ({"studio":{"kind":"game","format":"html","demo":True}}, "game_demo"),
@@ -192,6 +339,15 @@ class StudioChat(unittest.TestCase):
         self.rpc.assert_not_called()
         self.provider.assert_not_called()
 
+    def assert_project_tokens(self, body, bound, base, rates, overhead):
+        user_tokens = count_tokens(studio.MODEL, self.body["messages"][0]["content"])
+        system_tokens = count_tokens(studio.MODEL, body["messages"][0]["content"])
+        self.assertEqual(bound, 144 + system_tokens + user_tokens + chat.VISION_BOUND)
+        project_tokens = count_tokens(studio.MODEL, "\n当前作品数据：\n" + studio.dumps(base))
+        # The estimate tokenizes the project separately, so the join may split a token.
+        estimate = rates[overhead] + rates["image_bound"] + user_tokens + project_tokens
+        self.assertAlmostEqual(bound, estimate, delta=2)
+
     def test_estimate_matches_server_bounds_and_vision(self):
         config = self.client.get("/api/chat/config").json["studio"]
         self.assertEqual(set(config), {"html", "three", "game", "3d"})
@@ -203,13 +359,129 @@ class StudioChat(unittest.TestCase):
             model_body,bound = chat.prepare({**self.body, "studio":doc})
             self.assertEqual(model_body["max_completion_tokens"],config[key]["output_bound"])
             self.assertEqual(model_body["messages"][1]["content"][1]["type"],"image_url")
-            self.assertEqual(bound, config[key]["input_overhead"] + config[key]["image_bound"] +
-                             len(("海边的风车\n当前作品数据：\n"+studio.dumps(base)).encode()))
+            self.assert_project_tokens(model_body, bound, base, config[key], "input_overhead")
         self.assertEqual(chat.prepare({k:v for k,v in self.body.items() if k!="studio"})[0]["max_completion_tokens"],chat.OUTPUT_LIMIT)
+
+    def test_3d_html_context_costs_match_distinct_prompts(self):
+        rates = self.client.get("/api/chat/config").json["studio"]["html"]
+        page = {"kind": "3d", "format": "html"}
+        for mode, extra in [
+            ("input", {}), ("continuation", {"continuation": "<html><body>"}),
+            ("repair", {"base": SCENE_PAGE, "repair": True}),
+            ("patch_continuation", {"base": SCENE_PAGE, "continuation": '{"edits":['}),
+        ]:
+            body, bound = chat.prepare({**self.body, "studio": {**page, **extra}})
+            expected = rates["scene"][mode + "_overhead"] + count_tokens(studio.MODEL, self.body["messages"][0]["content"])
+            if "base" in extra:
+                expected += count_tokens(studio.MODEL, "\n当前作品数据：\n" + studio.dumps(SCENE_PAGE))
+            if "continuation" in extra:
+                expected += count_tokens(studio.MODEL, "\n续写前缀：\n" + extra["continuation"])
+            self.assertAlmostEqual(bound, expected, delta=3)
+            self.assertEqual(body["max_completion_tokens"], rates["output_bound"])
+
+    def test_multiple_references_and_notes(self):
+        image = jpeg()
+        for kind, fmt in (("3d", "three"), ("game", "html")):
+            doc = dict(kind=kind, format=fmt)
+            data = {**self.body, "studio":doc, "messages":[{"role":"user","content":"参考图2\n附件 log.txt\n故障"}]}
+            _, bound = chat.prepare(data)
+            doc["references"] = [image] * 10
+            body, total = chat.prepare(data)
+            parts = body["messages"][1]["content"]
+            self.assertEqual(total, bound + 10 * chat.VISION_BOUND)
+            self.assertEqual(parts[0]["text"], data["messages"][0]["content"])
+            self.assertEqual([p["type"] for p in parts[1:]], ["image_url"] * 10)
+            for extra in ({"reference":image}, {"references":[image]*11}, {"references":image},
+                          {"references":[]}, {"references":[image, "bad"]}, {"references":[None]}):
+                response = self.client.post("/api/chat/messages", json={**data,"studio":{**doc,**extra}})
+                self.assertEqual(response.status_code, 400)
+        self.rpc.assert_not_called()
+        self.provider.assert_not_called()
+
+    def test_repair_with_screenshot_edits_only_matching_source(self):
+        config = self.client.get("/api/chat/config").json["studio"]
+        for kind, base, key, old, new in (
+            ("3d", {**THREE,"code":THREE["code"]+"\nbox(entry,0,.202,.738,. fifty||.5,.083,.25,0xc8b89a);"}, "code", ". fifty||.5", "0.5"),
+            ("game", HTML, "html", "score=0", "score=1"),
+        ):
+            doc = dict(kind=kind, format=base["mode"], base=base, reference=jpeg(), repair=True)
+            body, bound = chat.prepare({**self.body, "studio":doc})
+            rates = config[base["mode"]]
+            self.assert_project_tokens(body, bound, base, rates, "repair_overhead")
+            self.assertEqual(body["messages"][1]["content"][1]["type"], "image_url")
+            reply = studio.result(json.dumps({"edits":[{"before":old,"after":new}]}), doc)
+            self.assertEqual(json.loads(reply)["project"][key], base[key].replace(old,new))
+            self.assertIn(old, base[key])
+
+    def test_repair_stream_only_settles_complete_merged_project(self):
+        for kind, base, key, source in (("3d",THREE,"code","BoxGeometry"),("game",HTML,"html","score=0")):
+            doc = dict(kind=kind, format=base["mode"], base=base, reference=jpeg(), repair=True)
+            for valid in (True, False):
+                replacement = "SphereGeometry" if kind == "3d" else "score=1"
+                def generated(*args, **kwargs):
+                    yield "private edit"
+                    edit = dict(before=source if valid else "no match",after=replacement)
+                    return {"content":json.dumps({"edits":[edit]}),"usage":{"status":"confirmed"}}
+                self.provider.side_effect = generated
+                self.rpc.side_effect = [{"leader":True},{"request":{"status":"succeeded" if valid else "failed"}}]
+                response = self.client.post("/api/chat/messages", json={**self.body, "studio":doc},
+                                            headers={"Accept":"application/x-ndjson"})
+                self.assertNotIn(b"private edit",response.data)
+                finish = self.rpc.call_args.args[1]
+                if valid:
+                    result = json.loads(finish["p_result"]["reply"])
+                    self.assertEqual(result["project"][key],base[key].replace(source,replacement))
+                else:
+                    self.assertIsNone(finish["p_result"])
+                    self.assertEqual(finish["p_error_code"],"AI_CHAT_RESULT_INVALID")
+
+    def test_repair_rejects_ambiguous_missing_or_overlapping_edits(self):
+        doc = dict(kind="3d", format="three", base=THREE, repair=True)
+        for matches in ([], ["THREE"], ["missing"], ["scene.add","scene"], ["scene.add"]):
+            with self.assertRaises(ValueError):
+                studio.result(json.dumps({"edits":[dict(before=s,after="X") for s in matches]}), doc)
+        for bad in (dict(kind="game",repair=True),dict(kind="3d",format="three",repair=True),
+                    {**doc,"repair":"true"},dict(kind="3d",base=SCENE,repair=True)):
+            with self.assertRaises(ValueError):
+                studio.brief(bad)
+
+    def test_long_descriptions_preserve_the_tail_for_all_studio_modes(self):
+        text = "风吹过海面。" * 3600 + "结尾的指令也要保留"
+        for doc in ({"kind":"3d"}, {"kind":"game"}, {"kind":"3d","format":"three"},
+                    {"kind":"game","format":"html"}, {"kind":"game","format":"html","demo":True}):
+            body, bound = chat.prepare({**self.body, "studio":doc, "messages":[{"role":"user","content":text}]})
+            self.assertEqual(body["messages"][1]["content"], text)
+            self.assertEqual(bound, 144 + count_tokens(studio.MODEL, body["messages"][0]["content"])
+                             + count_tokens(studio.MODEL, text))
+            self.assertLess(bound, len(text.encode()))
+
+    def test_capacity_accounts_for_project_before_reservation(self):
+        doc = {"kind":"game", "format":"html", "base":HTML}
+        config = self.client.get("/api/chat/config").json["studio"]["html"]
+        self.assertEqual(config["input_limit"], 250000)
+        self.assertTrue(config["token_budget"])
+        self.assertEqual((config["body_limit"], config["request_limit"]), (4300000, 4300000))
+        room = config["input_limit"] - 144 - count_tokens(studio.MODEL, studio.brief(doc))
+        at_limit = "cat" + " cat" * (room - 1)
+        data = {**self.body, "studio":doc, "messages":[{"role":"user","content":at_limit}]}
+        self.assertEqual(chat.prepare(data)[1], config["input_limit"])
+        data["messages"][0]["content"] = at_limit + " cat"
+        response = self.client.post("/api/chat/messages",json=data)
+        self.assertEqual(response.status_code,413)
+        self.assertEqual(response.json["code"],"STUDIO_INPUT_TOO_LARGE")
+        data["messages"][0]["content"] = "x" * config["body_limit"]
+        response = self.client.post("/api/chat/messages",json=data)
+        self.assertEqual(response.status_code,413)
+        self.assertTrue(response.json["message"])
+        self.rpc.assert_not_called()
+        self.provider.assert_not_called()
 
     def test_bad_input_rejected_before_reservation(self):
         for studio_doc in ({}, {"kind":"other"}, {"kind":"game","base":SCENE},
-                           {"kind":"game","format":"three"}, {"kind":"3d","format":"html"},
+                           {"kind":"game","format":"three"}, {"kind":"3d","format":"html","demo":True},
+                           {"kind":"3d","format":"html","multifile":True}, {"kind":"3d","base":SCENE_PAGE},
+                           {"kind":"3d","format":"html","base":SCENE_PAGE,"target_file":"index.html"},
+                           {"kind":"3d","format":"html","base":THREE}, {"kind":"3d","format":"html","base":SCENE},
                            {"kind":"game","demo":True}, {"kind":"game","format":"html","demo":"true"},
                            {"kind":"game","format":"raw"}, {"kind":"game","format":None},
                            {"kind":"game","base":HTML}, {"kind":"3d","base":THREE},
@@ -235,7 +507,7 @@ class StudioChat(unittest.TestCase):
                 response = self.client.post("/api/chat/messages", json={**self.body, "studio": options},
                                             headers={"Accept": "application/x-ndjson"})
                 self.assertNotIn(b"private fragment", response.data)
-                self.assertEqual(self.rpc.call_args_list[-2].args[1]["p_output_bound"], 16000)
+                self.assertEqual(self.rpc.call_args_list[-2].args[1]["p_output_bound"], 128000)
                 finish = self.rpc.call_args.args[1]
                 if valid:
                     self.assertEqual(json.loads(finish["p_result"]["reply"])["project"], sample)
@@ -244,6 +516,27 @@ class StudioChat(unittest.TestCase):
                     self.assertIsNone(finish["p_result"])
                     self.assertEqual(finish["p_error_code"], "AI_CHAT_RESULT_INVALID")
         self.assertEqual(self.provider.call_count, 4)
+
+    def test_game_timeout_exposes_only_progress_and_never_settles_a_partial_version(self):
+        def interrupted(endpoint, key, options, deadline, **kwargs):
+            self.assertEqual(deadline, 100 + chat.SOURCE_TIMEOUT)
+            yield "partial unpublished code"
+            clock.return_value += 610
+            self.assertGreater(deadline, clock.return_value)
+            yield "still not a complete game"
+            clock.return_value = deadline
+            raise chat.models.TavernError("TAVERN_RESULT_UNKNOWN", "timeout", 502)
+        self.provider.side_effect = interrupted
+        self.rpc.side_effect = [{"leader":True},{"request":{"status":"failed","error_code":"AI_CHAT_TIMEOUT"}}]
+        data = {**self.body, "web_search":"auto", "studio":{"kind":"game","format":"html","base":HTML}}
+        with patch.object(chat.time, "monotonic", return_value=100) as clock:
+            response = self.client.post("/api/chat/messages", json=data, headers={"Accept":"application/x-ndjson"})
+            packets = [json.loads(line) for line in response.data.splitlines() if line]
+        self.assertEqual([p["text"] for p in packets[:-1]], [".", "."])
+        self.assertEqual(packets[-1]["error_code"], "AI_CHAT_TIMEOUT")
+        self.assertIsNone(self.rpc.call_args.args[1]["p_result"])
+        self.assertEqual(self.rpc.call_args.args[1]["p_error_code"], "AI_CHAT_TIMEOUT")
+        self.provider.assert_called_once()
 
     def test_deduplicated_stream_and_private_fragments(self):
         def answer(*args, **kwargs):

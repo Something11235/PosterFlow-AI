@@ -2,6 +2,7 @@ import {useContext, useEffect, useId, useLayoutEffect, useRef, useState} from 'r
 import {createPortal} from 'react-dom';
 import {Check, ChevronDown, Clock3, Columns2, Search, Star, X} from 'lucide-react';
 import ModelBadge from './ModelBadge';
+import {orderModels} from '../lib/modelOrder';
 import {checkModelBadges, MODEL_WARNINGS, useModelBadges} from '../lib/modelBadges';
 import {canRememberModel, ModelOwnerContext, modelMatches, readModelChoices, recordModelUse, toggleModelStar} from '../lib/modelChoices';
 
@@ -30,8 +31,8 @@ function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onS
   const [scope, setScope] = useState('all');
   const [prefs, setPrefs] = useState(() => readModelChoices(owner, mode));
   const [error, setError] = useState('');
-  const {health} = useModelBadges();
-  const rows = options.map(option => ({
+  const {health, order} = useModelBadges();
+  const rows = (mode === 'preview' ? options : orderModels(options, order)).map(option => ({
     ...option, disabled:option.disabled || (mode === 'platform' && health[option.value] === 'paused'),
   }));
   const filtered = modelMatches(rows, scope, query, prefs);

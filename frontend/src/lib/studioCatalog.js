@@ -8,7 +8,7 @@ export const STUDIO_AREAS = [
   { id: "image", label: "图像创作", short: "图像", en: "IMAGE", description: "把灵感变成可见的画面", status: "已有功能", model: "GPT Image · Nano Banana · Grok", prompt: "一颗悬浮在深蓝色空间中的透明玻璃球，冰蓝色折射，极简产品摄影，柔和侧光。" },
   { id: "music", label: "音乐创作", short: "音乐", en: "MUSIC", description: "为想象写一段专属旋律", status: "创作与试听", model: "suno · flowmusic", prompt: "适合深夜工作时聆听的纯音乐，温暖的电钢琴、轻柔鼓点、模拟合成器，lo-fi 氛围。" },
   { id: "video", label: "视频创作", short: "视频", en: "VIDEO", description: "让文字与素材成为会动的故事", status: "创作与预览", model: "Seedance 2.5", prompt: "" },
-  { id: "audio", label: "音频创作", short: "音频", en: "AUDIO", description: "为画面配声，为对白换一种语言", model: AUDIO_MODELS.filter(model => model.available).map(model => model.name).join(" · ") },
+  { id: "audio", label: "音频创作", short: "音频", en: "AUDIO", description: "合成语音、制作视频配声、翻配对白和分离音轨", model: AUDIO_MODELS.filter(model => model.available).map(model => model.name).join(" · ") },
 ];
 
 export const IMAGE_MODELS = [
@@ -23,6 +23,8 @@ export const IMAGE_MODELS = [
   { id: "seedream-5-5", name: "（即梦）Seedream 5.5", maker: "即梦", summary: "单图创作 · 多图参考与标注编辑", capability: "文生图 · 参考图 · 标注编辑", available: true, provider: "apimart" },
   { id: "seedream-5-0-pro", name: "（即梦）Seedream 5.0 Pro", maker: "即梦", summary: "单图创作 · 多图参考与标注编辑", capability: "文生图 · 参考图 · 标注编辑", available: true, provider: "apimart" },
   { id: "seedream-5-0-flash", name: "（即梦）Seedream 5.0 Flash", maker: "即梦", summary: "单图创作 · 多图参考与标注编辑", capability: "文生图 · 参考图 · 标注编辑", available: true, provider: "apimart" },
+  { id: "midjourney-v8.2", name: "Midjourney V8.2", maker: "Midjourney", summary: "电影感场景与艺术海报 · 支持多图参考和指令编辑", capability: "文生图 · 参考图 · 指令编辑", available: true, provider: "apimart" },
+  { id: "midjourney-niji-8", name: "Midjourney Niji 8", maker: "Midjourney", summary: "动漫插画与角色设计 · 支持多图参考和指令编辑", capability: "文生图 · 参考图 · 指令编辑", available: true, provider: "apimart" },
 ];
 export const MUSIC_MODELS = [
   { id: "suno", name: "suno", maker: "Suno", summary: "灵感成曲 · 参考音频创作 · 音频改编", draftReady: true },

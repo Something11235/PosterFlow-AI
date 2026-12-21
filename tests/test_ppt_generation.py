@@ -70,6 +70,7 @@ class PptGenerationTests(unittest.TestCase):
         self.assertEqual([[m["id"], m["credits_per_million"]["input"], m["credits_per_million"]["output"],
                            m["credits_per_million"]["cache_read"]] for m in config["models"]],
                          [["gpt-6.3-astra",24,120,1.2], ["gpt-6.2-sol",12,60,0.6], ["deepseek-v4.1-flash",12,48,0.24]])
+        self.assertEqual([m["output_limit"] for m in config["models"]], [128000, 128000, 393216])
         for model in ppt_routes.MODELS:
             self.record = {}
             r = self.client.post("/api/ppt/generate", json={**self.payload, "model": model})
@@ -77,11 +78,14 @@ class PptGenerationTests(unittest.TestCase):
             body = self.model.call_args.args[2]
             self.assertEqual(body["model"], model)
             self.assertEqual(body["response_format"], {"type": "json_object"})
-            self.assertGreater(body["max_tokens" if model.startswith("deepseek") else "max_completion_tokens"], 0)
+            expected = 393216 if model.startswith("deepseek") else 128000
+            self.assertEqual(body["max_tokens" if model.startswith("deepseek") else "max_completion_tokens"], expected)
+            self.assertEqual(self.store.call_args_list[-2].args[1]["p_output_bound"], expected)
             self.assertIn("Roster", body["messages"][0]["content"])
-            remaining = self.model.call_args.args[3] - time.monotonic()
-            self.assertGreater(remaining, 0)
-            self.assertLessEqual(remaining, 120)
+            deadline = self.model.call_args.args[3]
+            now = time.monotonic()
+            self.assertGreater(deadline, now + 590)
+            self.assertLessEqual(deadline, now + 600)
             self.assertIs(self.model.call_args.kwargs["usage_reader"],ppt_routes.ppt_usage)
             self.assertEqual(r.json["deck"]["slides"][0]["title"], "预算")
         self.assertEqual([m["credits_per_million"].get("cache_write") for m in config["models"]],[30,15,None])
@@ -125,13 +129,13 @@ class PptGenerationTests(unittest.TestCase):
         content = json.dumps(SLIDE, ensure_ascii=False)
         def upstream(endpoint, key, body, deadline, *, usage_reader, **kwargs):
             self.assertTrue(body["stream_options"]["include_usage"])
-            self.assertLessEqual(deadline - time.monotonic(), 120)
+            self.assertLessEqual(deadline, time.monotonic() + 600)
             def wire(choices, **data):
                 return ("data: " + json.dumps({"choices": choices, **data}) + "\n\n").encode()
             chunks = [wire([{"delta": {"content": content[i:i+4]}}]) for i in range(0, len(content), 4)]
             chunks += [wire([{"delta": {}, "finish_reason": "stop"}]),
                        wire([], usage={"prompt_tokens": 200, "completion_tokens": 50})]
-            return (yield from completion_deltas(chunks, usage_reader, 65000, lambda _: ValueError()))
+            return (yield from completion_deltas(chunks, usage_reader, kwargs["max_chars"], lambda _: ValueError()))
         self.model.side_effect = upstream
         payload = {**self.payload, "page_index": 0, "outline": {"title":"预算", "slides":[{"title":"预算","brief":"比较本季预算"}]}}
         response = self.client.post("/api/ppt/page", json=payload, headers={"Accept":"application/x-ndjson"}, buffered=False)
@@ -237,7 +241,7 @@ class PptGenerationTests(unittest.TestCase):
                 self.answer.return_value = {"content": json.dumps(payload["outline"] if kind == "outline" else SLIDE),
                                             "usage": USAGE}
                 self.assertEqual(self.client.post("/api/ppt/" + kind, json=payload).json["status"], "succeeded")
-                self.assertEqual(self.model.call_args.args[3] - clock.return_value, 120)
+                self.assertEqual(self.model.call_args.args[3] - clock.return_value, 600)
 
     def test_regenerate_page_validates_before_billing_and_replays_same_page(self):
         raw_slide = {**SLIDE, "id": "manually-added-page"}
@@ -307,6 +311,7 @@ class PptGenerationTests(unittest.TestCase):
         self.assertEqual(record["slide"]["original_edits"], changes)
         self.assertEqual(record["slide"]["id"], edit["page_id"])
         self.assertEqual(self.store.call_args_list[0].args[1]["p_kind"], "page")
+        self.assertEqual(self.store.call_args_list[0].args[1]["p_output_bound"], 128000)
         self.assertEqual(self.store.call_args_list[1].args[1]["p_usage"], USAGE)
         messages = self.model.call_args.args[2]["messages"]
         ctx = json.loads(messages[1]["content"])
@@ -318,6 +323,25 @@ class PptGenerationTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/ppt/requests/"+RID).json, record)
         self.assertEqual(self.client.post("/api/ppt/page", json=data).json, record)
         self.model.assert_called_once()
+
+    def test_long_original_edit_preserves_all_blocks_and_streams_only_their_text(self):
+        edit = {"page_id": "import-1", "deck_title": "项目汇报", "title": "附录",
+                "blocks": [{"id": f"b{i}", "text": f"内容 {i}"} for i in range(20)]}
+        changes = [{"id": b["id"], "text": (b["text"] + '💡"\n') * 1400} for b in edit["blocks"]]
+        content = json.dumps({"page_id": edit["page_id"], "edits": changes}, ensure_ascii=False)
+        def provider(*args, **kwargs):
+            for i in range(0, len(content), 311):
+                yield content[i:i+311]
+            return {"content": content, "usage": USAGE}
+        self.model.side_effect = provider
+        request = {**self.payload, "model":"deepseek-v4.1-flash", "page_index": 0, "original_edit": edit}
+        result = self.client.post("/api/ppt/page", json=request, headers={"Accept":"application/x-ndjson"})
+        frames = list(map(json.loads, result.data.splitlines()))
+        self.assertEqual(self.model.call_args.args[2]["max_tokens"], 393216)
+        self.assertEqual(frames[-1]["data"]["slide"]["original_edits"], changes)
+        self.assertEqual("".join(f["text"] for f in frames if f["type"] == "progress"),
+                         "\n".join(b["text"] for b in changes))
+        self.assertEqual(self.store.call_count, 2)
 
     def test_original_text_edit_rejects_bad_selection_before_reserving_and_invalid_results_release(self):
         edit = {"page_id": "src1", "title": "标题", "deck_title": "原稿",
@@ -374,6 +398,7 @@ class PptGenerationTests(unittest.TestCase):
         self.assertEqual(record["status"], "succeeded")
         begin, finish = [call.args[1] for call in self.store.call_args_list]
         self.assertEqual([begin["p_kind"], begin["p_model"]], ["page", payload["model"]])
+        self.assertEqual(begin["p_output_bound"], 393216)
         self.assertEqual(finish["p_usage"], USAGE)
         self.assertEqual(finish["p_result"]["slide"], record["slide"])
         body = self.model.call_args.args[2]
@@ -453,6 +478,49 @@ class PptGenerationTests(unittest.TestCase):
         self.assertIsNone(finish["p_result"])
         self.assertEqual(finish["p_usage"], USAGE)
 
+    def test_chat_long_sse_is_read_per_event_and_recoverable_without_replay(self):
+        from backend import tavern_routes as transport
+        self.model.side_effect = transport.provider_reply
+        connection = Mock()
+        response = connection.getresponse.return_value
+        response.status = 200
+        response.getheader.return_value = "text/event-stream"
+        response.isclosed.return_value = False
+        chunk = "段落💡" * 500
+        def frame(choices, **fields):
+            return ("data: " + json.dumps({"choices": choices, **fields}, ensure_ascii=False) + "\n\n").encode()
+        packet = frame([{"delta": {"content": chunk}}], metadata="x" * 54000)
+        response.read1.side_effect = [packet] * 160 + [
+            frame([{"delta": {}, "finish_reason": "stop"}]),
+            frame([], usage={"prompt_tokens": 200, "completion_tokens": 130000}), b""]
+        history = [{"role": "user", "content": "上一问"}, {"role": "assistant", "content": "字" * 40000}]
+        with patch.object(transport, "resolve_public_host", return_value=["8.8.8.8"]), \
+                patch.object(transport, "PinnedConnection", return_value=connection):
+            request = {"model": "deepseek-v4.1-flash", "message": "继续", "request_id": RID, "history": history}
+            result = self.client.post("/api/ppt/chat", json=request, headers={"Accept":"application/x-ndjson"})
+            frames = list(map(json.loads, result.data.splitlines()))
+        self.assertEqual(frames[0], {"type": "start"})
+        self.assertEqual(frames[-1]["data"]["reply"], chunk * 160)
+        self.assertEqual(self.store.call_args.args[1]["p_usage"]["output_tokens"], 130000)
+        self.assertEqual(self.client.get("/api/ppt/requests/"+RID).json, frames[-1]["data"])
+        connection.request.assert_called_once()
+        self.assertEqual(json.loads(connection.request.call_args.kwargs["body"])["max_tokens"], 393216)
+
+    def test_search_uses_same_limit_and_oversized_results_cannot_reach_settlement(self):
+        for text, succeeds in [("图" * 100000, True), ("图" * 1048577, False), ('"' * 2200000, False)]:
+            self.record = {}
+            self.answer.return_value = {"content": text, "usage": USAGE}
+            result = self.client.post("/api/ppt/chat", json={"request_id": RID, "message": "联网查询资料"})
+            self.assertEqual(self.model.call_args.args[2]["max_output_tokens"], 128000)
+            self.assertEqual(self.model.call_args.kwargs["max_response_bytes"], 8 * 1024 * 1024)
+            self.assertEqual(self.store.call_args.args[1]["p_usage"], USAGE)
+            if succeeds:
+                self.assertEqual(result.json["reply"], text)
+                self.assertLess(len(result.data), 310000)
+            else:
+                self.assertEqual(result.json["error"]["code"], "PPT_RESULT_INVALID")
+                self.assertIsNone(self.store.call_args.args[1]["p_result"])
+
     def test_chat_invalid_roles_or_oversized_context_are_rejected_before_reservation(self):
         long_turn = {"role": "assistant", "content": "甲" * 24000}
         for fields in ({"message": ""}, {"history": [{"role": "system", "content": "x"}]},
@@ -470,6 +538,7 @@ class PptGenerationTests(unittest.TestCase):
         r = self.client.post("/api/ppt/edit", json={"slide":SLIDE, "request_id":RID,
             "element_ids":["e2"], "instruction":"变蓝"})
         self.assertEqual(r.json["slide"]["elements"][1]["fill"], "#4488FF")
+        self.assertEqual(self.model.call_args.args[2]["max_completion_tokens"], 128000)
         self.assertEqual(r.json["slide"]["elements"][0]["text"], "预算")
         with self.assertRaises(InvalidDocument):
             result_document("edit", json.dumps({"elements":[SLIDE["elements"][0]]}), 1, SLIDE, ["e2"])

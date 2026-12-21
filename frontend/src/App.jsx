@@ -1,5 +1,6 @@
 import { acceptPauseResponse, pausedModelMessage } from "./lib/modelBadges";
 import { ImageToolboxContext, SavedImageModelContext } from "./lib/imageToolboxContext";
+import { midjourneyFields, midjourneyActions } from "./lib/midjourney";
 import { negativePromptFields, supportsNegativePrompt } from "./lib/negativePrompt";
 import { PromptAssistSession } from "./lib/promptAssistSession";
 import { activateLocalWorksOwner } from "./lib/localWorksCapture.js";
@@ -31,6 +32,7 @@ import ImageModal from "./components/ImageModal";
 import AuthModal from "./components/AuthModal";
 import { confirmGuestCanvasLogin, forgetGuestCanvasLogin } from "./lib/creationCanvasLogin";
 import AccountPanel from "./components/AccountPanel";
+import { AccountContext, useAccountAvatar } from "./lib/accountAvatar";
 import AnnouncementBanner from "./components/AnnouncementBanner";
 import PopupAnnouncements from "./components/PopupAnnouncements";
 import AdminMetricsPanel from "./components/AdminMetricsPanel";
@@ -253,6 +255,7 @@ export default function App() {
   const [activePreset, setActivePreset] = useState(DEFAULT_PRESET);
   const [size, setSize] = useState("");
   const [platformModel, setPlatformModel] = useState(DEFAULT_PLATFORM_MODEL);
+  const [mjSettings, setMjSettings] = useState({});
   const [imageResolution, setImageResolution] = useState("1K");
   const [imageOutputFormat, setImageOutputFormat] = useState("png");
   const apimartService = useImageServiceConfig("/api/apimart-images/config");
@@ -346,6 +349,7 @@ export default function App() {
         setPreparingReferences(false); setReferenceFiles([]); setReferenceFeedback(null);
         setTavernBackgroundTarget(null); setNegativePrompt(""); setPrompt(text); setActivePreset(null);
         if (settings.model !== currentModel) handleImageModelChange(settings.model);
+        setMjSettings(settings.mjSettings || {});
         setImageResolution(settings.resolution);
         setImageOutputFormat(settings.outputFormat); setCount(settings.count); setSize(settings.size);
         if (settings.customSize) setCustomSize(settings.customSize);
@@ -490,6 +494,13 @@ export default function App() {
     [accessToken],
   );
 
+  const avatar = useAccountAvatar(session?.user?.id, authHeaders);
+  function openAccount() {
+    if (!session) { setAuthOpen(true); return; }
+    setAccountOpen(true);
+    if (!accountLoading) void refreshAccount();
+  }
+
   useEffect(() => { clearImageUrlCache(); }, [session?.user?.id]);
   const communityAccess = useCommunityAccess(authReady && (studioArea === 'community' || Boolean(communityDraft)), authHeaders, session?.user?.id || 'guest');
 
@@ -550,6 +561,10 @@ export default function App() {
       if (!alive) return;
       const previous = sessionRef.current;
       sessionRef.current = nextSession;
+      if (previous?.user?.id !== nextSession?.user?.id) {
+        setAccountOpen(false);
+        setAccount(null);
+      }
       setSession(nextSession);
       setAuthReady(true);
       if (nextSession) {
@@ -696,13 +711,13 @@ export default function App() {
     captureImageTask(imageTaskStore.identity, task, { authenticated: imageTaskStore.identity !== "guest", headers }, historical);
   }, [imageTaskStore]);
 
-  const handleCanvasGenerated = useCallback(({ image, prompt: generatedPrompt, requestId, model, billingMode: resultBillingMode, parameters, createdAt }) => {
+  const handleCanvasGenerated = useCallback(({ image, images: canvasImages = [image], prompt: generatedPrompt, requestId, model, billingMode: resultBillingMode, parameters, createdAt }) => {
     if (imageTaskStoreRef.current !== imageTaskStore) return;
-    const resultTask = {id:requestId, status:"completed", images:[image], prompt:generatedPrompt, model, billingMode:resultBillingMode, parameters, createdAt};
+    const resultTask = {id:requestId, status:"completed", images:canvasImages, prompt:generatedPrompt, model, billingMode:resultBillingMode, parameters, createdAt};
     imageTaskStore.importJobs([resultTask]);
     captureCompletedImage(resultTask);
     selectedTaskRef.current = requestId;
-    setImages([image]);
+    setImages(canvasImages);
     setCurrentPrompt(generatedPrompt);
     setError(null); setSelectedImages(new Set());
   }, [captureCompletedImage, imageTaskStore]);
@@ -732,6 +747,7 @@ export default function App() {
     if (batch.unreadable) messages.push(`${batch.unreadable} 张图片读取失败，请从相册导出为 JPG 或 PNG 后重试`);
     if (result.overflow) messages.push(`当前模型最多支持 ${spec.limit} 张，另外 ${result.overflow} 张未添加`);
     setReferenceFeedback({ text: messages.join("；"), warning: Boolean(result.oversized || result.unsupported || result.overflow || result.totalOverflow || batch.unreadable) });
+    return result.added > 0;
   }, []);
 
   const handleReferenceRemove = useCallback((index) => {
@@ -835,6 +851,7 @@ export default function App() {
     setPrompt(text);
     setNegativePrompt("");
     setSize(ratio);
+    setMjSettings({mj_action:"edits"});
     setCount(1);
     setImageOutputFormat("png");
     setMode("create");
@@ -1017,15 +1034,37 @@ export default function App() {
       ...(previousImage ? { previous_image: previousImage, ...(activeImageModel === NANO_BANANA_3 || apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
       ...(size ? { size } : {}),
       ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
+      ...midjourneyFields(activeImageModel, previousImage ? {...mjSettings, mj_action:"edits"} : mjSettings, previousImage ? 1 : referenceFiles.length),
       quality: "auto", ...(previousImage ? { canvas_workflow: "iterative" } : {}), ...(billingMode === "platform" ? { platform_model: platformModel } : {}),
       ...(apimartSpec && !apimartSpec.automaticResolution ? { resolution: imageResolution } : {}),
       ...(apimartSpec?.outputFormats ? {output_format: imageOutputFormat} : {}) };
     return submitImageTask({body, model:activeImageModel, backgroundTarget,
       files: previousImage || referenceSpec.disabled ? [] : referenceFiles});
   }, [activeImageModel, apimartSpec, billingMode, count, customSize.height, customSize.width,
-    imageResolution, imageOutputFormat, gifMode, svgMode, mode, negativePrompt, providerConfig, imageTaskStore, platformModel,
+    imageResolution, imageOutputFormat, gifMode, svgMode, mode, mjSettings, negativePrompt, providerConfig, imageTaskStore, platformModel,
     providerConfigured, referenceFiles, referenceSpec.disabled, referenceSpec.limit, requireGenerationAccess,
     size, tavernBackgroundTarget, submitImageTask]);
+
+  const mjActions = midjourneyActions(selectedImageTask);
+  function runMidjourneyAction(action, index) {
+    const task = selectedImageTask;
+    if (!task || task.billingMode !== billingMode || task.model !== activeImageModel) {
+      setNotice("请切回原任务的模型和计费方式，再进行操作。"); return;
+    }
+    if (!requireGenerationAccess()) return;
+    if (!providerConfigured) { setShowProviderSettings(true); return; }
+    const speed = task.parameters.mj_speed === "fast" ? "fast" : "relax";
+    const charge = billingMode === "platform" ? "最多使用 " + action.credits + " 积分" : "使用自带 Key，不扣平台积分";
+    const source = action.id === "reroll" ? "整组" : "第 " + index + " 张";
+    if (!window.confirm(source + " · " + action.label + "，沿用原任务 " + (speed === "fast" ? "Fast" : "Relax") +
+      " 模式，生成 " + action.count + " 张，" + charge + "。确认提交？")) return;
+    return submitImageTask({model:task.model, files:[], body:{
+      request_id:createRequestId(), prompt:task.prompt || action.label, count:action.count,
+      ...(billingMode === "platform" ? {platform_model:task.model} : {}),
+      mj_parent_request_id:task.id, mj_action:action.id, mj_speed:speed, mj_hd:task.parameters.mj_hd === true,
+      ...(action.id === "reroll" ? {} : {mj_index:index}),
+    }});
+  }
 
   const handleGenerate = useCallback(() => runImageTask(prompt,
     mode === "iterative" && images.length ? images[0].filename : null), [runImageTask, prompt, mode, images]);
@@ -1034,6 +1073,7 @@ export default function App() {
     if (settings) {
       remixModel.current = settings.model !== activeImageModel ? settings.model : null;
       if (settings.model !== activeImageModel) handleImageModelChange(settings.model);
+      setMjSettings(settings.mjSettings || {});
       setImageResolution(settings.resolution); setImageOutputFormat(settings.outputFormat);
       setCount(settings.count); setSize(settings.size);
       if (settings.customSize) setCustomSize(settings.customSize);
@@ -1406,6 +1446,7 @@ export default function App() {
     }
     setMode("create"); setTavernBackgroundTarget(null); setActivePreset(null);
     setSize(draft.size); setCustomSize(draft.customSize);
+    setMjSettings(draft.mjSettings || {});
     setImageResolution(draft.resolution); setImageOutputFormat(draft.outputFormat); setCount(1);
     setPrompt(draft.prompt); setNegativePrompt(draft.negativePrompt);
     referenceFilesRef.current = draft.referenceFiles;
@@ -1418,8 +1459,9 @@ export default function App() {
   if (readyOwner !== owner && needsProfileRestore(owner)) return <div role="status" className="p-6 text-text-muted">正在打开创作空间…</div>;
   return (
     <ModelOwnerContext.Provider value={owner}>
+    <AccountContext.Provider value={{ account, loading: accountLoading, signedIn: Boolean(session), name: account?.profile?.username || session?.user?.email, avatar, open: openAccount }}>
     <TaskCenterContext.Provider value={taskCenter}>
-    {taskCenter && <TaskCenter key={owner} area={studioArea} navigate={setStudioArea} onNotice={setNotice}
+    {taskCenter && <TaskCenter key={owner} owner={owner} authHeaders={authHeaders} area={studioArea} navigate={setStudioArea} onNotice={setNotice}
       tasks={imageTasks} onView={viewImageTask} onQuery={queryImageTask} onRetry={restoreFailedImage}
       onHistory={() => setHistoryOpen(true)} onImages={() => setImageTasksOpen(true)} />}
     <PromptAssistSession.Provider value={promptAssistantSession}>
@@ -1427,7 +1469,7 @@ export default function App() {
     <ImageToolboxContext.Provider value={openToolbox}>
     {comparison?.owner === owner && <Suspense fallback={<div role="status" className="fixed inset-0 z-[300] grid place-items-center bg-black/50 text-white">正在打开多模型对比…</div>}>
       <ImageComparison limit={IMAGE_TASK_LIMIT} key={owner} open={comparison.open} owner={owner} authHeaders={authHeaders}
-        form={{prompt,negativePrompt,size,customSize,resolution:imageResolution,outputFormat:imageOutputFormat,
+        form={{prompt,negativePrompt,size,customSize,mjSettings,resolution:imageResolution,outputFormat:imageOutputFormat,
           referenceFiles,billingMode,source:compareService,model:activeImageModel,
           imageService:compareService, customModel:compareService.customModel,
           negativeModel:supportsNegativePrompt(activeImageModel, billingMode, providerConfig) ? activeImageModel : ""}}
@@ -1455,11 +1497,7 @@ export default function App() {
           providerName={providerName}
           onOpenProvider={() => setShowProviderSettings(true)}
           session={session}
-          account={account}
           isAdmin={Boolean(account?.is_admin)}
-          accountLoading={accountLoading}
-          onOpenAuth={() => setAuthOpen(true)}
-          onOpenAccount={() => setAccountOpen(true)}
           onOpenRecharge={() => setRechargeOpen(true)}
           onOpenReferrals={() => setReferralsOpen(true)}
           onOpenMetrics={() => setMetricsOpen(true)}
@@ -1474,7 +1512,7 @@ export default function App() {
           account={account}
           accountLoading={accountLoading}
           onOpenAuth={() => setAuthOpen(true)}
-          onOpenAccount={() => setAccountOpen(true)}
+          onOpenAccount={openAccount}
           onOpenRecharge={() => setRechargeOpen(true)}
           onOpenReferrals={() => setReferralsOpen(true)}
           onOpenMetrics={() => setMetricsOpen(true)}
@@ -1612,6 +1650,8 @@ export default function App() {
                 imageModel={activeImageModel}
                 imageResolution={imagePriceResolution}
                 imageOutputFormat={imageOutputFormat}
+                mjSettings={mjSettings}
+                onMjSettingsChange={setMjSettings}
                 shareParameters={communityImageParameters({size,customSize,resolution:imagePriceResolution,outputFormat:imageOutputFormat,count}, apimartSpec, imageService)}
                 imageReferenceCount={referenceFiles.length || (mode === "iterative" && images.length ? 1 : 0)}
                 onImageModelChange={handleImageModelChange}
@@ -1650,6 +1690,7 @@ export default function App() {
                 billingMode={billingMode}
                 availableRatios={availableRatios}
                 apimartSpec={apimartSpec}
+                mjSpeed={mjSettings.mj_speed}
                 resolution={imageResolution}
                 outputFormat={imageOutputFormat}
                 referenceCount={mode === "iterative" && images.length ? 1 : referenceFiles.length}
@@ -1659,7 +1700,7 @@ export default function App() {
                 onSizeChange={setSize}
                 customSize={customSize}
                 onCustomSizeChange={setCustomSize}
-                count={count}
+                count={apimartSpec?.fixedCount || count}
                 onCountChange={setCount}
                 sizes={stylesData.sizes}
                 mode={mode}
@@ -1671,6 +1712,8 @@ export default function App() {
                 <Layers3 size={16}/>查看本轮对比
               </button>}
               <Gallery
+                mjActions={mjActions}
+                onMjAction={runMidjourneyAction}
                 billingMode={selectedImageTask?.billingMode ?? billingMode}
                 images={images}
                 isGenerating={isGenerating}
@@ -1771,13 +1814,14 @@ export default function App() {
           setNotice('作品已发布到广场');
           if (!classicWorkspace) { setCommunityPublished(post); setStudioArea('community'); }
         }} /></Suspense>}
-      <AccountPanel open={accountOpen} account={account} loading={accountLoading} onClose={() => setAccountOpen(false)} onSignOut={handleSignOut} onDelete={handleDeleteAccount} onOpenRecharge={() => { setAccountOpen(false); setRechargeOpen(true); }} onOpenReferrals={() => { setAccountOpen(false); setReferralsOpen(true); }} />
+      <AccountPanel key={"account:" + owner} open={accountOpen && Boolean(session)} account={account} loading={accountLoading} error={accountError} onRefresh={refreshAccount} onClose={() => setAccountOpen(false)} onSignOut={handleSignOut} onDelete={handleDeleteAccount} onOpenRecharge={() => { setAccountOpen(false); setRechargeOpen(true); }} onOpenReferrals={() => { setAccountOpen(false); setReferralsOpen(true); }} />
       <AdminMetricsPanel open={metricsOpen} authHeaders={authHeaders} onClose={() => setMetricsOpen(false)} />
       <RechargePanel key={`recharge:${session?.user?.id || "guest"}`} open={rechargeOpen} onClose={() => setRechargeOpen(false)} session={session} account={account} authHeaders={authHeaders} onLogin={() => {setRechargeOpen(false);setAuthOpen(true);}} onAccountRefresh={refreshAccount} />
       {referralsOpen && <Suspense fallback={<div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70"><div role="status" className="rounded-lg border border-border-default bg-bg-secondary p-5 text-sm text-text-secondary">正在打开邀请奖励…<button type="button" onClick={() => setReferralsOpen(false)} className="ml-4 min-h-11 text-accent">取消</button></div></div>}><ReferralRewardsPanel key={`referrals:${session?.user?.id || "guest"}`} session={session} authHeaders={authHeaders} onClose={() => setReferralsOpen(false)} onLogin={() => { setReferralsOpen(false); setAuthOpen(true); }} /></Suspense>}
       {historyOpen && authReady && <Suspense fallback={<button className="pf-task-toast" onClick={() => setHistoryOpen(false)}>正在打开我的作品，点击取消</button>}>
-        <PromptHistoryPanel key={owner} imageTasks={imageTasks} onOpenProject={taskCenter ? (source, projectId) => {
-          taskCenter.openProject(source, projectId);
+        <PromptHistoryPanel key={owner} imageTasks={imageTasks} onOpenTasks={taskCenter ? () => {setHistoryOpen(false);taskCenter.open();} : undefined}
+          onOpenProject={taskCenter ? (source, projectId, billing) => {
+          taskCenter.openProject(source, projectId, billing);
           setStudioArea(source);
           setHistoryOpen(false);
         } : undefined} onOpenImageTasks={() => {setHistoryOpen(false);setImageTasksOpen(true);}} userId={session?.user?.id} authHeaders={authHeaders} onClose={() => setHistoryOpen(false)} onUsePrompt={handleUseWork} />
@@ -1825,6 +1869,7 @@ export default function App() {
     </SavedImageModelContext.Provider>
     </PromptAssistSession.Provider>
     </TaskCenterContext.Provider>
+    </AccountContext.Provider>
     </ModelOwnerContext.Provider>
   );
 }

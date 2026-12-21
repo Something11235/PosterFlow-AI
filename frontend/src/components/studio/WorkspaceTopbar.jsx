@@ -1,3 +1,4 @@
+import AccountEntry from "../AccountEntry";
 import { TaskButton } from "../TaskCenter";
 import React, {useId} from "react";
 import {ChevronDown, ChevronUp} from "lucide-react";
@@ -15,5 +16,6 @@ export default function WorkspaceTopbar({preference, children}) {
       aria-expanded={!folded} aria-controls={id} onClick={toggle}>
       <Icon size={16} strokeWidth={1.8} aria-hidden="true"/>{folded && <span>{label}</span>}
     </button>
+    <AccountEntry/>
   </div>;
 }

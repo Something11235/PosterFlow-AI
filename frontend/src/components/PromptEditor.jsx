@@ -2,12 +2,14 @@ import ImageToolButton, { ReversePromptButton } from "./ImageToolButton";
 import { usePlatformStatus } from "../lib/modelBadges";
 import CommunityPublishButton from "./community/CommunityPublishButton";
 import PromptAssistButton from "./PromptAssistButton";
+import WebReference from "./WebReference";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Clipboard, FileImage, FileText, Loader2, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
 import { MAX_REFERENCE_IMAGES } from "../lib/provider";
 import { MAX_REFERENCE_FILE_BYTES } from "../lib/referenceImage";
 import { REFERENCE_FILE_ACCEPT, referenceFileKey } from "../lib/referenceSelection";
 
+import MidjourneyControls from "./MidjourneyControls";
 import ImageModelSelect from "./ImageModelSelect";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
 import "./mobileWorkspaceControls.css";
@@ -33,6 +35,7 @@ export default function PromptEditor({
   imageReferenceCount = 0,
   imageResolution,
   imageOutputFormat,
+  mjSettings, onMjSettingsChange,
   shareParameters,
   onImageModelChange,
   onCompare,
@@ -106,8 +109,10 @@ export default function PromptEditor({
         </div>
       </div>
 
-      <ImageModelSelect onCompare={onCompare} model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
+      <ImageModelSelect mjSpeed={mjSettings?.mj_speed} onCompare={onCompare} model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
 
+      <MidjourneyControls model={imageModel} settings={mjSettings} onChange={onMjSettingsChange}
+        referenceCount={imageReferenceCount} billingMode={billingMode} />
       <div className="mb-4">
         <div className="mb-2 flex items-center justify-between gap-3">
           <label htmlFor="prompt" className="text-sm font-medium text-text-secondary">
@@ -150,12 +155,17 @@ export default function PromptEditor({
               maxLength={PROMPT_CHARACTER_LIMIT} onChange={e => onNegativePromptChange(e.target.value)}
               placeholder="希望画面中避免的内容，如行人、车辆"
               className="w-full resize-y rounded-lg border border-border-default bg-bg-primary/80 px-4 py-3 leading-6 text-text-primary placeholder:text-text-muted focus:border-accent/65" />
+            <WebReference value={negativePrompt} onChange={onNegativePromptChange} maxLength={PROMPT_CHARACTER_LIMIT} plain/>
             {!negativeSupported && !negativePrompt.trim() && <p className="text-xs leading-5 text-text-muted">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
           </details>
           {!negativeSupported && negativePrompt.trim() && <p role="status" className="text-xs leading-5 text-amber-300">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
         </div>}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} maxLength={PROMPT_CHARACTER_LIMIT} />
+        <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} maxLength={PROMPT_CHARACTER_LIMIT}
+          onImage={!referencesDisabled && onReferenceAdd ? async file=>{
+            if(!await onReferenceAdd([file]))throw new Error('未添加参考图，请检查是否重复或超过当前模型的素材限制。');
+          } : undefined}
+          imageDisabled={preparingReferences || referenceLimitReached}/>
         {prompt.trim() && <CommunityPublishButton draft={{kind:"prompt", prompt, model:imageModel, parameters:shareParameters, title:prompt.trim().slice(0,50)}}>分享提示词</CommunityPublishButton>}
         <ReversePromptButton files={files}/>
         </div>

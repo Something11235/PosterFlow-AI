@@ -1,7 +1,9 @@
 import { useId, useState } from 'react';
-import { Captions, Clapperboard, ListMusic, Mic2, SlidersHorizontal, Split, Video, X } from 'lucide-react';
+import WebReference from '../WebReference';
+import { AudioLines, Captions, Clapperboard, ListMusic, Mic2, SlidersHorizontal, Split, Video, X } from 'lucide-react';
 import { defaultSeedAudio, SEED_AUDIO_FORMATS, SEED_AUDIO_INCLUDES, SEED_AUDIO_LANGUAGES } from '../../lib/seedAudio.js';
-import { AUDIO_MODELS, DEFAULT_AUDIO_MODEL, getAudioModel } from '../../lib/audioModels.js';
+import { AUDIO_MODELS, DEFAULT_AUDIO_MODEL, SEED_TTS_MODEL, getAudioModel } from '../../lib/audioModels.js';
+import SeedTtsForm from './SeedTtsForm.jsx';
 import SeedAudioMedia from './SeedAudioMedia.jsx';
 import SeedAudioVoices from './SeedAudioVoices.jsx';
 import ModelPicker from '../ModelPicker.jsx';
@@ -16,10 +18,11 @@ const scriptHints={
 const labels={reference:'配声说明',text:'声音脚本',separate:'分轨说明'};
 const controls=[['speech_rate','语速',-50,100],['loudness_rate','音量',-50,100],['pitch_rate','音调',-12,12]];
 
-export default function SeedAudioForm({values,onChange,references=[],onReferencesChange,connection={},mediaSlot,showPrompt=true,onModeChange,onBusyChange,disabled=false}) {
+export default function SeedAudioForm({values,onChange,references=[],onReferencesChange,connection={},mediaSlot,allowTts=true,showPrompt=true,onModeChange,onBusyChange,disabled=false,mediaBusy=false}) {
   const v=values;
   const modelId=v.model || DEFAULT_AUDIO_MODEL;
   const model=getAudioModel(modelId);
+  const speech=allowTts && modelId===SEED_TTS_MODEL;
   const id=useId(),[translationInput,setTranslationInput]=useState('');
   const generate=v.mode==='reference'||v.mode==='text';
   const update=patch=>onChange({...v,...patch});
@@ -53,20 +56,28 @@ export default function SeedAudioForm({values,onChange,references=[],onReference
   const localKinds=v.mode==='reference'?['audio','image','video']:v.mode==='dubbing'?['video']:['audio'];
   function changeTranslation(kind) {setTranslationInput(kind);update({custom_subtitle:'',glossaries:kind==='glossary'?[{source:'',target:''}]:[]});}
   return <fieldset className="seed-form" disabled={disabled}><legend className="sr-only">音频设置</legend>
-    <div className="seed-fields"><label htmlFor={id+'model'}>音频模型</label>
-      <ModelPicker billingMode={connection.mode} id={id+'model'} aria-label="音频模型" value={modelId} disabled={disabled} onChange={changeModel}
+    {allowTts && <div className="seed-categories" role="group" aria-label="音频创作类型">
+      <button type="button" aria-label="语音合成" aria-pressed={speech} disabled={mediaBusy} onClick={()=>changeModel(SEED_TTS_MODEL)}><Mic2 size={19}/>语音合成</button>
+      <button type="button" aria-label="音频生成" aria-pressed={!speech} disabled={mediaBusy} onClick={()=>changeModel(DEFAULT_AUDIO_MODEL)}><AudioLines size={19}/>音频生成</button>
+    </div>}
+    <div className="seed-fields">
+      {!allowTts && <div className="seed-section-heading"><label htmlFor={id+'model'}>音频模型</label></div>}
+      <ModelPicker billingMode={connection.mode} id={id+'model'} aria-label={speech?'语音合成模型':'音频模型'} value={modelId} disabled={disabled||mediaBusy} onChange={changeModel}
         options={[
           ...(!model?.available ? [{value:modelId,label:'原模型暂不可用',disabled:true}] : []),
-          ...AUDIO_MODELS.filter(item=>item.available).map(item=>({value:item.id,label:item.name})),
+          ...AUDIO_MODELS.filter(item=>item.available && item.modes.includes('tts')===speech).map(item=>({value:item.id,label:item.name})),
         ]}/></div>
-    <div className="seed-modes" role="group" aria-label="音频创作模式">{modes.filter(([id])=>model?.modes.includes(id)).map(([mode,name,Icon])=><button key={mode} type="button" aria-pressed={v.mode===mode} onClick={()=>changeMode(mode)}><Icon size={18}/>{name}</button>)}</div>
+    {speech?<SeedTtsForm values={v} onChange={onChange} voices={connection.config?.tts_voices} disabled={disabled}/>:<>
+    <div className="seed-modes" role="group" aria-label="音频创作模式">{modes.filter(([id])=>model?.modes.includes(id)).map(([mode,name,Icon])=><button key={mode} type="button" disabled={mediaBusy} aria-pressed={v.mode===mode} onClick={()=>changeMode(mode)}><Icon size={18}/>{name}</button>)}</div>
     {v.mode!=='text'&&(mediaSlot??<SeedAudioMedia key={v.mode} kinds={localKinds} references={references} onChange={onReferencesChange}
       connection={connection} onBusyChange={onBusyChange} voiceCount={v.voices?.length||0}/>)}
     {v.mode==='reference'&&<SeedAudioVoices values={v} onChange={onChange} connection={connection} referenceCount={audioCount} hasImage={hasImage} onBusyChange={onBusyChange}/>}
-    {showPrompt && v.mode!=='dubbing'&&<label className="seed-script" htmlFor={id+'script'}><span>{labels[v.mode]}<small>{Array.from(v.prompt||'').length} / 10000</small></span>
+    {showPrompt && v.mode!=='dubbing'&&<div className="seed-script"><span><label htmlFor={id+'script'}>{labels[v.mode]}</label>
+      <WebReference value={v.prompt||''} onChange={prompt=>update({prompt})} maxLength={10000} plain disabled={disabled}/>
+      <small>{Array.from(v.prompt||'').length} / 10000</small></span>
       <textarea id={id+'script'} aria-describedby={scriptHints[v.mode] ? id+'script-hint' : undefined}
         rows={5} maxLength={20000} value={v.prompt||''} onChange={e=>update({prompt:e.target.value})} placeholder={scripts[v.mode]}/>
-      {scriptHints[v.mode] && <small id={id+'script-hint'} className="seed-note">{scriptHints[v.mode]}</small>}</label>}
+      {scriptHints[v.mode] && <small id={id+'script-hint'} className="seed-note">{scriptHints[v.mode]}</small>}</div>}
     {v.mode==='dubbing'&&<div className="seed-fields"><div className="seed-grid"><label>翻配目标语言<select value={v.target_language} onChange={e=>update({target_language:e.target.value})}>{Object.entries(SEED_AUDIO_LANGUAGES).map(([code,name])=><option key={code} value={code}>{name}</option>)}</select></label>
       <label>对白增强<select value={v.dialogue_enhancement} onChange={e=>update({dialogue_enhancement:e.target.value})}>{[['off','关闭'],['low','低'],['medium','中'],['high','高']].map(([s,label])=><option key={s} value={s}>{label}</option>)}</select></label></div>
       <label>译文来源<select value={inputMode} onChange={e=>changeTranslation(e.target.value)}><option value="">自动翻译</option><option value="glossary">使用术语表</option><option value="subtitle">使用已有 SRT 译文</option></select></label>
@@ -85,5 +96,6 @@ export default function SeedAudioForm({values,onChange,references=[],onReference
       {generate&&controls.map(([key,name,min,max])=><label className="seed-range" key={key}><span>{name}<output>{v[key]||0}</output></span><input type="range" min={min} max={max} step="1" value={v[key]||0} onChange={e=>update({[key]:Number(e.target.value)})}/></label>)}
       <label className="seed-check"><input type="checkbox" checked={v.watermark} onChange={e=>update({watermark:e.target.checked})}/>添加音频水印</label>
     </div></details>
+    </>}
   </fieldset>;
 }

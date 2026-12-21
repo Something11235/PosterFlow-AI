@@ -1,7 +1,8 @@
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Box,CodeXml,Copy,Crosshair,FileUp,Gamepad2,Maximize2,Play,RotateCcw,Sparkles,Square} from 'lucide-react';
-import {checkFreeProject,sourceOf,sourceProject} from '../../lib/spatial/free';
-import {framePermissions,frameSandbox,previewPage} from '../../lib/spatial/previewPage';
+import {sourceOf} from '../../lib/spatial/free';
+import {bundleGame} from '../../lib/spatial/gameFiles';
+import {framePermissions,frameSandbox,loadSizedFrame,previewPage,prepareSceneSource,isHtmlScene} from '../../lib/spatial/previewPage';
 import {Fullscreen,Sheet,Tool} from './Ui';
 import './free.css';
 
@@ -51,10 +52,13 @@ function titleCard(title,width,height) {
   return canvas;
 }
 
-export default function FreeView({data,title,api,busy,locked,autoRun,onPrompt,onImport,onCode,publicView=false,demo=false,cover}) {
+export default function FreeView({kind,data,title,api,busy,locked,resumable,autoRun,onPrompt,onImport,onCode,onRepair,onInspect,publicView=false,demo=false,cover}) {
+  const scene=kind==='3d' || data.mode==='three';
   const three=data.mode==='three',hasSource=!!sourceOf(data);
+  const standalone=scene && !three;
   const root=useRef(null),frame=useRef(null);
   const [run,setRun]=useState(null);
+  const [location,setLocation]=useState(null);
   const [error,setError]=useState('');
   const [ready,setReady]=useState(false);
   const [loading,setLoading]=useState(false);
@@ -62,23 +66,26 @@ export default function FreeView({data,title,api,busy,locked,autoRun,onPrompt,on
   const invalidate=useCallback(()=>{revision.current++;},[]);
   const stop=useCallback(()=>{
     invalidate();
-    setRun(null);setError('');setReady(false);setLoading(false);
+    setRun(null);setError('');setLocation(null);setReady(false);setLoading(false);
   },[invalidate]);
   const start=useCallback(async()=>{
     stop();
     const id=revision.current;
     setLoading(true);
     try{
-      const page=await previewPage(data);
+      const page=await previewPage(data,kind);
       if(id===revision.current)setRun({page,id,data});
     } catch(e) {
       if(id===revision.current){setError(e.message);setLoading(false);}
     }
-  },[data,stop]);
+  },[data,kind,stop]);
   useEffect(()=>{
     if(autoRun)start();else stop();
     return invalidate;
   },[autoRun,start,stop,invalidate]);
+  useEffect(()=>{
+    if(standalone && run && run.data===data && frame.current)return loadSizedFrame(frame.current,run.page);
+  },[standalone,run,data]);
   useEffect(()=>{
     const view=root.current;
     if(!run || !view || publicView || !matchMedia('(max-width:1023px)').matches)return;
@@ -97,15 +104,23 @@ export default function FreeView({data,title,api,busy,locked,autoRun,onPrompt,on
       if(event.data?.event==='pf-preview-error'){
         const message=event.data.message;
         stop();setError(typeof message==='string'?message.slice(0,300):'运行失败');
+        const {line,column}=event.data;
+        if(data.files) {
+          setLocation(bundleGame(data).locate(line,column));
+          return;
+        }
+        const row=Number.isSafeInteger(line) && line>0 && sourceOf(data).split(/\r\n?|\n/)[line-1];
+        if(typeof row==='string')setLocation({line,column:Number.isSafeInteger(column)&&column>0&&column<=row.length+1?column:0});
       }else if(event.data?.event==='pf-preview-loaded'){
         setReady(true);setLoading(false);
       }
     }
     window.addEventListener('message',receive);
     return ()=>window.removeEventListener('message',receive);
-  },[stop]);
+  },[stop,data]);
   useEffect(()=>{
     api.current={
+      run:start,
       capture:async(w,h)=>{
         try{return await capture(frame.current?.contentWindow,w,h);}
         catch(e){if(three)throw e;return titleCard(title,w,h);}
@@ -122,13 +137,13 @@ export default function FreeView({data,title,api,busy,locked,autoRun,onPrompt,on
       },
     };
     return ()=>{api.current=null;};
-  },[api,three,title]);
-  const Icon=three?Box:Gamepad2;
+  },[api,three,title,start]);
+  const Icon=scene?Box:Gamepad2;
   const running=run && run.data===data;
-  const runText=three?'运行场景':'开始试玩';
+  const runText=scene?'运行场景':'开始试玩';
   return <section className={'pfsp-view pfsp-free'+(demo?' pfsp-demo-preview':'')+(publicView?' pfsp-public':'')} ref={root}>
     {running && <div className="pfsp-runbar">
-      <strong>{three?'Three.js':'HTML 游戏'}</strong>
+      <strong>{three?'Three.js':scene?'HTML 场景':'HTML 游戏'}</strong>
       <div className="pfsp-inline">
         {three && <Tool icon={Crosshair} label="重置视角" onClick={()=>requestFrame(frame.current?.contentWindow,'reset').catch(e=>setError(e.message))}/>}
         <Tool icon={RotateCcw} label="重新运行" onClick={start}>重新运行</Tool>
@@ -136,42 +151,57 @@ export default function FreeView({data,title,api,busy,locked,autoRun,onPrompt,on
         <Fullscreen target={root}/>
       </div>
     </div>}
-    {running ? <iframe key={run.id} ref={frame} title={three?'Three.js 场景预览':'HTML 游戏试玩'}
-      sandbox={frameSandbox} referrerPolicy="no-referrer" allow={framePermissions} srcDoc={run.page}
-      onLoad={()=>{setLoading(false);setReady(true);}}/> :
+    {running ? <iframe key={run.id} ref={frame} title={three?'Three.js 场景预览':scene?'HTML 场景预览':'HTML 游戏试玩'}
+      sandbox={frameSandbox} referrerPolicy="no-referrer" allow={framePermissions} srcDoc={standalone?undefined:run.page}
+      onLoad={event=>{if(event.currentTarget.hasAttribute('srcdoc')){setLoading(false);setReady(true);}}}/> :
       <div className="pfsp-free-empty">
         {cover && <img src={cover} alt="" />}
         <Icon size={58} strokeWidth={1.4} aria-hidden="true"/>
-        <h2>{busy?'正在创作…':hasSource?title:three?'从一个想法搭建 3D 世界':'你想做一款什么游戏？'}</h2>
-        <p>{busy?'作品完成后即可在这里预览。':locked?'请在「AI 创作」中查询原任务。':hasSource?
-          (publicView?'作品将在隔离窗口中运行，请勿输入个人信息。':three?'拖动旋转视角，滚轮缩放，也可以继续用 AI 修改。':'点击试玩，或通过 AI 对话继续修改规则、画面和声音。'):
+        <h2>{busy?'正在创作…':hasSource?title:onInspect?'已保留阶段草稿':resumable?'作品尚未完成':three?'从一个想法搭建 3D 世界':'你想做一款什么游戏？'}</h2>
+        <p>{busy?'作品完成后即可在这里预览。':resumable?(hasSource?'这里仍是原版本。':'')+(onInspect?'先在本机检查源码。检查通过后，可以另存副本并运行。':'可从阶段草稿继续生成。'):
+          locked?'请在「'+(scene?'AI 建模':'AI 创作')+'」中查询原任务。':hasSource?
+          (publicView?'作品将在隔离窗口中运行，请勿输入个人信息。':three?'拖动旋转视角，滚轮缩放，也可以继续用 AI 修改。':scene?'独立 HTML 场景，按网页内的方式交互。':'点击试玩，或通过 AI 对话继续修改规则、画面和声音。'):
           (three?'描述场景、光线和动态效果，AI 将编写 Three.js 场景。':'玩法由你决定，AI 将编写可以直接试玩的网页游戏。')}</p>
-        {error && <p className="pfsp-error" role="alert">运行出错 · {error}</p>}
+        {error && <p className="pfsp-error" role="alert">运行出错{location?.file && ' · '+location.file}{location && ' · 第 '+location.line+' 行'+(location.column?'，第 '+location.column+' 列':'')} · {error}</p>}
+        {onInspect && !hasSource && <button type="button" className="pfsp-main" onClick={onInspect}><CodeXml size={16}/>查看阶段草稿</button>}
         {hasSource?<div className="pfsp-inline">
           <button type="button" className="pfsp-main" disabled={loading} onClick={start}><Play size={16}/>{loading?'正在加载…':runText}</button>
-          {!publicView && <button type="button" onClick={onCode}><CodeXml size={16}/>查看源码</button>}
+          {!publicView && <button type="button" onClick={()=>onCode(location)}><CodeXml size={16}/>{location?'定位源码':'查看源码'}</button>}
+          {!publicView && error && onRepair && <button type="button" disabled={locked} onClick={()=>onRepair(error,location)}><Sparkles size={16}/>让 AI 修复</button>}
         </div>:!locked && <div className="pfsp-inline">
           <button type="button" className="pfsp-main" onClick={onPrompt}><Sparkles size={16}/>填写创作描述</button>
-          <button type="button" onClick={onImport}><FileUp size={16}/>导入{three?'场景':' HTML'}</button>
+          <button type="button" onClick={onImport}><FileUp size={16}/>导入{three?'场景':'游戏工程'}</button>
         </div>}
       </div>}
-    {running && <small>{!ready?'正在加载…':three?'拖动旋转 · 滚轮缩放 · 右键平移':'点击游戏区域开始操作'} · 隔离运行</small>}
+    {running && <small>{!ready?'正在加载…':three?'拖动旋转 · 滚轮缩放 · 右键平移':scene?'HTML 场景':'点击游戏区域开始操作'} · 隔离运行</small>}
   </section>;
 }
 
-export function SourceEditor({kind,data,apply,locked,notify}) {
+export function SceneSourceEditor({data,apply,locked,notify,editorRef}) {
   const original=sourceOf(data);
   const [source,setSource]=useState(original);
   const [error,setError]=useState('');
   const [expanded,setExpanded]=useState(false);
-  useEffect(()=>{setSource(original);setError('');},[original]);
-  function commit(){
+  const [preparing,setPreparing]=useState(false);
+  const revision=useRef(0);
+  const invalidate=useCallback(()=>{revision.current++;},[]);
+  useEffect(()=>{
+    setSource(original);setError('');setPreparing(false);
+    return invalidate;
+  },[original,invalidate]);
+  async function commit(){
+    if(locked || preparing)return;
+    const id=++revision.current;
+    setPreparing(true);
     try {
-      const project=checkFreeProject(kind,sourceProject(kind,source));
+      const project=await prepareSceneSource(source);
+      if(revision.current!==id || !editorRef.current?.isConnected || editorRef.current.disabled)return;
       if(apply(project)){setError('');setExpanded(false);}
-    } catch(e){setError(e.message);}
+    } catch(e){if(id===revision.current)setError(e.message);}
+    finally {if(id===revision.current)setPreparing(false);}
   }
-  const label=kind==='3d'?'Three.js 源码':'HTML 源码';
+  const html=isHtmlScene(source);
+  const label=data.mode==='html'?'HTML 场景源码':'Three.js 源码';
   const form=<div className="pfsp-source-editor">
     <div className="pfsp-inline">
       {!expanded && <button type="button" onClick={()=>setExpanded(true)}><Maximize2 size={14}/>展开编辑</button>}
@@ -180,15 +210,16 @@ export function SourceEditor({kind,data,apply,locked,notify}) {
         catch{setError('浏览器无法访问剪贴板，请手动复制。');}
       }}><Copy size={14}/>复制源码</button>
     </div>
-    <textarea spellCheck={false} aria-label={label} disabled={locked} value={source}
-      placeholder={kind==='3d'?'在这里粘贴场景代码，直接使用 THREE、scene、camera、renderer、controls 和 animate(fn)。':'在这里粘贴包含样式和脚本的完整 HTML 文件。'}
+    <textarea ref={editorRef} spellCheck={false} aria-label={label} disabled={locked} readOnly={preparing} value={source}
+      placeholder="粘贴完整 HTML 网页或 Three.js 场景脚本，自动识别格式。"
       onChange={e=>{setSource(e.target.value);setError('');}}/>
     {error && <p role="alert" className="pfsp-error">{error}</p>}
     <div className="pfsp-inline">
-      <button type="button" disabled={source===original} onClick={()=>{setSource(original);setError('');}}>还原</button>
-      <button type="button" className="pfsp-main" disabled={!source.trim()||locked} onClick={commit}><Play size={15}/>应用并运行</button>
+      <button type="button" disabled={source===original||preparing} onClick={()=>{setSource(original);setError('');}}>还原</button>
+      <button type="button" className="pfsp-main" disabled={!source.trim()||locked||preparing} onClick={commit}><Play size={15}/>{preparing?'正在检查…':'应用并运行'}</button>
     </div>
-    <p className="pfsp-hint">点击「应用并运行」后保存修改。只运行你信任的源码。</p>
+    <p className="pfsp-hint">{html?'已识别 HTML 场景，内置 Three.js 和 OrbitControls。请内嵌其他脚本和资源。':
+      '支持完整 HTML 或场景脚本。脚本可直接使用 THREE、scene、camera、renderer、controls 和 animate。'}只运行你信任的源码。</p>
   </div>;
   return expanded?<Sheet title={label} onClose={()=>setExpanded(false)}>{form}</Sheet>:form;
 }

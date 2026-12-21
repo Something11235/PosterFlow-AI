@@ -18,24 +18,29 @@ from werkzeug.exceptions import RequestEntityTooLarge
 try:
     from backend.music_provider import safe_media_url
     from backend.tavern_pricing import get_tavern_pricing
-    from backend.tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, stream_response
-    from backend.tavern_platform import (TavernPlatformError, clean_usage, platform_available, platform_chat,
+    from backend import chat_search
+    from backend.tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, sse_data, stream_response, tavern_json
+    from backend.tavern_platform import (MAX_REPLY_BYTES, TavernPlatformError, clean_usage, platform_available, platform_chat,
                                          register_platform_routes)
     from backend.supabase_service import SupabaseError
 except ModuleNotFoundError:
     from music_provider import safe_media_url
     from tavern_pricing import get_tavern_pricing
-    from tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, stream_response
-    from tavern_platform import (TavernPlatformError, clean_usage, platform_available, platform_chat,
+    import chat_search
+    from tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, sse_data, stream_response, tavern_json
+    from tavern_platform import (MAX_REPLY_BYTES, TavernPlatformError, clean_usage, platform_available, platform_chat,
                                  register_platform_routes)
     from supabase_service import SupabaseError
 
 
 DEFAULT_MODEL = "deepseek-v4.1-flash"
 DEFAULT_ENDPOINT = "https://api.buytoken.work/v1/chat/completions"
-REQUEST_SECONDS = 120
+REQUEST_SECONDS = 600
+OUTPUT_LIMIT = 393216
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
-MAX_RESPONSE_CHARS = 65536
+TAVERN_MAX_RESPONSE_BYTES = 8 * 1024 * 1024
+# These options apply only to tavern calls. Canvas and PPT share the transport.
+TAVERN_LIMITS = dict(max_content_bytes=MAX_REPLY_BYTES, max_response_bytes=TAVERN_MAX_RESPONSE_BYTES, incremental_chat=True)
 MAX_SAFE_TOKENS = 2 ** 53 - 1
 IMPORT_JSON_BYTES = 1024 * 1024
 IMPORT_PNG_BYTES = 8 * 1024 * 1024
@@ -158,9 +163,10 @@ def build_chat_request(data):
     temperature = data.get("temperature", 0.8)
     if type(temperature) not in (int, float) or not 0 <= temperature <= 2 or not math.isfinite(temperature):
         raise TavernError("TAVERN_INVALID_INPUT", "温度须在 0–2 之间。")
-    maximum = data.get("max_tokens", 1024)
-    if type(maximum) is not int or not 64 <= maximum <= 4096:
-        raise TavernError("TAVERN_INVALID_INPUT", "回复上限须为 64–4096 的整数。")
+    limit = 128000 if model in {"gpt-6.3-astra", "gpt-6.2-sol"} else OUTPUT_LIMIT
+    maximum = data.get("max_tokens", 1024 if data.get("billing_mode") == "own_key" else limit)
+    if type(maximum) is not int or not 64 <= maximum <= limit:
+        raise TavernError("TAVERN_INVALID_INPUT", f"回复上限须为 64–{limit} 的整数。")
     return {"model": model, "messages": messages, "temperature": temperature,
             "max_tokens": maximum, "stream": False}
 
@@ -278,26 +284,35 @@ def invalid_reply(usage):
 
 
 def submit_chat(endpoint, key, body):
-    return run_without_deltas(provider_reply(endpoint, key, body, time.monotonic() + REQUEST_SECONDS))
+    return run_without_deltas(provider_reply(endpoint, key, body, time.monotonic() + REQUEST_SECONDS, **TAVERN_LIMITS))
 
 
-def stream_chat(endpoint, key, body):
-    deadline = time.monotonic() + REQUEST_SECONDS
-    streaming_body = {**body, "stream": True, "stream_options": {"include_usage": True}}
+def stream_with_fallback(invoke, body, *, responses=False):
+    streaming_body = {**body, "stream": True}
+    if not responses:
+        streaming_body["stream_options"] = {"include_usage": True}
     try:
-        return (yield from provider_reply(endpoint, key, streaming_body, deadline))
+        return (yield from invoke(streaming_body))
     except TavernError as error:
         if error.code != "TAVERN_STREAM_UNSUPPORTED":
             raise
     # Only a structured HTTP 400/422 rejection of a streaming parameter gets
     # this compatibility path, under the same reservation and wall-clock limit.
-    return (yield from provider_reply(endpoint, key, body, deadline))
+    return (yield from invoke(body))
+
+
+def stream_chat(endpoint, key, body, *, meter=None):
+    deadline = time.monotonic() + REQUEST_SECONDS
+    return stream_with_fallback(lambda options: provider_reply(endpoint, key, options, deadline, meter=meter, **TAVERN_LIMITS), body)
 
 
 def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fallback=False, structured=False,
-                   incremental_chat=False):
+                   incremental_chat=False, responses_reader=None, max_chars=65536, meter=None,
+                   max_response_bytes=MAX_RESPONSE_BYTES, max_content_bytes=None):
     read_usage = usage_reader or normalize_usage
     parsed = validate_endpoint(endpoint)
+    if responses_reader:
+        parsed = parsed._replace(path=parsed.path.removesuffix("/chat/completions") + "/responses")
     def remaining():
         seconds = deadline - time.monotonic()
         if seconds <= 0:
@@ -360,28 +375,35 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
         sse = body["stream"] and response.getheader("Content-Type", "").partition(";")[0].strip().lower() == "text/event-stream"
         # AI chat can have thousands of small events, each repeating metadata.
         # Only parsed SSE may discard earlier bytes. JSON still buffers the whole response.
-        per_event = sse and incremental_chat
+        per_event = sse and (incremental_chat or meter is not None)
 
         def chunks():
             length = 0
             while not response.isclosed():
                 transport.settimeout(remaining())
-                chunk = response.read1(65536 if per_event else min(65536, MAX_RESPONSE_BYTES + 1 - length))
+                chunk = response.read1(65536 if per_event else min(65536, max_response_bytes + 1 - length))
                 if not chunk:
                     break
                 if not per_event:
                     length += len(chunk)
-                    if length > MAX_RESPONSE_BYTES:
+                    if length > max_response_bytes:
                         raise TavernError("TAVERN_RESPONSE_INVALID", "对话响应超过读取上限，请核对服务记录，不要重复发送。", 502, True)
                 yield chunk
             remaining()
 
+        if sse and responses_reader:
+            return (yield from chat_search.stream_result(
+                sse_data(chunks(), max_event_bytes=max_response_bytes),
+                lambda data: responses_reader(data, read_usage, body["tool_choice"] == "required"), meter=meter))
         if sse:
             return (yield from completion_deltas(
-                chunks(), read_usage, MAX_RESPONSE_CHARS, invalid_reply, structured=structured,
-                max_event_bytes=MAX_RESPONSE_BYTES if per_event else None,
+                chunks(), read_usage, max_chars, invalid_reply, structured=structured,
+                max_event_bytes=max_response_bytes if per_event else None, meter=meter,
+                max_content_bytes=max_content_bytes,
             ))
         payload = json.loads(b"".join(chunks()))
+        if responses_reader:
+            return responses_reader(payload, read_usage, body["tool_choice"] == "required")
         # Usage is independent of a displayable reply. Providers can consume
         # tokens yet return empty content (for example, an exhausted output
         # budget). Preserve only normalized counts, never reasoning or raw JSON.
@@ -390,22 +412,26 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
         choice = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
         message = choice.get("message")
         content = message.get("content") if isinstance(message, dict) else None
-        if structured:
-            if choice.get("finish_reason") == "content_filter" or (isinstance(message, dict) and message.get("refusal")):
-                return {"content": "", "usage": usage, "finish_reason": "content_filter"}
-            if choice.get("finish_reason") == "length":
-                if not isinstance(content, str) or len(content) > MAX_RESPONSE_CHARS:
-                    content = ""
-                try:
-                    content.encode("utf-8")
-                except UnicodeEncodeError:
-                    content = ""
-                return {"content": content, "usage": usage, "finish_reason": "length"}
+        if max_content_bytes is not None:
+            max_chars = max_content_bytes
+            if isinstance(content, str) and len(content.encode("utf-8")) > max_content_bytes:
+                raise invalid_reply(usage)
+        if structured and (choice.get("finish_reason") == "content_filter" or
+                           (isinstance(message, dict) and message.get("refusal"))):
+            return {"content": "", "usage": usage, "finish_reason": "content_filter"}
+        if choice.get("finish_reason") == "length" and (structured or meter is not None):
+            if not isinstance(content, str) or len(content) > max_chars:
+                content = ""
+            try:
+                content.encode("utf-8")
+            except UnicodeEncodeError:
+                content = ""
+            return {"content": content, "usage": usage, "finish_reason": "length"}
         if model_fallback and isinstance(message, dict) and (
             choices[0].get("finish_reason") == "content_filter" or message.get("refusal")
         ):
             raise TavernError("TAVERN_REQUEST_REJECTED", "模型未接受本次内容。", 502, usage=usage)
-        if not isinstance(content, str) or not content.strip() or len(content) > MAX_RESPONSE_CHARS:
+        if not isinstance(content, str) or not content.strip() or len(content) > max_chars:
             raise invalid_reply(usage)
         content.encode("utf-8")
         return {"content": content, "usage": usage}
@@ -623,7 +649,7 @@ def create_tavern_blueprint(server):
     @bp.get("/config")
     def config():
         enabled = platform_available(validate_endpoint)
-        return jsonify(platform_configured=enabled, own_key_supported=True, model=DEFAULT_MODEL,
+        return jsonify(platform_configured=enabled, own_key_supported=True, model=DEFAULT_MODEL, output_limit=OUTPUT_LIMIT,
                        streaming=True, pricing=get_tavern_pricing(enabled))
 
     @bp.post("/import")
@@ -669,10 +695,10 @@ def create_tavern_blueprint(server):
                              for mime, quality in request.accept_mimetypes))
         if mode == "platform":
             result = platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint,
-                                   stream_submit=stream_chat if streaming else None)
+                                   stream_submit=stream_chat, streaming=streaming)
             if isinstance(result, dict):
-                return jsonify(result)
-            return stream_response(result, error_payload, finish_on_disconnect=True)
+                return tavern_json(result)
+            return stream_response(result, error_payload, finish_on_disconnect=True, json_response=tavern_json)
         if mode != "own_key":
             raise TavernError("TAVERN_INVALID_INPUT", "请选择平台积分或自带 API Key 模式。")
         body = build_chat_request(data)
@@ -693,8 +719,8 @@ def create_tavern_blueprint(server):
         if streaming:
             def own_key_stream():
                 return own_key_result((yield from stream_chat(endpoint, key, body)))
-            return stream_response(own_key_stream(), error_payload, finish_on_disconnect=False)
-        return jsonify(own_key_result(submit_chat(endpoint, key, body)))
+            return stream_response(own_key_stream(), error_payload, finish_on_disconnect=False, json_response=tavern_json)
+        return tavern_json(own_key_result(submit_chat(endpoint, key, body)))
 
     register_platform_routes(bp, server)
     return bp

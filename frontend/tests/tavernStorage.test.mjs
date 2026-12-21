@@ -8,6 +8,7 @@ import { createReplyVariant } from '../src/lib/tavernConversation.js';
 import legacyOpenings from '../src/lib/tavernCards/legacyEnglishOpenings.json' with { type: 'json' };
 
 const QUOTA = 20 * 1024 * 1024;
+const LEGACY_REPLY_CHARS = 65536;
 
 test('only the untouched English preset text is localized, once, without changing messages or accounting', async t => {
   const sessions = [];
@@ -147,10 +148,10 @@ test('new character metadata migration can recover old near-quota archives witho
   for (const field of ['creatorNotes', 'creator', 'characterVersion', 'systemPrompt', 'postHistoryInstructions', 'alternateGreetings', 'depthPrompt']) delete character[field];
   const session = { ...createTavernSession(character), persona: '', memory: '', loreEntries: [] };
   session.messages = Array.from({ length: 107 }, (_, index) => ({ id: `character-legacy-${index}`, role: 'assistant',
-    content: index < 106 ? '文'.repeat(TAVERN_MAX_REPLY_CHARS) : '', createdAt: index }));
+    content: index < 106 ? '文'.repeat(LEGACY_REPLY_CHARS) : '', createdAt: index }));
   const original = { characters: [character], sessions: [session], favorites: [] };
   const remaining = QUOTA - 64 - tavernStateBytes(original);
-  assert.ok(remaining > 0 && remaining <= TAVERN_MAX_REPLY_CHARS * 3);
+  assert.ok(remaining > 0 && remaining <= LEGACY_REPLY_CHARS * 3);
   session.messages.at(-1).content = '文'.repeat(Math.floor(remaining / 3)) + 'x'.repeat(remaining % 3);
   assert.equal(tavernStateBytes(original), QUOTA - 64);
   const store = mockStore(t, new Map([['legacy-card-owner', original]]));
@@ -242,13 +243,15 @@ test('reply variant storage enforces active-body consistency, unique ids and ass
     { ...current, alternatives: [...current.alternatives, current.alternatives[0]] },
     { ...current, alternatives: Array.from({ length: 11 }, (_, index) => ({ id: `v-${index}`, content: 'x', createdAt: index })) },
     { ...current, alternatives: null }, { ...current, role: 'user' },
-    { ...current, alternatives: [{ id: 'a-2', content: 'x'.repeat(65537), createdAt: 2 }] },
+    { ...current, alternatives: [...current.alternatives, { id: 'a-3', content: 'x'.repeat(TAVERN_MAX_REPLY_CHARS + 1), createdAt: 3 }] },
     { ...current, alternatives: [{ id: 'a-2', content: 'Second', createdAt: true }] },
   ]) assert.throws(() => normalize([message]));
   assert.throws(() => normalize([{ id: 'a-1', role: 'user', content: 'Collision with inactive variant', createdAt: 1 }, current]), /重复/);
   const stored = normalize([current]).sessions[0].messages[0];
   assert.deepEqual(stored, current);
   assert.notEqual(stored.alternatives, current.alternatives);
+  const long = createReplyVariant(current, { ...second, id: 'a-3', content: '文'.repeat(262144) });
+  assert.deepEqual(normalize([long]).sessions[0].messages[0], long);
 });
 
 test('new conversation defaults and legacy usage kinds can grow a compliant archive only during loading', async t => {
@@ -281,10 +284,10 @@ function nearQuotaLegacyState() {
   const session = { ...createTavernSession(BUILTIN_CHARACTERS[0]), persona: '', memory: '', loreEntries: [] };
   for (const field of ['personaPresetVersion', 'contextPresetVersion', 'scenario']) delete session[field];
   session.messages = Array.from({ length: 107 }, (_, index) => ({ id: `legacy-${index}`, role: 'assistant',
-    content: index < 106 ? '文'.repeat(TAVERN_MAX_REPLY_CHARS) : '', createdAt: index }));
+    content: index < 106 ? '文'.repeat(LEGACY_REPLY_CHARS) : '', createdAt: index }));
   const state = { characters: [], sessions: [session], favorites: [] };
   const remaining = QUOTA - 64 - tavernStateBytes(state);
-  assert.ok(remaining > 0 && remaining <= TAVERN_MAX_REPLY_CHARS * 3);
+  assert.ok(remaining > 0 && remaining <= LEGACY_REPLY_CHARS * 3);
   session.messages.at(-1).content = '文'.repeat(Math.floor(remaining / 3)) + 'x'.repeat(remaining % 3);
   assert.equal(tavernStateBytes(state), QUOTA - 64);
   return state;

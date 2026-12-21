@@ -56,7 +56,7 @@ def failure_code(error):
 
 def prices():
     return {
-        "version": "seed-audio-1.5-estimate-v2",
+        "version": "seed-audio-1.5-estimate-v3",
         "tasks": {
             kind: {"usd_per_minute": float(rate), "max_billable_seconds": 2160 if kind == "separate" else 360}
             for kind, rate in RATES.items()
@@ -64,9 +64,13 @@ def prices():
     }
 
 
+def round_audio_credits(cost):
+    return (cost * 20).to_integral_value(rounding=ROUND_CEILING) / 20
+
+
 def reserve_credits(kind, duration_ms):
     cost = Decimal(RATES[kind]) * duration_ms / 60000 * 7 * Decimal("1.2") / Decimal(".38")
-    return (cost * 2).to_integral_value(rounding=ROUND_CEILING) / 2
+    return round_audio_credits(cost)
 
 
 def invalid(message):

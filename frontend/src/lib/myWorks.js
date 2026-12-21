@@ -1,6 +1,6 @@
 import { HISTORY_PREVIEW_WINDOW_MS } from "./promptHistory.js";
 
-export const categories = { image:"图片", music:"音乐", video:"视频", canvas:"创作画布", ppt:"PPT" };
+export const categories = { image:"图片", music:"音乐", video:"视频", audio:"音频", "3d":"3D 创作", game:"游戏创作", canvas:"创作画布", ppt:"PPT" };
 const day = 86400000;
 const safeTime = value => Number.isFinite(new Date(value).getTime()) ? new Date(value).getTime() : 0;
 export function workDay(time) {
@@ -19,7 +19,7 @@ export const imageFavoriteId = request => "file:image:" + request + ":1";
 
 // A stored file is one output. Same text or timestamps are not a reliable identity.
 // Keep a multi-image history entry accessible when only some originals were archived.
-export function collectWorks({ entries, files, drafts, imageTasks = [], guest = false }, now = Date.now()) {
+export function collectWorks({ entries, files, drafts, audio = [], imageTasks = [], guest = false }, now = Date.now()) {
   const rows = files.map(localRow);
   const originals = new Map(rows.map(row => [row.local.id, row]));
   const tasks = new Map(imageTasks.filter(t => t.status === "completed").map(t => [t.id, t]));
@@ -49,15 +49,20 @@ export function collectWorks({ entries, files, drafts, imageTasks = [], guest = 
       title:entry.parameters?.title || entry.prompt, prompt:entry.prompt, expires,
       expired:!guest && type === "image" && time + HISTORY_PREVIEW_WINDOW_MS <= now });
   }
+  for (const item of audio) {
+    rows.push({ id:"audio:" + item.id, type:"audio", title:item.title, model:item.model,
+      time:safeTime(item.createdAt), audio:item });
+  }
   for (const draft of drafts) {
     rows.push({ id:draft.type + ":" + draft.id, type:draft.type, title:draft.title || draft.name,
-      time:safeTime(draft.updatedAt), draft });
+      time:safeTime(draft.updatedAt), prompt:draft.prompt, draft });
   }
   return rows.sort((a,b) => b.time - a.time || a.id.localeCompare(b.id));
 }
 
 export function statusFor(row, now) {
   if (row.local) return { text:"本机原件", tone:"saved" };
+  if (row.audio) return { text:"已完成", tone:"saved" };
   if (row.draft) return { text:"项目草稿", tone:"draft" };
   if (row.expired || (row.expires && row.expires <= now)) return { text:"预览已过期", tone:"expired" };
   if (row.expires > now) {
@@ -74,7 +79,7 @@ export function filterWorks(rows, { scope, type, date, query }, stars, now) {
     if (scope === "local" && !row.local) return false;
     if (scope === "temp" && !(row.expires > now)) return false;
     if (scope === "draft" && !row.draft) return false;
-    if (scope === "history" && !row.history) return false;
+    if (scope === "history" && !row.history && !row.audio) return false;
     if (type && row.type !== type) return false;
     if (date && date !== workDay(row.time)) return false;
     if (!words.length) return true;

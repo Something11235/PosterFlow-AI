@@ -2,6 +2,7 @@
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import json
@@ -11,7 +12,7 @@ from uuid import UUID
 from flask import Blueprint, current_app, jsonify, request, send_file
 
 try:
-    from backend import seed_audio as api
+    from backend import seed_audio as api, seed_tts as tts, seed_tts_jobs as tts_jobs
     from backend.seed_audio_pricing import estimate
     from backend.seed_audio_refs import References, LIMITS, LOCAL_LIMITS
     from backend.seed_audio_store import Store, local_db
@@ -19,6 +20,8 @@ try:
     from backend.supabase_service import SupabaseError, is_supabase_configured
 except ModuleNotFoundError:
     import seed_audio as api
+    import seed_tts as tts
+    import seed_tts_jobs as tts_jobs
     from seed_audio_pricing import estimate
     from seed_audio_refs import References, LIMITS, LOCAL_LIMITS
     from seed_audio_store import Store, local_db
@@ -43,6 +46,15 @@ PUBLIC = (
 
 def public(row):
     values = {k: row[k] for k in PUBLIC if k in row}
+    if row.get("model") == tts.MODEL:
+        values["characters"] = row["pricing_profile"]["characters"]
+        if row.get("status") == "failed":
+            values["failure_reason"] = {
+                **{code: message + "已退回积分。" for code, message in tts.FAILURE_MESSAGES.items()},
+                "SEED_TTS_SAVE_FAILED": "音频保存失败，已退回积分。",
+                "SEED_TTS_TIMEOUT": "合成超时，已退回积分。",
+                "SEED_TTS_PROVIDER_TIMEOUT": "语音服务响应超时，已退回积分。",
+            }.get(row.get("error_code"), "语音合成未完成，已退回积分。")
     if row.get("error_code") in api.REASONS:
         values["failure_reason"] = api.REASONS[row["error_code"]]
     return values
@@ -130,8 +142,10 @@ def create_blueprint(server):
         )
         return jsonify(code="SEED_AUDIO_UNAVAILABLE", error="请求未能确认，请保留原编号稍后查询。"), 503
 
-    def context():
+    def context(*, reading=False, speech=False):
         mode = request.headers.get("X-Billing-Mode", "platform")
+        if speech and mode != "platform":
+            api.invalid("语音合成仅支持平台积分，请主动切换计费方式后再提交。")
         if mode == "platform":
             if any(
                 request.headers.get(k)
@@ -145,7 +159,9 @@ def create_blueprint(server):
                 api.invalid("平台模式不接受自定义服务凭据。")
             user = server.require_authenticated_user()
             key = platform_audio_key()
-            if not key or local_db():
+            if speech and (not tts_jobs.key() or not refs.storage or local_db()):
+                raise api.MusicError("SEED_TTS_NOT_CONFIGURED", "语音合成服务暂未配置。", 503)
+            if local_db() or (not key and not reading and not speech):
                 raise api.MusicError("SEED_AUDIO_NOT_CONFIGURED", "平台音频服务或积分账本尚未配置。", 503)
             account = server.SupabaseGateway().rpc("get_account_snapshot", {"p_user_id": user.id})
             if not account.get("email_verified"):
@@ -197,6 +213,8 @@ def create_blueprint(server):
         return jsonify(
             success=True,
             model=api.MODEL,
+            tts_configured=bool(tts_jobs.key() and refs.storage and not local_db() and is_supabase_configured()),
+            tts_voices=[{"id": vid, "name": name} for vid, name in tts.VOICES.items()],
             platform_configured=bool(platform_audio_key())
             and not local_db()
             and is_supabase_configured(),
@@ -209,10 +227,13 @@ def create_blueprint(server):
 
     @bp.post("/generations")
     def generate():
-        mode, service, owner, user = context()
-        server.enforce_rate_limit("seed-audio-submit", owner, 8, 60)
         raw = payload()
+        speech = tts_jobs.is_tts(raw)
+        mode, service, owner, user = context(speech=speech)
+        server.enforce_rate_limit("seed-audio-submit", owner, 8, 60)
         rid = uuid_value(raw.get("request_id"))
+        if speech:
+            return response(**tts_jobs.generate(server, Store(), owner, user, rid, raw))
         measured = {}
         params = api.body(raw.get("parameters"), durations=measured)
         digest = hashlib.sha256(
@@ -259,13 +280,15 @@ def create_blueprint(server):
     def quote_generation():
         server.enforce_rate_limit("seed-audio-quote", request.remote_addr or "local", 90, 60)
         raw = payload()
+        if tts_jobs.is_tts(raw):
+            return jsonify(success=True, quote=tts.estimate(tts.body(raw["parameters"])))
         measured = {}
         params = api.body(raw.get("parameters"), for_quote=True, durations=measured)
         return jsonify(success=True, quote=estimate(params, refs.pricing_durations(raw, params, measured)))
 
     @bp.get("/tasks")
     def history():
-        _, _, owner, _ = context()
+        _, _, owner, _ = context(reading=True)
         return jsonify(success=True, jobs=[public(j) for j in Store().jobs(owner)])
 
     def reconcile(store, owner, service, job):
@@ -312,11 +335,15 @@ def create_blueprint(server):
 
     @bp.get("/tasks/<rid>")
     def query(rid):
-        _, service, owner, _ = context()
+        _, service, owner, _ = context(reading=True)
         store = Store()
         records = store.jobs(owner, uuid_value(rid))
         if not records:
             raise api.MusicError("SEED_AUDIO_NOT_FOUND", "未找到当前账户与服务的任务。", 404)
+        if records[0].get("model") == tts.MODEL:
+            return response(**tts_jobs.deliver(server, store, records[0]))
+        if not service.key:
+            raise api.MusicError("SEED_AUDIO_NOT_CONFIGURED", "平台音频服务尚未配置。", 503)
         updated = reconcile(store, owner, service, records[0])
         return response(
             updated["job"],
@@ -333,8 +360,23 @@ def create_blueprint(server):
             raise api.MusicError("AUTH_REQUIRED", "需要对账凭证。", 401)
         store = Store()
         service = api.Connection(platform_audio_key())
-        if not service.key or store.path:
+        if store.path or not (service.key or refs.storage):
             raise api.MusicError("SEED_AUDIO_NOT_CONFIGURED", "平台对账服务尚未配置。", 503)
+        checked = 0
+        # Stale jobs can be settled from storage even after the speech key rotates.
+        if refs.storage:
+            stale = store.db._request("GET", "/rest/v1/seed_audio_jobs", params={
+                "model": "eq." + tts.MODEL, "status": "eq.submitting", "limit": "8",
+                "created_at": "lt." + (datetime.now(timezone.utc) - timedelta(minutes=15)).isoformat(),
+            }) or []
+            for job in stale:
+                try:
+                    tts_jobs.recover(server, store, job)
+                    checked += 1
+                except (api.MusicError, SupabaseError, server.ProviderError):
+                    continue
+        if not service.key:
+            return jsonify(success=True, checked=checked)
         rows = (
             store.db._request(
                 "GET",
@@ -350,7 +392,6 @@ def create_blueprint(server):
             )
             or []
         )
-        checked = 0
         for job in rows:
             try:
                 # Rotate this job before I/O so even a provider timeout moves the queue forward.

@@ -13,7 +13,7 @@ export function canvasOwnsTask(owner, id) {
   return polling.get(owner)?.has(id) ?? false;
 }
 
-const mediaNames = { image: "生图", video: "视频", audio: "音频" };
+const mediaNames = { image: "生图", video: "视频", audio: "音频", tts: "语音合成" };
 const pptNames = { generate: "生成演示稿", regenerate: "重做指定页", motion: "编排动效", edit: "修改页面", chat: "PPT 对话", partial: "已保存部分页面" };
 
 function reason(value) {
@@ -32,9 +32,10 @@ export function canvasTaskRows(project, missingText = false, activeRuns) {
     const interrupted = preparing && !activeRuns?.has(run.requestId);
     const status = run.status === "pending" ? (unknown || interrupted ? "unknown" : "running") : run.status;
     const billing = run.billingMode === "own_key" ? "custom" : "platform";
-    const expired = status === "completed" && node.type === "audio" && !run.outputs?.length;
+    const type = node.type === "tts" ? "audio" : node.type;
+    const expired = status === "completed" && type === "audio" && !run.outputs?.length;
     rows.push({
-      id: run.requestId, projectId: project.id, nodeId: node.id, type: node.type, status,
+      id: run.requestId, projectId: project.id, nodeId: node.id, type, status,
       title: project.name + " · " + (node.title || mediaNames[node.type]),
       model: run.model, createdAt: run.startedAt || project.updatedAt, billing,
       refund: billing === "platform" && run.billingStatus === "refunded" ? "refunded" : undefined,

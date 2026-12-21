@@ -2,7 +2,7 @@ import { incomingNodes, needsFrameUpdate } from "../components/creationCanvasLay
 import {
   canvasEffectiveControls, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelOptions, validateCanvasInputs,
 } from "./creationCanvasGeneration.js";
-import { canvasInputInfo } from "./creationCanvasMedia.js";
+import { canvasInputInfo, canvasInputSource } from "./creationCanvasMedia.js";
 import { connectCanvasNodes } from "./creationCanvasProject.js";
 import { buildVideoParameters } from "./video.js";
 
@@ -192,9 +192,10 @@ export function canvasNodePrompt(project, nodeId) {
 // Changes to an input must invalidate the confirmation even if the new input has the same price.
 export function storyboardItemSignature(project, nodeId) {
   const inputs = incomingNodes(project, nodeId).filter(node => node.type !== "prompt").map(node => {
-    const media = node.run || node;
-    return [node.id, node.type, node.assetKind, media.requestId, media.status, media.assetId, media.url,
-      media.filename, media.duration_ms, node.sourceRequestId, needsFrameUpdate(project, node)];
+    const media = canvasInputSource(node);
+    const info = canvasInputInfo(node);
+    return [node.id, node.type, info.kind, node.run?.requestId, node.run?.status, media?.assetId, media?.url,
+      info.name, info.duration_ms, node.sourceRequestId, needsFrameUpdate(project, node)];
   });
   return JSON.stringify([project.id, nodeId, canvasNodePrompt(project, nodeId), inputs]);
 }
@@ -228,10 +229,11 @@ function readinessError(project, shot, kind, target, quote) {
     catch (error) { return error.message; }
   }
   for (const source of sources) {
-    const media = source.run || source;
-    if (source.run && source.run.status !== "completed" || !media.assetId && !media.url) return "请先为「" + source.title + "」添加或生成参考素材。";
+    const media = canvasInputSource(source);
+    if (source.run && source.run.status !== "completed" || !media?.assetId && !media?.url) return "请先为「" + source.title + "」添加或生成参考素材。";
     if (needsFrameUpdate(project, source)) return "请先重新提取「" + source.title + "」的尾帧。";
-    if (["audio", "video"].includes(canvasInputInfo(source).kind) && !media.duration_ms) return "请先在画布节点读取参考素材时长。";
+    const info = canvasInputInfo(source);
+    if (["audio", "video"].includes(info.kind) && !info.duration_ms) return "请先在画布节点读取参考素材时长。";
   }
   return "";
 }

@@ -18,6 +18,16 @@ except ModuleNotFoundError:
     from generation_failures import image_failure_code, image_failure_reason, IMAGE_TIMEOUT, IMAGE_TIMEOUT_RECOVERY
 
 BASE = "https://api.apimart.ai/v1"
+MIDJOURNEY_REFERENCE_BYTES = 12 * 1024 * 1024
+MIDJOURNEY_MODELS = {
+    model: {"name": label, "version": version, "references": 4, "count": 4,
+            "credit_cost": 1.5, "speed_credit_costs": {"relax": 1.5, "fast": 2},
+            "automatic_resolution": True, "resolutions": (), "canvas_edit": True}
+    for model, label, version in (
+        ("midjourney-v8.2", "Midjourney V8.2", "8.2"),
+        ("midjourney-niji-8", "Midjourney Niji 8", "niji 8"),
+    )
+}
 NANO3 = "gemini-nano-banana-3"
 NANO3_REFERENCE_COUNT = 14
 NANO3_REFERENCE_BYTES = 20 * 1024 * 1024
@@ -35,6 +45,7 @@ MODELS = {
     "seedream-5-0-pro": {"name": "（即梦）Seedream 5.0 Pro", "references": 8, "count": 1, "resolutions": ("1K", "1.5K", "2K"), "credit_cost": 2, "canvas_edit": True},
     "seedream-5-0-lite": {"name": "（即梦）Seedream 5.0 Lite", "references": 8, "count": 4, "resolutions": ("2K", "3K", "4K"), "credit_cost": 1, "canvas_edit": False},
     "seedream-5-0-flash": {"name": "（即梦）Seedream 5.0 Flash", "references": 8, "count": 1, "resolutions": ("1K", "1.5K", "2K"), "credit_cost": 0.5, "canvas_edit": True},
+    **MIDJOURNEY_MODELS,
 }
 # Keep legacy metadata for historical tasks; it must not enable new submissions.
 RETIRED_MODELS = frozenset({"seedream-5-0-lite"})
@@ -91,12 +102,23 @@ def _log_upload_quota(quota, request_id, index, *, level=logging.INFO):
     logging.getLogger(__name__).log(level, 'image_reference_upload_quota request_id=%s reference_index=%s %s', rid, number, fields)
 
 
-def build_request(model, data, references=(), *, mask=None):
+def _midjourney():
+    # The adapter shares this module's HTTP client and ImageTaskError.
+    if __package__:
+        from . import midjourney
+    else:
+        import midjourney
+    return midjourney
+
+
+def build_request(model, data, references=(), *, mask=None, parent_task_id=None):
     if isinstance(model, str) and model in RETIRED_MODELS:
         raise ImageTaskError("MODEL_RETIRED", "Seedream 5.0 Lite 已下架，请刷新页面后选择其他模型。")
     if not isinstance(model, str) or model not in MODELS:
         raise ImageTaskError("MODEL_NOT_ALLOWED", "请选择已接入的图片模型。")
     spec = MODELS[model]
+    if model in MIDJOURNEY_MODELS:
+        return _midjourney().build_request(model, data, references, mask=mask, parent_task_id=parent_task_id)
     if model.startswith("gpt-image-2.6-"):
         return build_gpt26_request(model, data, references, mask=mask)
     if model.startswith("seedream-"):
@@ -337,7 +359,10 @@ def api_request(method, path, key, *, body=None, request_id=None, files=None, ti
 
 
 def submit(key, body, request_id):
-    payload = api_request("POST", "/images/generations", key, body=body, request_id=request_id)
+    path = "/images/generations"
+    if body.get("model") in MIDJOURNEY_MODELS:
+        path, body = _midjourney().submission(key, body)
+    payload = api_request("POST", path, key, body=body, request_id=request_id)
     data = payload.get("data")
     row = data[0] if isinstance(data, list) and data else data
     task_id = (row.get("task_id") or row.get("id")) if isinstance(row, dict) else None
@@ -346,9 +371,11 @@ def submit(key, body, request_id):
     return task_id
 
 
-def query(key, task_id):
-    if not TASK_ID.fullmatch(task_id):
+def query(key, task_id, *, model=None):
+    if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
         raise ImageTaskError("APIMART_TASK_INVALID", "图片任务编号无效。")
+    if model in MIDJOURNEY_MODELS:
+        return _midjourney().query(key, task_id)
     payload = api_request("GET", f"/tasks/{task_id}?language=zh", key)
     row = payload.get("data", payload)
     if not isinstance(row, dict) or (row.get("id") and row["id"] != task_id):

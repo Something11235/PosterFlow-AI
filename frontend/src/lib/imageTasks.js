@@ -7,9 +7,10 @@ const MAX_TASKS=50, MAX_AGE=7*86400000;
 const safeText=(value,max)=>typeof value==='string'?value.slice(0,max):'';
 function imageParameters(value) {
   const clean = {};
-  for (const key of ['size','resolution','quality','count','custom_width','custom_height','reference_count','output_format']) {
+  for (const key of ['size','resolution','quality','count','custom_width','custom_height','reference_count','output_format',
+    'mj_speed','mj_hd','mj_tile','mj_raw','mj_action','mj_stylize','mj_chaos','mj_seed','mj_iw','mj_weird','mj_sref','mj_sw']) {
     const field = value?.[key];
-    if (typeof field === 'string' && field.length <= 40 || Number.isFinite(field)) clean[key] = field;
+    if (typeof field === 'string' && field.length <= 40 || Number.isFinite(field) || (key.startsWith("mj_") && typeof field === "boolean")) clean[key] = field;
   }
   return clean;
 }

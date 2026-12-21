@@ -6,7 +6,8 @@
   "functions": {
     "api/index.py": {
       "includeFiles": "backend/**",
-      "maxDuration": 660
+      "excludeFiles": "frontend/**",
+      "maxDuration": 720
     }
   },
   "headers": [

@@ -1,0 +1,11 @@
+.audio-task-details { color: #9fb3ca; min-width: 0; font-size: 13px; }
+.audio-task-details summary, .audio-task-details div, .audio-task-details button {
+  display: flex; align-items: center; gap: 4px;
+}
+.audio-task-details summary { cursor: pointer; list-style: none; width: fit-content; min-height: 32px; }
+.audio-task-details summary::-webkit-details-marker { display: none; }
+.audio-task-details[open] summary svg { transform: rotate(90deg); }
+.audio-task-details div { flex-wrap: wrap; gap: 8px; }
+.audio-task-details button { color: #a5ccff; padding: 5px 6px; min-height: 32px; }
+.audio-task-details button:hover, .audio-task-details summary:hover { color: #e4efff; }
+.audio-task-details code { font-size: 12px; overflow-wrap: anywhere; user-select: all; }

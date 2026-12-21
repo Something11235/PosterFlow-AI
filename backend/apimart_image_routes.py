@@ -73,6 +73,8 @@ def image_identity_error_response(error):
 
 def public_job(job):
     result = {name: job.get(name) for name in PUBLIC_FIELDS}
+    if job.get("model") in provider.MIDJOURNEY_MODELS:
+        result.update({field: job.get(field) for field in ("mj_speed", "mj_hd", "mj_action")})
     # BuyToken uses processing both while sending and after receiving URLs.
     # Expose only this fact so clients can resume saving confirmed results,
     # without disclosing temporary upstream URLs or claiming an unknown POST
@@ -170,6 +172,33 @@ class ImageTierStore(ImageStore):
         return self.rpc('apply_image_tier_job', {'p_owner': owner, 'p_request': request_id, 'p_event': event, **kwargs})
 
 
+class MidjourneyStore(ImageTierStore):
+    def begin(self, owner, user, request_id, mode, model, body, prompt):
+        fingerprint = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        return self.rpc("begin_midjourney_image_job", {
+            "p_owner": owner, "p_user": user, "p_request": request_id, "p_mode": mode,
+            "p_model": model, "p_count": body["n"], "p_fingerprint": fingerprint,
+            "p_prompt": prompt, "p_reference_count": len(body.get("image_urls") or []),
+            "p_speed": body["speed"], "p_action": body["mj_action"], "p_hd": body.get("hd", False),
+        })
+
+    def parent(self, owner, request_id, model, action, index):
+        # Resolve only our own owner's local request, never a remote ID from the browser.
+        rows = self.jobs(owner, request_id)
+        parent = rows[0] if rows else None
+        if (not parent or parent.get("model") != model or parent.get("status") != "completed"
+                or not parent.get("provider_task_id") or parent.get("requested_count") != 4):
+            raise provider.ImageTaskError("MJ_PARENT_UNAVAILABLE", "未找到本人已完成的同模型原任务，请核对账号和服务设置。", 404)
+        if action == "reroll":
+            if parent.get("mj_action") not in ("imagine", "reroll"):
+                raise provider.ImageTaskError("MJ_ACTION_INVALID", "仅普通生成或重新生成的结果支持整组重抽。")
+        elif type(index) is not int or not 1 <= index <= min(4, len(parent.get("image_keys") or [])):
+            raise provider.ImageTaskError("MJ_INDEX_INVALID", "请选择原任务中已生成的图片。")
+        elif action.startswith("upscale") and parent.get("mj_hd"):
+            raise provider.ImageTaskError("MJ_ACTION_INVALID", "原生高清结果不支持再次放大。")
+        return parent
+
+
 class Seedream55ImageStore(ImageStore):
     def apply(self, owner, request_id, event, **kwargs):
         return self.rpc("apply_seedream55_image_job", {"p_owner": owner, "p_request": request_id, "p_event": event, **kwargs})
@@ -255,7 +284,8 @@ def create_image_blueprint(server):
         request_id = job["request_id"]
         if job["status"] in ("completed", "failed") or not job.get("provider_task_id"):
             return result(job)
-        remote = provider.query(key, job["provider_task_id"])
+        model = job.get("model")
+        remote = provider.query(key, job["provider_task_id"], **({"model": model} if model in provider.MIDJOURNEY_MODELS else {}))
         if remote["status"] in ("failed", "cancelled"):
             applied = store.apply(owner, request_id, "failed", p_error=remote.get('error_code') or "APIMART_TASK_FAILED")
             return result(applied["job"], applied.get("balance"))
@@ -310,6 +340,9 @@ def create_image_blueprint(server):
         mode, key, owner, user_id = context()
         server.g.apimart_image_billing_mode = mode
         model = data.get("platform_model") if mode == "platform" else request.headers.get("X-Provider-Model", "").strip()
+        if not isinstance(model, str):
+            raise provider.ImageTaskError("INVALID_IMAGE_TASK", "请选择图片模型。")
+        mj = model in provider.MIDJOURNEY_MODELS
         if isinstance(model, str) and model in provider.RETIRED_MODELS:
             raise provider.ImageTaskError("MODEL_RETIRED", "Seedream 5.0 Lite 已下架，请刷新页面后选择其他模型。")
         if mode == "platform" and isinstance(model, str) and model.startswith("gpt-image-2.6-"):
@@ -331,6 +364,9 @@ def create_image_blueprint(server):
         nano3 = model == provider.NANO3
         count_limit = {'max_count': provider.NANO3_REFERENCE_COUNT} if nano3 else {}
         byte_limit = {'max_bytes': provider.NANO3_REFERENCE_BYTES} if nano3 else {}
+        if mj:
+            count_limit = {"max_count": 4}
+            byte_limit = {"max_bytes": provider.MIDJOURNEY_REFERENCE_BYTES}
         paths = server.validate_reference_storage_paths(data.get("reference_storage_paths"), **count_limit)
         temporary_paths = list(paths)
         try:
@@ -371,9 +407,26 @@ def create_image_blueprint(server):
                     server.validate_edit_mask(mask, references[0] if references else None)
                 except ValueError as error:
                     raise provider.ImageTaskError("IMAGE_MASK_INVALID", str(error)) from None
-            body = grok_region.build_request(data, key, owner) if region_edit else provider.build_request(model, data, references, **({"mask": mask} if mask else {}))
-            store = ImageTierStore() if nano3 or (model in tiers.TIERS and data.get('pricing_version') == tiers.VERSION) else Seedream55ImageStore() if model == "seedream-5-5" else ImageStore()
-            begun = store.begin(owner, user_id, request_id, mode, model, body, str(data.get("prompt", "")).strip())
+            if mj:
+                if mask_path or data.get("mask_b64"):
+                    raise provider.ImageTaskError("IMAGE_MASK_INVALID", "此模型支持参考图和指令编辑，请移除选区蒙版。")
+                store = MidjourneyStore()
+                action = data.get("mj_action", "imagine")
+                if action in ("variation", "reroll", "upscale", "upscale_creative"):
+                    if references:
+                        raise provider.ImageTaskError("MJ_ACTION_INVALID", "基于原任务操作时无需重新上传参考图片。")
+                    parent = store.parent(owner, normalize_id(data.get("mj_parent_request_id")), model, action, data.get("mj_index"))
+                    body = provider.build_request(model, data, parent_task_id=parent["provider_task_id"])
+                    body["hd"] = bool(parent.get("mj_hd"))
+                else:
+                    body = provider.build_request(model, data, references)
+            else:
+                body = grok_region.build_request(data, key, owner) if region_edit else provider.build_request(model, data, references, **({"mask": mask} if mask else {}))
+                store = ImageTierStore() if nano3 or (model in tiers.TIERS and data.get('pricing_version') == tiers.VERSION) else Seedream55ImageStore() if model == "seedream-5-5" else ImageStore()
+            prompt = str(data.get("prompt", "")).strip()
+            if mj and body.get("task_id") and not prompt:
+                prompt = {"variation": "生成变体", "reroll": "整组重抽"}.get(action, "图片放大")
+            begun = store.begin(owner, user_id, request_id, mode, model, body, prompt)
             if begun.get("existing"):
                 return jsonify(result(begun["job"], begun.get("balance"), idempotent=True)), 200
             if mode == "platform" and not region_edit:

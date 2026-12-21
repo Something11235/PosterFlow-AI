@@ -5,7 +5,7 @@ import {imageGenerationFetch,readImageTask} from '../src/lib/apimartImages.js';
 import {canvasEditCapability,canvasReferenceError,interactiveEditInstructions} from '../src/lib/canvasImageEditing.js';
 
 test('Seedream order and fixed output pricing stay independent of reference count and resolution',()=>{
-  assert.deepEqual(APIMART_IMAGE_MODELS.slice(-3).map(m=>m.value),['seedream-5-5','seedream-5-0-pro','seedream-5-0-flash']);
+  assert.deepEqual(APIMART_IMAGE_MODELS.filter(model=>model.value.startsWith('seedream-')).map(m=>m.value),['seedream-5-5','seedream-5-0-pro','seedream-5-0-flash']);
   for(const [model,price] of [['seedream-5-0-pro',2],['seedream-5-0-flash',0.5]])for(const refs of [0,1,8])for(const res of apimartImageModel(model).resolutions)assert.equal(imageCreditCost(model,refs,res),price + (model==='seedream-5-0-pro' && res==='2K' ? 0.5 : 0));
   assert.equal(apimartImageModel('gemini-nano-banana-2.1').maxCount,1);
 });

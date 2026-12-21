@@ -33,7 +33,11 @@
 .studio-nav-caption:focus-visible { outline: 2px solid var(--studio-accent); outline-offset: 1px; }
 @media (min-width: 1024px) {
   .studio-nav:not(.is-collapsed) > nav[data-folded="true"] { display: none; }
-  .studio-nav.is-collapsed .studio-community-nav { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--studio-line); }
+  .studio-nav.is-collapsed .studio-nav-caption + nav { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--studio-line); }
+  .studio-nav:not(.is-collapsed) > nav + .studio-nav-caption { margin-top: 12px; }
+  .studio-nav > :is(.studio-primary-nav, .studio-secondary-nav) { gap: 3px; }
+  .studio-nav > nav > button, .studio-nav > .studio-secondary-nav .studio-prompt-library > summary { min-height: 44px; }
+  .studio-nav:not(.is-collapsed) .studio-secondary-nav :is(button, summary) { gap: 10px; padding: 0 11px; }
 }
 @media (min-width: 768px) and (max-width: 1023px) {
   .studio-nav button.studio-nav-caption { grid-column: 1 / -1; display: flex; margin: 8px 0 0; }
@@ -48,10 +52,6 @@
 .studio-config-link, .studio-admin-link { display: flex; gap: 10px; align-items: center; min-height: 42px; width: 100%; padding: 8px 9px; border: 0; background: transparent; color: #8796aa; font-size: 12px; text-align: left; }
 .studio-admin-link > svg:last-child { margin-left: auto; }
 .studio-config-link:hover, .studio-admin-link:hover { color: var(--studio-accent); }
-.studio-account-link { display: flex; gap: 10px; align-items: center; width: 100%; margin-top: 10px; padding: 14px 4px 13px; border: 0; border-top: 1px solid #1b2738; color: var(--studio-text); background: transparent; text-align: left; }
-.studio-avatar { display: grid; width: 32px; height: 32px; flex-shrink: 0; place-items: center; border-radius: 50%; border: 1px solid #334155; color: #4f8cff; background: #1b2738; font-size: 13px; }
-.studio-account-link > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-.studio-account-link small { display: block; color: #8796aa; font-size: 10px; margin-top: 3px; }
 .studio-mobile-account { display: none; }
 .studio-secondary-nav > .studio-mobile-tool { display: none; }
 .studio-workspace-host, .studio-image-workspace { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
@@ -379,8 +379,7 @@
 .studio-primary-nav small { font-size: 10px; white-space: nowrap; }
 .studio-prompt-library a { font-size: 13px; }
 .studio-credit-card > span, .studio-credit-card > button { font-size: 12px; }
-.studio-admin-link, .studio-account-link > span:nth-child(2) { font-size: 13px; }
-.studio-account-link small { font-size: 11px; }
+.studio-admin-link { font-size: 13px; }
 .studio-breadcrumb, .studio-topbar strong { font-size: 14px; }
 .studio-local-badge { font-size: 12px; }
 .studio-top-drafts { min-height: 44px; font-size: 13px; }
@@ -453,15 +452,12 @@
   .studio-nav.is-collapsed .studio-primary-nav > button > span, .studio-nav.is-collapsed .studio-primary-nav small,
   .studio-nav.is-collapsed .studio-prompt-library, .studio-nav.is-collapsed .studio-credit-card { display:none; }
   .studio-nav.is-collapsed .studio-primary-nav > button, .studio-nav.is-collapsed .studio-secondary-nav > button { justify-content:center;gap:0;min-height:46px;padding:0;font-size:0; }
-  .studio-nav.is-collapsed .studio-secondary-nav { margin-top:20px;padding-top:12px;border-top:1px solid #243142; }
   .studio-nav.is-collapsed .studio-secondary-nav > .studio-collapse-inspiration,
   .studio-nav.is-collapsed .studio-secondary-nav > .studio-collapse-resources,
   .studio-nav.is-collapsed .studio-secondary-nav > .studio-mobile-tool { display:flex; }
   .studio-nav.is-collapsed .studio-nav-bottom { padding-top:18px; }
   .studio-nav.is-collapsed .studio-admin-link { justify-content:center;min-height:44px;padding:0;font-size:0; }
-  .studio-nav.is-collapsed .studio-admin-link > svg:last-child,
-  .studio-nav.is-collapsed .studio-account-link > span:nth-child(2), .studio-nav.is-collapsed .studio-account-link > svg { display:none; }
-  .studio-nav.is-collapsed .studio-account-link { justify-content:center;padding-left:0;padding-right:0; }
+  .studio-nav.is-collapsed .studio-admin-link > svg:last-child { display:none; }
 }
 
 /* Paired creation cards above the full-width tavern entry. */

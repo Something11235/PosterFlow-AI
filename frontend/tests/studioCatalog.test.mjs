@@ -1,19 +1,34 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { AUDIO_MODELS, DEFAULT_AUDIO_MODEL, SEED_TTS_MODEL } from "../src/lib/audioModels.js";
+import { audioTaskLabel } from "../src/lib/mediaCenter.js";
 import {
   buildStudioDraft,
   defaultMusic,
   IMAGE_MODELS, MODEL_CATALOG, MUSIC_MODELS, STUDIO_AREAS, VIDEO_MODELS,
 } from "../src/lib/studioCatalog.js";
 
-test("catalog follows the selected 11 image, 2 music, 12 video and 1 audio models in that order", () => {
+test("catalog follows the selected 13 image, 2 music, 14 video and 2 audio models in that order", () => {
   assert.deepEqual(STUDIO_AREAS.map(x => x.id), ["image", "music", "video", "audio"]);
-  assert.deepEqual(IMAGE_MODELS.map(x => x.name), ["GPT Image 2.6 Flare", "GPT Image 2.6 Sunburst", "GPT Image 2.5 Flare", "GPT Image 2.5 Sunburst", "Nano Banana 3", "Nano Banana 2.1", "Grok Imagine Image 2.0", "Grok Imagine 2.0 Ext", "（即梦）Seedream 5.5", "（即梦）Seedream 5.0 Pro", "（即梦）Seedream 5.0 Flash"]);
+  assert.deepEqual(IMAGE_MODELS.map(x => x.name), ["GPT Image 2.6 Flare", "GPT Image 2.6 Sunburst", "GPT Image 2.5 Flare", "GPT Image 2.5 Sunburst", "Nano Banana 3", "Nano Banana 2.1", "Grok Imagine Image 2.0", "Grok Imagine 2.0 Ext", "（即梦）Seedream 5.5", "（即梦）Seedream 5.0 Pro", "（即梦）Seedream 5.0 Flash", "Midjourney V8.2", "Midjourney Niji 8"]);
+  for (const model of MODEL_CATALOG.filter(model => model.area === "image").slice(-2)) assert.match(model.pricing, /Relax.*1\.5.*Fast.*2/);
   assert.deepEqual(MUSIC_MODELS.map(x => x.name), ["suno", "flowmusic"]);
   assert.deepEqual(VIDEO_MODELS.map(x => x.name), ["Muse Video 2.0 Ext", "（可灵）Kling 4.5 Preview", "HappyWan Prime", "HappyWan Standard", "Seedance 2.5", "Seedance 2.5 Flash", "Seedance 2.0", "Seedance 2.0 Fast", "Seedance 2.0 Mini", "Gemini Omni 1.1 Flash", "MiniMax H3", "MiniMax H3 Max", "Wan 3.0", "FLUX 3 Video"]);
-  assert.equal(MODEL_CATALOG.length, 28);
-  assert.deepEqual(MODEL_CATALOG.map(x => x.area), [...Array(11).fill("image"), ...Array(2).fill("music"), ...Array(14).fill("video"), "audio"]);
+  assert.equal(MODEL_CATALOG.length, 31);
+  assert.deepEqual(MODEL_CATALOG.map(x => x.area), [...Array(13).fill("image"), ...Array(2).fill("music"), ...Array(14).fill("video"), "audio", "audio"]);
   assert.equal(MODEL_CATALOG.some(x => x.docs || x.url), false);
+});
+test("Speech comes first in the catalog while video and audio nodes keep Seed Audio", () => {
+  assert.equal(DEFAULT_AUDIO_MODEL, "seed-audio-1.5");
+  const tts = AUDIO_MODELS.find(item => item.id === SEED_TTS_MODEL);
+  assert.equal(AUDIO_MODELS[0], tts);
+  assert.equal(tts.name, "Seed TTS 3.0");
+  assert.equal(tts.platformOnly, true);
+  assert.deepEqual(tts.modes, ["tts"]);
+  assert.equal(tts.defaultMode, "tts");
+  assert.match(tts.pricing, /汉字计 2/);
+  assert.equal(audioTaskLabel({ price_kind: "tts" }), "语音合成");
+  assert.equal(audioTaskLabel({ task_type: "tts" }), "语音合成");
 });
 test("video previews and unknown music models cannot produce request drafts", () => {
   for (const model of VIDEO_MODELS.filter(x=>!x.available)) assert.throws(() => buildStudioDraft("video", { model: model.id, prompt: "海浪" }), /暂未开放/);

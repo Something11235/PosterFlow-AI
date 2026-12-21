@@ -3,7 +3,7 @@ import { BookOpen, ChevronDown, CircleHelp, FolderOpen, GitBranch, Hand, List, M
 import CreationCanvasCard from "./CreationCanvasCard";
 import CreationCanvasNodeMenu from "./CreationCanvasNodeMenu";
 import CanvasContextMenu, { CanvasNodeChoices } from "./CanvasContextMenu";
-import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, canvasNodeBox, canvasNodeAtPoint, resizeCanvasNode, connectionPath, incomingNodes, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
+import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, canvasNodeBox, canvasNodeAtPoint, resizeCanvasNode, connectionPath, incomingNodes, isCanvasAudioNode, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
 import "./creationCanvasDrag.css";
 
 const scaleInRange = number => Math.max(0.32, Math.min(1.8, number));
@@ -323,7 +323,7 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
     }
     const node = newCanvasNode(type, Math.round(x), Math.round(y));
     void onEdit(p => ({ ...p, nodes: [...p.nodes, node] }));
-    if (type === "audio") onOpenAudio(node.id);
+    if (isCanvasAudioNode(node)) onOpenAudio(node.id);
     setSelected(node.id); setMenu(""); setHelp(false);
   }
   function removeNode(node) {
@@ -340,7 +340,7 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
     position={ports.get(node.id)} selected={selected === node.id} connectSource={source} list={list} staleFrame={needsFrameUpdate(project,node)}
     inputs={incomingNodes(project, node.id)} outgoing={project.edges.filter(e => e.from === node.id).length}
     quote={["image","video"].includes(node.type) ? quote(node) : null}
-    onSelect={setSelected} onMenu={toggleNodeMenu} menuOpen={menu === node.id} onParamChange={onParamChange}
+    onSelect={setSelected} onMenu={toggleNodeMenu} menuOpen={menu === node.id} onParamChange={onParamChange} onEdit={onEdit}
     onConnectStart={id => setSource(s => s === id ? null : id)} onConnectEnd={endConnection}
     onRun={onRun} onCancel={onCancel} onUpload={onUpload} onExtract={onExtract} onNextShot={onNextShot} onOpenAudio={onOpenAudio} onVideoAudio={onVideoAudio} onText={onText} onAssist={onAssist} onModelChange={onModelChange} />);
   return <div className="cc-graph" data-layout={list ? "list" : "canvas"}>

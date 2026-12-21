@@ -1,4 +1,5 @@
-import {checkFreeProject,sourceOf} from './free.js';
+import {checkFreeProject,sourceLimit,sourceOf,sourceProject} from './free.js';
+import {bundleGame} from './gameFiles.js';
 
 // Inline styles, scripts and embedded sounds/images are sufficient for offline works.
 // The caller must always use an opaque sandbox, including for downloaded games.
@@ -7,11 +8,11 @@ export const framePermissions="camera 'none'; microphone 'none'; geolocation 'no
 const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const header='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">';
 
-function connectFrame() {
-  function report(error) {
-    window.parent.postMessage({event:'pf-preview-error',message:String(error?.message||error||'运行失败').slice(0,300)},'*');
+function connectFrame(offset) {
+  function report(error, line, column) {
+    window.parent.postMessage({event:'pf-preview-error',line,column,message:String(error?.message||error||'运行失败').slice(0,300)},'*');
   }
-  window.addEventListener('error',e=>{if(e.message)report(e.message);});
+  window.addEventListener('error',e=>{if(e.message)report(e.message,e.lineno-offset,e.colno);});
   window.addEventListener('unhandledrejection',e=>report(e.reason));
   window.navigation?.addEventListener('navigate',e=>{if(e.cancelable && !e.hashChange)e.preventDefault();});
   document.addEventListener('click',e=>{if(e.target.closest?.('a[href],area[href]'))e.preventDefault();},true);
@@ -38,30 +39,93 @@ function connectFrame() {
   window.addEventListener('load',()=>window.parent.postMessage({event:'pf-preview-loaded'},'*'));
 }
 
-export async function previewPage(project) {
+export async function previewPage(project,kind) {
   const three=project.mode==='three';
-  checkFreeProject(three?'3d':'game',project);
-  const head=header+'<script>('+connectFrame.toString()+')();</script>';
-  if(!three)return head+project.html.trim().replace(/^<!doctype\s+html\s*>/i,'');
-  const {default:runtime}=await import('virtual:posterflow-three-frame');
-  return head+'<style>body{margin:0;overflow:hidden;background:#101c30}canvas{display:block;width:100%;height:100%;touch-action:none}</style><body>'+
-    '<script>'+runtime.replace(/<\/script/gi,'<\\/script')+'</script>'+
-    '<script>window.startScene(function(THREE,scene,camera,renderer,controls,animate){\n"use strict";\n'+project.code+'\n});</script></body>';
+  const scene=three || kind==='3d';
+  checkFreeProject(scene?'3d':'game',project);
+  // Count the actual bundled prefix (including Three.js) rather than assuming
+  // a fixed number of script lines in development and production.
+  const head=header+'<script>('+connectFrame.toString()+')(';
+  function prefix(extra='') {
+    const suffix=');</script>'+extra+'\n';
+    const offset=(head+suffix).split(/\r\n?|\n/).length-1;
+    return head+offset+suffix;
+  }
+  let runtime='';
+  if(scene) {
+    const frame=await import('virtual:posterflow-three-frame');
+    runtime=frame.default.replace(/<\/script/gi,'<\\/script');
+  }
+  if(!three) {
+    const libraries=scene?'<script>'+runtime+'\nwindow.installSceneLibraries();</script>':'';
+    return prefix(libraries)+bundleGame(project).html.replace(/^\s*<!doctype\s+html\s*>/i,s=>s.replace(/[^\r\n]/g,' '));
+  }
+  return prefix('<style>body{margin:0;overflow:hidden;background:#101c30}canvas{display:block;width:100%;height:100%;touch-action:none}</style><body>'+
+    '<script>'+runtime+'</script>'+
+    '<script>window.startScene(function(THREE,scene,camera,renderer,controls,animate){\n"use strict";')+project.code+'\n});</script></body>';
 }
 
 const escape=value=>value.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 
-export function offlinePage(title,project,page) {
-  const embedded=encodeURIComponent(sourceOf(project));
+// Some standalone renderers size the canvas just once during parsing.
+// Wait for layout before navigating the opaque frame, also in offline exports.
+export function loadSizedFrame(frame,page) {
+  let ticket=0;
+  const observer=new ResizeObserver(()=>{
+    if(ticket)return;
+    ticket=requestAnimationFrame(()=>{
+      ticket=0;
+      if(!frame.isConnected || !frame.clientWidth || !frame.clientHeight)return;
+      observer.disconnect();
+      frame.srcdoc=page;
+    });
+  });
+  observer.observe(frame);
+  return ()=>{observer.disconnect();cancelAnimationFrame(ticket);};
+}
+
+export function offlinePage(title,project,page,kind) {
+  const format=project.files?'game-files':kind==='3d' && project.mode==='html'?'scene-html':project.mode;
+  const embedded=encodeURIComponent(project.files?JSON.stringify(checkFreeProject('game',project)):sourceOf(project));
+  const delayed=format==='scene-html';
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
     '<title>'+escape(title)+'</title><style>body{margin:0;background:#0b1422}iframe{display:block;border:0;width:100vw;height:100dvh}</style></head>'+
-    '<body><iframe title="'+escape(title)+'" sandbox="'+frameSandbox+'" allow="'+framePermissions+'" referrerpolicy="no-referrer" srcdoc="'+escape(page)+'"></iframe>'+
-    '<template data-posterflow="'+project.mode+'">'+embedded+'</template></body></html>';
+    '<body><iframe title="'+escape(title)+'" sandbox="'+frameSandbox+'" allow="'+framePermissions+'" referrerpolicy="no-referrer" '+
+    (delayed?'data-page':'srcdoc')+'="'+escape(page)+'"></iframe>'+
+    (delayed?'<script>('+loadSizedFrame.toString()+')(document.querySelector("iframe"),document.querySelector("iframe").dataset.page)</script>':'')+
+    '<template data-posterflow="'+format+'">'+embedded+'</template></body></html>';
+}
+
+export function restoreProject(text,kind) {
+  const match=text.match(/<template data-posterflow="(three|html|scene-html|game-files)">([^<]*)<\/template><\/body><\/html>\s*$/);
+  if(!match)return kind==='3d' && isHtmlScene(text)?{mode:'html',version:1,html:text.trimStart()}:sourceProject(kind,text);
+  if(match[1]==='scene-html' && kind==='3d')return {mode:'html',version:1,html:decodeURIComponent(match[2])};
+  if(match[1]==='game-files' && kind==='game') {
+    try{return checkFreeProject(kind,JSON.parse(decodeURIComponent(match[2])));}
+    catch{throw new Error('网页中保存的游戏工程不完整，请导入原始工程。');}
+  }
+  if(match[1] !== (kind==='3d'?'three':'html'))throw new Error('该文件属于另一个创作版块。');
+  return sourceProject(kind,decodeURIComponent(match[2]));
+}
+
+export function isHtmlScene(text) {
+  return /^\s*(?:<!doctype\s+html\s*>|<html(?=[\s>]))/i.test(text);
+}
+
+// Pasting and importing use the same format detection. Detect our own
+// standalone exports first, so the sandbox wrapper is never nested.
+export async function prepareSceneSource(text) {
+  const fenced=text.trim().match(/^\x60{3}(?:html|js|javascript)?[ \t]*\r?\n([\s\S]*?)\r?\n\x60{3}$/i);
+  const project=restoreProject(fenced?.[1] ?? text,'3d');
+  if(project.mode==='html') {
+    if(new TextEncoder().encode(project.html).length>sourceLimit)throw new Error('请将场景网页精简到 1 MiB 以内。');
+    const {normalizeSceneHtml}=await import('./sceneHtml.js');
+    project.html=await normalizeSceneHtml(project.html);
+  }
+  return checkFreeProject('3d',project);
 }
 
 export function restoreSource(text,kind) {
-  const match=text.match(/<template data-posterflow="(three|html)">([^<]*)<\/template><\/body><\/html>\s*$/);
-  if (!match)return text;
-  if(match[1] !== (kind==='3d'?'three':'html'))throw new Error('该文件属于另一个创作版块。');
-  return decodeURIComponent(match[2]);
+  const project=restoreProject(text,kind);
+  return project.files?bundleGame(project).html:sourceOf(project);
 }

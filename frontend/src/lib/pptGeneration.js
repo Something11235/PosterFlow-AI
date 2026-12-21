@@ -1,4 +1,5 @@
 import { creditUnits, CREDIT_SCALE } from "./credits.js";
+import { textBalanceMessage } from "./textBilling.js";
 
 export function isPptStep(action) {
   return action === "outline" || action === "page";
@@ -249,10 +250,13 @@ export function endPausedGeneration(project) {
 export function finishPptStep(project, id, result) {
   const { pending, generation } = project;
   if (pending?.id !== id || !isPptStep(pending.action)) return project;
-  if (result.status === "failed") return pausePptStep(project, id, result.error?.message || "这一步未能完成。", false, result.billing?.status);
-  if (result.status !== "succeeded") return project;
+  if (!["succeeded", "failed"].includes(result.status)) return project;
   const settled = result.billing?.status === "settled";
   const chargedUnits = generation.chargedUnits + (settled ? creditUnits(result.billing.charged_credits) : 0);
+  if (result.status === "failed") {
+    const message = textBalanceMessage(result.error?.code || result.error_code) || result.error?.message || "这一步未能完成。";
+    return pausePptStep({ ...project, generation: { ...generation, chargedUnits } }, id, message, false, result.billing?.status);
+  }
   const next = { ...generation, groupId: generation.groupId || id, startedAt: generation.startedAt || pending.at, chargedUnits, releasedSteps: generation.releasedSteps + (settled ? 0 : 1) };
   if (pending.action === "outline") {
     if (!result.outline?.slides?.length) throw new Error("大纲尚不完整，请查询原任务。");

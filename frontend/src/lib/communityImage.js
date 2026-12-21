@@ -1,3 +1,4 @@
+import { midjourneyFields } from "./midjourney.js";
 import { DEFAULT_PLATFORM_MODEL, IMAGE_MODEL_OPTIONS, IMAGE_RATIOS, imageRatioKeys } from './provider.js';
 
 export function communityImageParameters({size, customSize, resolution, outputFormat, count}, spec, service) {
@@ -12,7 +13,7 @@ export function communityImageParameters({size, customSize, resolution, outputFo
     ...(format !== 'gif' && preset ? {size:preset} : {}),
     ...(spec && !spec.automaticResolution && spec.resolutions.includes(resolution) ? {resolution} : {}),
     ...(format ? {output_format:format} : {}),
-    count: Number.isInteger(count) && count >= 1 && count <= (spec?.maxCount || 4) ? count : 1,
+    count: spec?.fixedCount || (Number.isInteger(count) && count >= 1 && count <= (spec?.maxCount || 4) ? count : 1),
   };
 }
 
@@ -24,6 +25,7 @@ export function restoreCommunityImage(post, fallbackModel = DEFAULT_PLATFORM_MOD
     customSize:{width:p.custom_width, height:p.custom_height}, resolution:p.resolution, outputFormat:p.output_format,
     count:post.kind === 'prompt' ? p.count : 1}, spec, service);
   return {model, size:params.size || '', resolution:params.resolution || spec?.resolutions[0] || '1K',
+    ...(spec?.fixedCount ? {mjSettings:midjourneyFields(model,p,p.reference_count || 0)} : {}),
     outputFormat:params.output_format || 'png', count:params.count,
     customSize:params.size === 'custom' ? {width:String(params.custom_width), height:String(params.custom_height)} : null};
 }

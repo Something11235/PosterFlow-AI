@@ -1,7 +1,45 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { finishPptRequest, getPptChat, isPptPreflightError, newPptChatSession, newPptProject, pptChatContext,
-  restorePptProject, setPptChatDraft } from "../src/lib/pptProject.js";
+  requestPpt, restorePptProject, setPptChatDraft } from "../src/lib/pptProject.js";
+
+test("long streamed chat results fit across chunks and only context is shortened on the next turn", async t => {
+  const reply = "正文💡".repeat(275000) + "结尾";
+  const frames = [{type:"start"}, {type:"heartbeat"}, {type:"result", data:{status:"succeeded", reply}}];
+  const bytes = new TextEncoder().encode(frames.map(JSON.stringify).join("\n") + "\n");
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    assert.equal(init.headers.get("Accept"), "application/x-ndjson");
+    return new Response(new ReadableStream({start(controller) {
+      for (let i = 0; i < bytes.length; i += 16381) controller.enqueue(bytes.subarray(i, i + 16381));
+      controller.close();
+    }}), {headers:{"Content-Type":"application/x-ndjson"}});
+  });
+  const pending = {id:"one", action:"chat", model:"deepseek-v4.1-flash", body:{message:"介绍主题"}};
+  const result = await requestPpt("chat", {}, pending.body);
+  const project = finishPptRequest({...newPptProject(), pending}, pending.id, result);
+  const source = "资料".repeat(6000);
+  const context = pptChatContext(project, "", "继续", null, "initial", source);
+  assert.equal(context.web_context, source);
+  assert.equal(context.history[0].content, pending.body.message);
+  assert.match(context.history[1].content, /^【上次回答过长，.*结尾$/s);
+  assert.ok(context.history[1].content.isWellFormed());
+  assert.ok(new TextEncoder().encode(JSON.stringify(context)).length < 200000);
+  assert.equal(getPptChat(project).turns[0].reply, reply);
+});
+
+test("a complete assistant message over 32,000 characters stays in context when it fits", () => {
+  const project = newPptProject();
+  const reply = "答".repeat(40000);
+  getPptChat(project).turns.push({message:"问题", reply});
+  assert.equal(pptChatContext(project, "", "继续").history.at(-1).content, reply);
+});
+
+test("large PPT frames exceeding the byte limit are rejected, including complete lines", async t => {
+  const text = "字".repeat(1500000);
+  t.mock.method(globalThis, "fetch", async () => new Response(JSON.stringify({type:"result", data:{reply:text}}) + "\n",
+    {headers:{"Content-Type":"application/x-ndjson"}}));
+  await assert.rejects(requestPpt("chat", {}, {}), /响应过大/);
+});
 
 test("old Astra projects use the new model for future steps without rewriting receipts", () => {
   const model = "gpt-6.2-astra";

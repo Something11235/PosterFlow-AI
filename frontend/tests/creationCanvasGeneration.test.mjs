@@ -55,11 +55,61 @@ test('each image node exposes the actual reference and resolution limits and sen
     assert.equal(result.status,'pending',spec.value);
     const b = bodies.at(-1);
     assert.equal(b.size, params.size);
-    assert.equal(b.count,1);
+    assert.equal(b.count, spec.fixedCount ?? 1);
     assert.equal(b.resolution, spec.automaticResolution ? undefined : selected);
     assert.throws(() => validateCanvasInputs(canvasGenerationSettings(options),[{kind:'audio'}]),/不支持/);
     assert.throws(() => validateCanvasInputs(canvasGenerationSettings(options),Array.from({length:spec.maxReferences+1}, () => ({kind:'image'}))),/支持/);
   }
+});
+
+test('Midjourney groups expose speeds and use the same four-image price for quote and dispatch', async t => {
+  const ids = ['midjourney-v8.2', 'midjourney-niji-8'];
+  assert.deepEqual(canvasModelOptions('image').slice(-2).map(item => [item.value, item.badge]), ids.map(id => [id,'new']));
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/apimart-images/generations');
+    calls.push(JSON.parse(init.body));
+    return reply({ job: { status: 'processing' } });
+  });
+  for (const model of ids) {
+    const options = { kind: 'image', context, model, requestId, prompt: '晨雾中的小镇' };
+    const fast = { ...options, params: { mj_speed:'fast', size:'portrait_9_16', mj_stylize:750, mj_seed:0, mj_hd:true } };
+    const settings = canvasGenerationSettings(options);
+    assert.equal(settings.params.mj_speed, 'relax');
+    assert.equal(settings.imageCount, 4);
+    assert.equal(canvasEffectiveControls(settings).some(c => c.key === 'resolution'), false);
+    assert.deepEqual(canvasGenerationQuoteDetails(options), { credits:6, reservedCredits:6 });
+    assert.deepEqual(canvasGenerationQuoteDetails(fast), { credits:8, reservedCredits:8 });
+    const own = ownImage('https://api.apimart.ai/v1/images/generations', model);
+    assert.equal(canvasGenerationQuote({ ...fast, context:own }), 0);
+    assert.throws(() => canvasGenerationSettings({ ...options, params: { mj_speed:'turbo' } }), /速度/);
+    assert.throws(() => canvasGenerationSettings({ ...options, params: { mj_chaos:101 } }), /变化程度/);
+    assert.throws(() => validateCanvasInputs(canvasGenerationSettings({ ...options, params:{mj_action:'edits'} }), []), /参考图/);
+    assert.equal((await submitCanvasGeneration({...fast, expectedCredits:2})).status, 'failed');
+    assert.equal((await submitCanvasGeneration({...fast, expectedCredits:8, expectedReservedCredits:8})).status, 'pending');
+    const sent = calls.at(-1);
+    assert.deepEqual([sent.platform_model, sent.mj_speed, sent.count, sent.size], [model, 'fast', 4, 'portrait_9_16']);
+    assert.deepEqual([sent.mj_stylize, sent.mj_seed, sent.mj_hd], [750, 0, true]);
+    assert.equal(sent.resolution, undefined);
+  }
+  assert.equal(calls.length, 2);
+});
+
+test('recovering a Midjourney canvas group fetches every original in order and never submits a new task', async t => {
+  const previousWindow = globalThis.window;
+  globalThis.window = Object.assign(new EventTarget(), { location: new URL('https://studio.example.test') });
+  t.after(() => { if (previousWindow) globalThis.window = previousWindow; else delete globalThis.window; });
+  const filenames = ['one.png','two.png','three.png','four.png'];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(init.method || "GET", "GET");
+    if (url === '/api/apimart-images/tasks/' + requestId) return reply({ job:{status:'completed',image_keys:filenames} });
+    if (url.endsWith('/url')) return reply({url: 'https://storage.example.test/' + url.split('/')[3]});
+    return new Response(url.split('/').at(-1), { headers: { 'Content-Type': 'image/png' } });
+  });
+  const result = await queryCanvasGeneration({ kind:'image', model:'midjourney-v8.2', requestId, context });
+  assert.equal(result.status, 'completed', result.message);
+  assert.deepEqual(result.outputs.map(item => item.filename), filenames);
+  assert.deepEqual(await Promise.all(result.outputs.map(item => item.blob.text())), filenames);
 });
 
 test('video controls honor family-specific resolution, duration, workflow, watermark and aspect constraints', () => {

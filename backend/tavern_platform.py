@@ -14,18 +14,26 @@ except ModuleNotFoundError:
 try:
     from backend.credits import credit_amount
     from backend.supabase_service import ModelPaused, SupabaseError, SupabaseGateway, is_supabase_configured
-    from backend.tavern_stream import run_without_deltas
+    from backend.tavern_stream import map_deltas, run_without_deltas, tavern_json
+    from backend.token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
     from backend.tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, tavern_bounds
 except ModuleNotFoundError:
     from credits import credit_amount
     from supabase_service import ModelPaused, SupabaseError, SupabaseGateway, is_supabase_configured
-    from tavern_stream import run_without_deltas
+    from tavern_stream import map_deltas, run_without_deltas, tavern_json
+    from token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
     from tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, tavern_bounds
 
 
 DEFAULT_ENDPOINT = "https://api.buytoken.work/v1/chat/completions"
+MAX_REPLY_BYTES = 3 * 1024 * 1024
+LIST_REPLY_BYTES = 32 * 1024
 RESPONSE_RETENTION = timedelta(hours=72)
 BILLING_STATUSES = {"held", "settled", "refunded", "awaiting_review"}
+BUDGET_ERRORS = {
+    "TAVERN_BALANCE_EXHAUSTED": (409, "积分不足，已停止本次生成。"),
+    "TAVERN_BUDGET_UNAVAILABLE": (503, "暂时无法核对账户积分，已停止本次生成。"),
+}
 USAGE_FIELDS = ("input_tokens", "output_tokens", "total_tokens", "cache_read_tokens", "cache_miss_tokens", "reasoning_tokens")
 
 
@@ -100,7 +108,7 @@ def billing_fields(record):
             "charged_credits": _credit(record.get("charged_credits")) if status in {"settled", "refunded"} else None}
 
 
-def public_request(record, admin=False):
+def public_request(record, admin=False, *, reply_limit=MAX_REPLY_BYTES):
     billing = billing_fields(record)
     result = {**billing, "billing": billing, "request_status": record.get("status"),
               "model": record.get("model"), "kind": record.get("kind"),
@@ -114,7 +122,7 @@ def public_request(record, admin=False):
         now = datetime.now(timezone.utc)
         if not admin and created.tzinfo and expires.tzinfo and created <= now < expires <= now + RESPONSE_RETENTION:
             content = record.get("response_text")
-            if isinstance(content, str) and content.strip() and len(content) <= 65536:
+            if isinstance(content, str) and content.strip() and len(content.encode("utf-8")) <= reply_limit:
                 result["content"] = content
     except (ValueError, TypeError, OverflowError):
         pass
@@ -132,7 +140,7 @@ class TavernStore:
         if not isinstance(result, dict) or result.get("ok") is not True:
             code = result.get("code") if isinstance(result, dict) else None
             messages = {
-                "INSUFFICIENT_CREDITS": "积分不足，暂时无法预留本次对话费用。",
+                "INSUFFICIENT_CREDITS": "积分不足，暂时无法开始本次对话。",
                 "EMAIL_UNVERIFIED": "请先完成邮箱验证。", "ACCOUNT_FROZEN": "当前账户不可用。",
                 "TAVERN_REQUEST_CONFLICT": "该请求编号对应的参数不同，请查询原请求，不要重复提交。",
                 "TAVERN_NOT_FOUND": "未找到本人的对话请求。", "ADMIN_REQUIRED": "没有管理员权限。",
@@ -140,7 +148,7 @@ class TavernStore:
                 "TAVERN_ALREADY_RESOLVED": "该请求已经处理，请刷新账单。",
                 "TAVERN_REVIEW_REQUIRED": "存在待核对的对话账单，请先完成核对后再使用平台积分。",
                 "TAVERN_PENDING_LIMIT": "已有三笔待确认请求，请先查询账单，不要重复发送。",
-                "TAVERN_USAGE_UNSETTLEABLE": "实际用量不可信或超过预留范围，请先核实账单。",
+                "TAVERN_USAGE_UNSETTLEABLE": "实际用量暂时无法结算，请先核实账单。",
                 "TAVERN_REQUEST_AMBIGUOUS": "请求编号对应多个账户，请明确选择目标账户。",
                 "TAVERN_REVIEW_NOT_READY": "该请求可能仍在生成，请稍后查询后再核对。",
                 "TAVERN_INPUT_INVALID": "账务请求参数无效。",
@@ -217,7 +225,7 @@ def _unknown(request_id, reserved=None, status="awaiting_review"):
     return {"request_id": request_id, "status": status, "reserved_credits": reserved, "charged_credits": None}
 
 
-def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint, *, stream_submit=None):
+def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint, *, stream_submit, streaming):
     settings = platform_settings(validate_endpoint)
     if not settings:
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话服务尚未启用，请使用自带 API Key 模式。", 503)
@@ -229,7 +237,10 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     kind = data.get("kind", "chat")
     if not isinstance(kind, str) or kind not in {"chat", "summary", "assist"}:
         raise TavernPlatformError("TAVERN_INVALID_INPUT", "对话请求类型无效。", 400)
-    body = build_chat_request({key: value for key, value in data.items() if key not in {"request_id", "kind"}})
+    params = {key: value for key, value in data.items() if key not in {"request_id", "kind"}}
+    if kind != "chat":
+        params.setdefault("max_tokens", 1024)
+    body = build_chat_request(params)
     body["model"] = settings["model"]
     user = _authenticated(server)
     _rate(server, "tavern-platform-ip", request.remote_addr or "unknown", 20)
@@ -245,19 +256,23 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     except TavernPlatformError as error:
         if error.status < 500:
             raise
-        raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "预留结果暂未确认；本次不会继续提交模型，请保留请求编号查询。", 503, True,
+        raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务状态暂未确认，本次不会继续提交模型，请保留请求编号查询。", 503, True,
                                   _unknown(request_id)) from None
     except ModelPaused:
         raise
     except Exception:
         # A transaction may have committed despite a lost HTTP response.
-        raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "预留结果暂未确认；本次不会继续提交模型，请保留请求编号查询。", 503, True,
+        raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务状态暂未确认，本次不会继续提交模型，请保留请求编号查询。", 503, True,
                                   _unknown(request_id)) from None
     record = begun.get("request")
     if not isinstance(record, dict) or record.get("request_id") != request_id:
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务响应无效，请保留请求编号查询。", 503, True, _unknown(request_id))
     if begun.get("leader") is not True:
         saved = public_request(record)
+        code = saved["error_code"]
+        if saved["status"] in {"settled", "refunded"} and code in BUDGET_ERRORS:
+            status, message = BUDGET_ERRORS[code]
+            raise TavernPlatformError(code, message, status, billing=saved["billing"], usage=saved["usage"])
         if saved["content"] is not None and saved["request_status"] == "completed":
             return {"success": True, "content": saved["content"], "usage": saved["usage"], "billing": saved["billing"],
                     "request_id": request_id, "billing_mode": "platform", "streaming": False,
@@ -268,16 +283,50 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     reserved = _credit(record.get("reserved_credits"))
     if record.get("billing_status") != "held" or record.get("status") != "reserved" or reserved is None:
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务状态无效，请保留请求编号查询。", 503, True, billing_fields(record))
-    work = _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit)
-    return work if stream_submit else run_without_deltas(work)
+    work = _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit,
+                         streaming, begun.get("meter"))
+    return work if streaming else run_without_deltas(work)
 
 
-def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit):
+def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit, streaming, meter_data):
+    delivered = []
+
+    def visible(fragment):
+        if fragment:
+            delivered.append(fragment)
+        yield fragment
+
     try:
-        if stream_submit:
+        if meter_data is not None:
+            meter = TokenMeter("tavern", user.id, request_id, meter_data)
+            body = meter.start(settings["model"], body)
+            work = stream_submit(settings["endpoint"], settings["key"], body, meter=meter)
+            result = yield from map_deltas(meter.watch(work), visible if streaming else None)
+            if meter.limited and result.get("finish_reason") == "length":
+                raise BudgetExhausted(result["usage"])
+        elif streaming:
             result = yield from stream_submit(settings["endpoint"], settings["key"], body)
         else:
             result = submit_chat(settings["endpoint"], settings["key"], body)
+    except (BudgetExhausted, BudgetUnavailable) as error:
+        code = "TAVERN_BALANCE_EXHAUSTED" if isinstance(error, BudgetExhausted) else "TAVERN_BUDGET_UNAVAILABLE"
+        status, message = BUDGET_ERRORS[code]
+        usage = clean_usage(getattr(error, "usage", None))
+        partial = "".join(delivered)
+        # An interrupted stream normally has no final usage. Never bill the
+        # meter estimate, nor text buffered privately for a single JSON reply.
+        chargeable = partial.strip() and quote_tavern_credits(settings["model"], usage) is not None
+        try:
+            if chargeable:
+                applied = store.apply(user.id, request_id, "completed", usage, partial, error_code=code)
+            else:
+                applied = store.apply(user.id, request_id, "rejected", usage=usage, error_code=code)
+            billing = billing_fields(applied["request"])
+        except Exception:
+            raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "生成已停止，账务状态暂未确认，请保留请求编号查询。",
+                                      503, True, _unknown(request_id, reserved), usage=usage) from None
+        raise TavernPlatformError(code, message, status,
+                                  billing["status"] not in {"settled", "refunded"}, billing, usage=usage) from None
     except Exception as error:
         # Only the provider's explicit not-submitted/rejected errors may refund.
         explicit = hasattr(error, "uncertain") and hasattr(error, "code")
@@ -311,7 +360,8 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
         # Keep the already received reply; a failed settlement is never a refund.
         billing, balance = _unknown(request_id, reserved), None
     return {"success": True, "content": result["content"], "usage": clean_usage(result["usage"]),
-            "billing": billing, "request_id": request_id, "billing_mode": "platform", "streaming": result.get("streaming", False),
+            "billing": billing, "request_id": request_id, "billing_mode": "platform",
+            "streaming": streaming and result.get("streaming", False),
             "charged_credits": billing["charged_credits"], "credit_balance": balance}
 
 
@@ -329,11 +379,17 @@ def register_platform_routes(bp, server):
         user = _authenticated(server)
         _rate(server, "tavern-request-query", user.id, 60)
         value = TavernStore().get(user.id, normalize_request_id(request_id) if request_id else None)
-        records = [public_request(row) for row in value.get("requests", [])[:50]]
+        records = [public_request(row, reply_limit=MAX_REPLY_BYTES if request_id else LIST_REPLY_BYTES)
+                   for row in value.get("requests", [])[:50]]
         if request_id and not records:
             raise TavernPlatformError("TAVERN_NOT_FOUND", "未找到本人的对话请求。", 404)
-        return jsonify(success=True, requests=records, request=records[0] if request_id else None,
-                       credit_balance=value.get("balance"))
+        # A detail response has both aliases for legacy clients. Keep long
+        # replies only on the detail to avoid doubling the response size.
+        detail = records[0] if request_id else None
+        if detail and len((detail["content"] or "").encode("utf-8")) > LIST_REPLY_BYTES:
+            records = [{**detail, "content": None}]
+        return tavern_json({"success": True, "request": detail, "requests": records,
+                            "credit_balance": value.get("balance")})
 
     @bp.get("/admin/overview")
     def admin_overview():

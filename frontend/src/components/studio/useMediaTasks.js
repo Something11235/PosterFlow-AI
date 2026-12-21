@@ -3,7 +3,7 @@ import { mediaActionBlock, mediaRow } from "../../lib/mediaCenter.js";
 import { useTaskSource } from "../../lib/taskCenter.js";
 
 export function useMediaTasks({
-  type, active, remixId, jobs, scope, mode, ready, busy, references, errors, select, query, restore,
+  type, active, remixId, jobs, scope, mode, ready, sourceReady = true, busy, references, errors, select, query, restore,
 }) {
   const outputRef = useRef(null);
   const editorRef = useRef(null);
@@ -55,7 +55,7 @@ export function useMediaTasks({
     if (!job || (action === "query" && job.status !== "submitting" && job.status !== "not_submitted")) {
       return query(row.id, row.model);
     }
-  });
+  }, sourceReady);
 
   useEffect(() => {
     if (remixId) setJump({ edit: true });

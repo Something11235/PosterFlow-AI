@@ -63,5 +63,6 @@
 .pf-task-toast button { display:flex; align-items:center; padding:0 10px; min-height:42px; gap:10px; }
 .pf-task-toast span, .pf-task-toast svg { color:#a6cbff; }
 @media (max-width:767px) {
+  body:has(.studio-image-workspace .mobile-image-submit) .pf-task-toast { bottom:calc(var(--studio-mobile-nav-height, 60px) + 66px + env(safe-area-inset-bottom, 0px)); }
   .pf-task-toast { bottom:calc(70px + env(safe-area-inset-bottom, 0px)); right:12px; font-size:13px; }
 }

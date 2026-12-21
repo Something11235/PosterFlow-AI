@@ -1,3 +1,4 @@
+import AccountEntry from "../AccountEntry";
 import React, {useEffect, useState} from 'react';
 import { ArrowLeft, ArrowRight, GalleryHorizontalEnd, Plus, Search, ShieldCheck, X } from 'lucide-react';
 import { COMMUNITY_KINDS, communityPostFromSearch, communityRequest, publishCommunityWork } from '../../lib/community.js';
@@ -105,6 +106,7 @@ function CommunityBrowser({authHeaders, access, onLogin, published, onPublishedS
       {access.canModerate && <button type="button" className="community-secondary community-manage" onClick={() => setManageOpen(true)}>
         <ShieldCheck size={16} aria-hidden="true"/>广场管理
       </button>}
+      <AccountEntry compact/>
     </header>
     <div className="community-browse">
       <nav className="community-scopes" aria-label="作品范围">{Object.entries(SCOPES).map(([key,label]) =>

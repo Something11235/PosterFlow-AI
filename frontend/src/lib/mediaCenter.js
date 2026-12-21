@@ -1,14 +1,21 @@
+import { SEED_TTS_MODEL } from "./audioModels.js";
 const operations = {
   music: { inspo: "参考音频创作", upload_cover: "音频改编", flow_cover: "音频改编" },
-  audio: { text: "文字配音", reference: "参考生成", "reference-video": "视频配声", separate: "音轨分离", dubbing: "视频翻配" },
+  audio: { tts: "语音合成", text: "文字配音", reference: "参考生成", "reference-video": "视频配声", separate: "音轨分离", dubbing: "视频翻配" },
 };
 
 export function audioTaskLabel(job) {
+  if (job.model === SEED_TTS_MODEL) return "语音合成";
   return operations.audio[job.price_kind] || operations.audio[job.task_type] || "声音创作";
 }
 
 function title(type, job) {
-  if (type === "audio") return audioTaskLabel(job);
+  if (type === "audio") {
+    const label = audioTaskLabel(job);
+    if (job.model === SEED_TTS_MODEL && job.characters > 0) return label + " · " + job.characters + " 个计费字符";
+    if (job.duration_ms > 0) return label + " · " + Math.ceil(job.duration_ms / 1000) + " 秒";
+    return label;
+  }
   if (type === "music") return operations.music[job.operation] || "音乐生成";
   if (job.operation === "asset_review") return "视频素材审核";
   return job.is_draft ? "视频样片" : "视频生成";
@@ -22,12 +29,12 @@ export function freshMediaJobs(current, incoming) {
   return incoming.filter(job => !terminal.has(job.request_id) || finished(job.status));
 }
 
-function mediaStatus(job, queryFailed) {
+function mediaStatus(type, job, queryFailed) {
   if (job.billing_status === "awaiting_balance") return "unknown";
   if (job.status === "completed") return "completed";
   if (finished(job.status)) return "failed";
   if (queryFailed) return "unknown";
-  if (job.status === "submitting" || ["submitted", "processing", "pending"].includes(job.status) && job.provider_task_id) return "running";
+  if (job.status === "submitting" || ["submitted", "processing", "pending"].includes(job.status) && (job.provider_task_id || type === "audio")) return "running";
   return "unknown";
 }
 
@@ -41,7 +48,7 @@ function failureReason(job) {
 
 // The task center never receives form values, service credentials or media URLs.
 export function mediaRow(type, job, { mode, hasDraft, queryFailed }) {
-  const status = mediaStatus(job, queryFailed);
+  const status = mediaStatus(type, job, queryFailed);
   const custom = (job.billing_mode || mode) === "own_key";
   const review = job.operation === "asset_review";
   const canRetry = status === "failed" && !review && Boolean(hasDraft);

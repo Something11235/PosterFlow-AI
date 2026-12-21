@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Check, Copy, Download, PencilLine, Presentation, Workflow } from "lucide-react";
+import { ArrowLeft, AudioLines, Box, Gamepad2, Check, Copy, Download, PencilLine, Presentation, Workflow } from "lucide-react";
 import { categories, statusFor } from "../lib/myWorks";
 import HistoryImagePreviews from "./HistoryImagePreviews";
 import { WorkPreview, sizeLabel } from "./LocalWorksPanel";
@@ -46,17 +46,23 @@ export default function WorkDetails({ row, now, owner, modalRoot, authHeaders, o
   const { draft, local, history, time, title, type, expires } = row;
   const [readError, setReadError] = useState(false);
   const state = readError ? {tone:"urgent",text:"本机原件不可用"} : statusFor(row, now);
-  const Icon = type === "canvas" ? Workflow : Presentation;
+  const Icon = { canvas:Workflow, ppt:Presentation, "3d":Box, game:Gamepad2, audio:AudioLines }[type];
   return <article className="mw-detail" aria-label="作品详情">
     <div className="mw-detail-scroll">
       <button className="mw-back" onClick={onBack}><ArrowLeft size={17}/>返回列表</button>
       <div className="mw-kind"><span>{categories[type]}</span><span data-tone={state.tone}>{state.text}</span>
         {time > 0 && <time dateTime={new Date(time).toISOString()}>{clock.format(time)}</time>}</div>
       <h3 title={title}>{title}</h3>
-      {draft ? <div className="mw-draft">
+      {row.audio ? <div className="mw-draft">
         <Icon size={50} strokeWidth={1.4}/>
-        <strong>{type === "ppt" ? (draft.pageCount ? draft.pageCount + " 页演示稿" : "演示稿草稿") : "画布项目"}</strong>
+        <strong>{row.model || title}</strong>
+        <p>打开音频创作可试听和下载。链接过期后，可在原任务中刷新。</p>
+      </div> : draft ? <div className="mw-draft">
+        <Icon size={50} strokeWidth={1.4}/>
+        <strong>{type === "ppt" ? (draft.pageCount ? draft.pageCount + " 页演示稿" : "演示稿草稿") : draft.format || "画布项目"}</strong>
         <p>草稿保存在当前浏览器。打开项目可继续编辑，作品备份不包含项目草稿。</p>
+        {draft.pending && <p>生成结果待确认，可打开项目查询原任务。</p>}
+        {draft.prompt && <p>{draft.prompt}</p>}
       </div> : local ? <WorkPreview owner={owner} work={local} busy={busy} onRemove={onRemove} onReadError={setReadError}>
         {readError && history?.preview_count && Date.parse(history.preview_expires_at) > now &&
           <HistoryImagePreviews modalRoot={modalRoot} entryId={history.id} authHeaders={authHeaders}
@@ -74,7 +80,9 @@ export default function WorkDetails({ row, now, owner, modalRoot, authHeaders, o
     </div>
     <footer>
       {local && <button className="mw-btn" disabled={busy} onClick={onDownload}><Download size={16}/>下载原件</button>}
-      {draft ? <button className="mw-btn mw-primary" onClick={() => onOpenProject(type, draft.id)}><Icon size={16}/>打开项目</button>
+      {row.audio ? <button className="mw-btn mw-primary" onClick={() => onOpenProject("audio", row.audio.id, row.audio.billing)}>
+        <AudioLines size={16}/>试听与下载</button>
+        : draft ? <button className="mw-btn mw-primary" onClick={() => onOpenProject(type, draft.id)}><Icon size={16}/>打开项目</button>
         : (type === "image" || onOpenProject) && row.prompt && <button className="mw-btn mw-primary"
             disabled={busy} onClick={() => onUsePrompt(row.prompt, local ? { ...local, model:row.model, parameters:row.parameters, localWork:true } : history)}>
             <PencilLine size={16}/>再次创作</button>}

@@ -13,11 +13,11 @@ import uuid
 from urllib.parse import parse_qs, urlsplit
 
 try:
-    from backend.apimart_image_provider import ImageTaskError
+    from backend.apimart_image_provider import ImageTaskError, MIDJOURNEY_MODELS
 except ModuleNotFoundError:
-    from apimart_image_provider import ImageTaskError
+    from apimart_image_provider import ImageTaskError, MIDJOURNEY_MODELS
 
-INLINE_MODELS = frozenset({"gemini-nano-banana-3", "gemini-nano-banana-2.1", "seedream-5-5", "seedream-5-0-pro",
+INLINE_MODELS = frozenset({*MIDJOURNEY_MODELS, "gemini-nano-banana-3", "gemini-nano-banana-2.1", "seedream-5-5", "seedream-5-0-pro",
                            "seedream-5-0-lite", "seedream-5-0-flash"})
 LINK_MODELS = frozenset({"grok-imagine-image-2.0", "grok-imagine-2.0-ext"})
 LINK_SECONDS = 3600

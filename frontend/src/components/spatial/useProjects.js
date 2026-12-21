@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { blankProject, checkProject, fetchProjects, newProject, projectTitle, removeProject, saveProject } from '../../lib/spatial/projects';
+import { settledGeneration } from '../../lib/spatial/records';
+import { blankProject, checkProject, fetchProjects, newProject, projectTitle, removeProject, saveCheckpoint, saveProject, updatePending } from '../../lib/spatial/projects';
+import { advanceCheckpoint, clearCheckpoint } from '../../lib/spatial/generation';
 import { blenderHistoryKey } from '../../lib/spatial/blender';
-import { editDraft, inFreeWorkspace, inspirationDemo, isSiteDemo } from '../../lib/spatial/demos';
+import { editDraft, exampleProject, examples, inFreeWorkspace, inspirationDemo, isSiteDemo, restoreDemos } from '../../lib/spatial/demos';
+import { sharedProjectPrompt } from '../../lib/spatial/sharedPrompts';
 import { isFree, sourceOf } from '../../lib/spatial/free';
 
 const reset = draft => ({draft,past:[],future:[]});
-const snapshot = ({project,title,source,modify}) => ({project,title,source,modify});
+const snapshot = ({project,title,source,modify,targetFile,demo}) => ({project,title,source,modify,targetFile,demo});
 
 export function useProjects({owner,kind,incoming,onImported,notify,showBlender}) {
   const [list,setList]=useState([]);
@@ -25,16 +28,17 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
       const valid=rows.filter(entry=>{
         try { checkProject(kind,entry.project,true);return true; } catch { return false; }
       });
-      setList(valid);
-      setState(reset(valid[0] || blankProject(kind,true)));
+      const projects=restoreDemos(kind,valid);
+      setList(projects);
+      setState(reset(projects[0] || blankProject(kind,true)));
       if (valid.length<rows.length) notify('已跳过无法读取的本地工程。');
     }).catch(()=>{if(live) setState(reset(blankProject(kind,true)));});
     return ()=>{live=false;};
   },[kind,owner,notify]);
 
-  const open=useCallback(entry=>{
+  const open=useCallback((entry,initialAttachments=null)=>{
     checkProject(kind,entry.project,true);
-    setState(reset({...entry,updated:Date.now()}));
+    setState({...reset({...entry,updated:Date.now()}),initialAttachments});
     setEditorKey(n=>n+1);
     setFitKey(n=>n+1);
   },[kind]);
@@ -46,12 +50,14 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
       if (incoming.post) {
         const {title,content,id}=incoming.post;
         checkProject(kind,content);
-        open({...newProject(kind,projectTitle(title).slice(0,30)+' · 复刻',content,id),modify:true});
-        notify('已创建独立副本，可以自由修改。');
+        const prompt=sharedProjectPrompt(incoming.post);
+        open({...newProject(kind,projectTitle(title).slice(0,30)+' · 复刻',content,id),prompt,modify:true});
+        notify(prompt?'已复刻工程并填入公开提示词。':'已复刻工程，原作未公开提示词。');
       } else if (incoming.guest) {
-        const {title,project,source,prompt,modify,demo}=incoming.guest;
-        const entry={...newProject(kind,title,project,source),prompt,modify,demo};
-        open(entry);
+        const {title,project,source,prompt,modify,demo,repair,repairPrompt,targetFile,effort}=incoming.guest;
+        const entry={...newProject(kind,title,project,source),prompt,modify,demo,repair,repairPrompt,targetFile,effort};
+        // Keep guest attachments in memory through login, never in IndexedDB.
+        open(entry,incoming.guest.attachments);
         if (kind==='3d' && incoming.guest.blender) showBlender(entry.id,incoming.guest.blender);
         notify('已带入登录前的创作内容。');
       }
@@ -62,8 +68,11 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
   useEffect(()=>{
     if(!draft) return;
     let live=true;
-    setSave('saving');
     setList(previous=>[draft,...previous.filter(p=>p.id!==draft.id)]);
+    // Pending rows are saved explicitly. Reopening a project must not write
+    // an older cached copy over a checkpoint received outside this workspace.
+    if(draft.pending){setSave('saved');return;}
+    setSave('saving');
     saveProject(owner,kind,draft).then(()=>{if (live) setSave('saved');})
       .catch(()=>{if(live)setSave('error');});
     return ()=>{live=false;};
@@ -82,16 +91,97 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
     setState({...state.prior,draft:{...previous,updated:Date.now()}});
     setFitKey(n=>n+1);
   }
-  async function prepareGeneration(rid) {
-    // Reserve a personal ID before persisting recovery information for an original.
-    const next=editDraft(kind,draft,{pending:rid});
+  // A site demo needs a private identity before the first asynchronous step.
+  function forGeneration() {
+    if(!isSiteDemo(kind,draft.id))return draft;
+    const copy=editDraft(kind,draft,{id:crypto.randomUUID()});
+    setState(current=>({...current,draft:copy,prior:null}));
+    return copy;
+  }
+
+  // Never apply a delayed result to the editor that happened to be open when
+  // the request finished. Both the project and its segment must still match.
+  function publish(previous,next,{copy,undo=false,unsavedCheckpoint=false}={}) {
+    const matches=row=>row.id===previous.id && row.pending===previous.pending;
+    setList(rows=>{
+      const updated=rows.map(row=>matches(row)?next:row);
+      return copy?[copy,...updated.filter(row=>row.id!==copy.id)]:updated;
+    });
+    setState(current=>{
+      if(!matches(current.draft))return current;
+      if(copy)return reset(copy);
+      if(undo)return {draft:next,past:[...current.past.slice(-39),snapshot(current.draft)],future:[]};
+      return {...current,draft:next,prior:null,unsavedCheckpoint};
+    });
+  }
+  async function prepareGeneration(rid,hasAttachments,previous) {
+    const next=editDraft(kind,previous,{pending:rid,pendingSince:Date.now(),checkpointAttachments:hasAttachments,segments:{number:1}});
     await saveProject(owner,kind,next);
-    setState(current=>({...current,draft:next,prior:null}));
+    publish(previous,next);
     return next;
   }
-  function switchMode(free) {
+  async function continueGeneration(previous,pending,segments) {
+    const next=await updatePending(owner,kind,previous.id,previous.pending,row=>
+      ({...row,checkpoint:previous.checkpoint,pending,segments,updated:Date.now()}));
+    if(next)publish(previous,next);
+    return next;
+  }
+  async function failGeneration(previous,failed) {
+    let next;
+    try {
+      next=await updatePending(owner,kind,previous.id,previous.pending,row=>editDraft(kind,row,failed));
+      if(!next)return false;
+    } catch {
+      next=editDraft(kind,previous,failed);
+      notify('阶段草稿未存入本机，请释放存储空间并保留此页面。');
+    }
+    publish(previous,next);
+    return true;
+  }
+  async function recordCheckpoint(requestDraft,rid,source) {
+    let next=advanceCheckpoint(requestDraft,rid,source);
+    let unsavedCheckpoint=false;
+    try {
+      const saved=await saveCheckpoint(owner,kind,requestDraft.id,rid,source);
+      next=advanceCheckpoint(next,rid,saved);
+    } catch {
+      unsavedCheckpoint=true;
+    }
+    publish(requestDraft,next,{unsavedCheckpoint});
+    return next;
+  }
+  async function syncDetached(previous) {
+    // A second tab may have committed the same receipt first.
+    const rows=await fetchProjects(owner,kind);
+    const next=rows.find(row=>row.id===previous.id);
+    if(!next)throw new Error('项目不在当前浏览器中。');
+    checkProject(kind,next.project,true);
+    publish(previous,next);
+    const copy=rows.find(row=>row.id===previous.pending);
+    if(copy)setList(list=>[copy,...list.filter(row=>row.id!==copy.id)]);
+  }
+  const modeRequest=useRef(0);
+  useEffect(()=>()=>{modeRequest.current++;},[draft,kind,owner]);
+  async function switchMode(free,onExample) {
+    const request=++modeRequest.current;
     if (free===inFreeWorkspace(draft))return;
-    open(list.find(row=>inFreeWorkspace(row)===free) || (free?blankProject(kind,true):inspirationDemo(kind)));
+    const previous=list.find(row=>inFreeWorkspace(row)===free);
+    if(!free && kind==='3d' && (!previous || isSiteDemo(kind,previous.id))) {
+      // Run only source freshly loaded from our own bundle. Never auto-run a stored copy.
+      try {
+        const entry=await exampleProject(kind,examples[kind][0]);
+        if(request!==modeRequest.current)return;
+        open(entry);
+        onExample(entry.project);
+        return;
+      } catch {
+        if(request!==modeRequest.current)return;
+        notify('首个示例未加载，已打开潮汐灯塔。');
+        open(inspirationDemo(kind));
+        return;
+      }
+    }
+    open(previous || (free?blankProject(kind,true):inspirationDemo(kind)));
   }
   function change(project,extra={},reframe=false) {
     checkProject(kind,project,true);
@@ -123,28 +213,30 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
       catch { notify('无法清除本机的助手对话记录。'); }
     }
     const rest=list.filter(p=>p.id!==id);
-    setList(rest);
+    setList(rows=>rows.filter(row=>row.id!==id));
     if (state.prior?.draft.id===id)setState(current=>({...current,prior:null}));
     if(draft.id===id)open(rest.find(row=>inFreeWorkspace(row)===inFreeWorkspace(draft))||rest[0]||blankProject(kind,inFreeWorkspace(draft)));
   }
-  async function finishGeneration({title,project},rid,requestDraft) {
+  async function finishGeneration({title,project},rid,requestDraft,charged) {
     checkProject(kind,project);
-    if (isFree(project)!==isFree(draft.project))throw new Error('返回的工程与当前创作模式不匹配。');
-    if (isFree(draft.project) && !sourceOf(draft.project)) {
-      change(project,{pending:null,modify:true,title:draft.title===(kind==='game'?'未命名游戏':'未命名场景')?title:draft.title},true);
-    } else if (draft.modify) {
-      change(project,{pending:null},true);
-    } else {
-      const original={...requestDraft,pending:null};
-      const result={...newProject(kind,title,project),id:rid,prompt:draft.prompt,modify:true,demo:draft.demo};
-      // Save the new copy before clearing recovery on the original project.
-      await saveProject(owner,kind,result);
-      await saveProject(owner,kind,original);
-      setList(rows=>rows.map(row=>row.id===draft.id?original:row));
-      open(result);
-    }
+    const previous=requestDraft.project;
+    if (isFree(project)!==isFree(previous))throw new Error('返回的工程与当前创作模式不匹配。');
+    const completed=settledGeneration(requestDraft,rid,'completed',undefined,undefined,charged);
+    const blank=isFree(previous) && !sourceOf(previous);
+    const copy=!blank && !requestDraft.modify ?
+      {...newProject(kind,title,project),id:rid,tasks:completed.tasks.slice(0,1),prompt:requestDraft.prompt,modify:true,demo:requestDraft.demo,effort:requestDraft.effort}:null;
+    const next=await updatePending(owner,kind,requestDraft.id,rid,row=>{
+      if(copy)return {...row,pending:null,pendingSince:null,...clearCheckpoint};
+      const untitled=row.title===(kind==='game'?'未命名游戏':'未命名场景');
+      return editDraft(kind,row,{...completed,project,modify:true,repair:false,repairPrompt:'',targetFile:'',
+        title:blank && untitled?title:row.title});
+    },copy);
+    if(!next)return null;
+    publish(requestDraft,next,{copy,undo:!copy});
+    return copy || next;
   }
-  return {draft,list,open,remove,change,patch,step,save,fitKey,editorKey,finishGeneration,switchMode,
-    prepareGeneration,viewExample,restoreExample:state?.prior ? restoreExample : null,
+  return {draft,list,open,remove,change,patch,step,save:draft?.pending && state.unsavedCheckpoint?'error':save,fitKey,editorKey,forGeneration,finishGeneration,switchMode,
+    initialAttachments:state?.initialAttachments,
+    prepareGeneration,continueGeneration,failGeneration,recordCheckpoint,syncDetached,viewExample,restoreExample:state?.prior ? restoreExample : null,
     undo:!!state?.past.length,redo:!!state?.future.length};
 }

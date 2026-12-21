@@ -726,9 +726,9 @@ test('maximum accepted upstream reply is stored and sent back in full', () => {
   const character = normalizeCharacter(draft({ id: 'personal-one' }));
   const session = createTavernSession(character);
   session.messages.push({ id: 'question', role: 'user', content: '继续故事', createdAt: 1 });
-  session.messages.push({ id: 'long-reply', role: 'assistant', content: '文'.repeat(TAVERN_MAX_REPLY_CHARS - 4) + '最终约定', createdAt: 2 });
+  session.messages.push({ id: 'long-reply', role: 'assistant', content: 'x'.repeat(TAVERN_MAX_REPLY_CHARS - 4) + 'tail', createdAt: 2 });
   const stored = normalizeTavernState({ characters: [character], sessions: [session], favorites: [] });
-  assert.equal(stored.sessions[0].messages.at(-1).content.length, 65536);
+  assert.equal(stored.sessions[0].messages.at(-1).content.length, 3 * 1024 * 1024);
   const prompt = buildTavernMessages(character, session, '记得我们最后的约定吗');
   assert.equal(prompt.at(-2).content, session.messages.at(-1).content);
   session.messages.at(-1).content += '超';

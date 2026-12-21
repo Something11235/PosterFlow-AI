@@ -32,7 +32,7 @@ begin
   -- the write price; the 8k read and the other 1k input keep their own rates.
   rid:=gen_random_uuid();
   j:=public.begin_ppt_request(u,rid,'gpt-6.3-astra','generate',repeat('a',64),15000,2000);
-  assert (j#>>'{request,billing,reserved_credits}')::numeric=0.6900;
+  assert (j#>>'{request,billing,reserved_credits}')::numeric=0.0500;
   j:=public.finish_ppt_request(u,rid,deck,use_tokens||'{"cache_write_tokens":1000}',null);
   assert (j#>>'{request,billing,charged_credits}')::numeric=0.1836;
   assert (j#>>'{request,billing,usage,cache_write_tokens}')::integer=1000;

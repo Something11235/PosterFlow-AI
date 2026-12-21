@@ -1,12 +1,12 @@
 import { acceptPauseResponse, usePlatformStatus } from "../../lib/modelBadges";
-import RememberService from '../RememberService';
+import MediaServiceSettings from './MediaServiceSettings';
 import { useProfile } from '../useServiceProfile';
-import { clearProfile, patchProfile, writeProfile } from '../../lib/serviceProfiles';
+import { patchProfile, writeProfile } from '../../lib/serviceProfiles';
 import MusicPromptField from "./MusicPromptField";
 import { userCredits } from "../../lib/credits";
 import CommunityPublishButton from "../community/CommunityPublishButton";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDownToLine, Check, CircleHelp, Copy, KeyRound, LoaderCircle, Music2, RefreshCw } from "lucide-react";
+import { ArrowDownToLine, Check, CircleHelp, Copy, LoaderCircle, Music2, RefreshCw } from "lucide-react";
 import { buildMusicParameters, defaultFlow, defaultSuno, downloadMusic, FLOW_VERSIONS, musicApi, musicLength, musicJobCost, musicShouldPoll, musicFromProfile, musicModelConfig, readMusicSession, saveMusicSession, SUNO_VERSIONS } from "../../lib/music";
 import { musicHistorySnapshot } from "../../lib/musicHistory";
 import { captureDeliveredMedia, isHistoricalMediaQuery, workParameters } from "../../lib/localWorkMedia";
@@ -43,21 +43,9 @@ function mergeJobs(previous, jobs) {
 export default function MusicWorkspace({ active, identity, authHeaders, session, account, accountLoading, onLogin, onAccountRefresh, values, onChange, onTaskActivity, bgmIntent, onUseTavernBgm, remixId, onMediaDraft }) {
   const profile = useProfile(identity, 'music');
   const {mode, key = '', endpoint = '', queryTemplate = '', authType = 'bearer'} = profile;
-  const [remember, setRemember] = useState(profile.remember);
-  const [keyInput, setKeyInput] = useState(key);
-  const [configNotice, setConfigNotice] = useState(null);
-  const [endpointInput, setEndpointInput] = useState(endpoint);
-  const [queryInput, setQueryInput] = useState(queryTemplate);
-  const [authInput, setAuthInput] = useState(authType);
   useEffect(() => {
     if (key && mode === 'own_key') patchProfile(identity, 'music', musicModelConfig(values));
   }, [identity, key, mode, values]);
-  useEffect(() => {
-    setRemember(profile.remember);
-    if (profile.invalidated) {
-      setKeyInput(''); setEndpointInput(''); setQueryInput(''); setConfigNotice(null);
-    }
-  }, [profile.invalidated, profile.remember]);
   const [config, setConfig] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [selected, setSelected] = useState("");
@@ -202,31 +190,24 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
     prompts.current[values.custom ? "custom" : "inspiration"] = values.prompt;
     update({ custom, prompt: prompts.current[custom ? "custom" : "inspiration"] });
   }
-  function changeBilling(next) {
-    if (busy) return;
-    if (next === "platform" && values.model === "custom") {
-      forms.current.custom = values;
-      onChange(defaultSuno());
+  function applyService(settings) {
+    if (settings.mode === "platform") {
+      if (isCustom) {
+        forms.current.custom = values;
+        onChange({ ...forms.current.suno, prompt: values.prompt || forms.current.suno.prompt });
+      }
+      patchProfile(identity, "music", settings);
+      return;
     }
-    if (next === 'own_key' && mode !== next && key && profile.model && values.model !== profile.model) {
+    let selectedModel = values;
+    if (mode === "platform" && key && profile.model && values.model !== profile.model) {
       forms.current[values.model] = values;
-      const restored = musicFromProfile({...profile, mode:next});
-      onChange({...forms.current[restored.model], ...musicModelConfig(restored), prompt:values.prompt || ''});
+      const restored = musicFromProfile({ ...profile, mode: "own_key" });
+      const previous = forms.current[restored.model];
+      selectedModel = { ...previous, ...musicModelConfig(restored), prompt: values.prompt || previous.prompt };
+      onChange(selectedModel);
     }
-    patchProfile(identity, 'music', {mode:next});
-    setConfigNotice(null);
-  }
-  function saveKey() {
-    const next = keyInput.trim();
-    if (!next || /\s/.test(next)) { setConfigNotice({ kind: "error", text: "请填写有效的 API Key，不能包含空格或换行。" }); return; }
-    try {
-      const target = new URL(endpointInput.trim());
-      if (target.protocol !== "https:" || target.username || target.password || target.search || target.hash) throw new Error();
-      if (queryInput && (queryInput.match(/\{task_id\}/g) || []).length !== 1) throw new Error();
-    } catch { setConfigNotice({ kind: "error", text: "请填写完整的 HTTPS 生成接口；查询地址可留空，如有填写须包含一次 {task_id}。" }); return; }
-    writeProfile(identity, 'music', {mode, key:next, endpoint:endpointInput.trim(), queryTemplate:queryInput.trim(),
-      authType:authInput, remember, ...musicModelConfig(values)});
-    setConfigNotice({kind:'success', text:'配置已应用，生成时验证接口和 Key。'});
+    writeProfile(identity, "music", { ...settings, ...musicModelConfig(selectedModel) });
     setListRevision(value => value + 1);
   }
   async function generate(event) {
@@ -307,20 +288,32 @@ export default function MusicWorkspace({ active, identity, authHeaders, session,
   const tracks = result?.requestId === selected ? result.tracks || [] : [];
   const canPublishResult = current?.billing_mode === "platform" && current.status === "completed" && current.billing_status === "settled";
   const AudioComposer = operation === "flow_cover" ? FlowAudioComposer : SunoAudioComposer;
+  const rateNote = (values.model === "flowmusic" ? "Flow Music 每次生成一首，收取 2 积分。" : "Suno 每次成功生成共 2 积分，返回一首或两首均不加价。")
+    + "提交时预留，生成失败自动退回。";
 
   return <div className="studio-page studio-tone-music music-workspace" hidden={!active}>
-    <div className="studio-page-title"><div><p className="studio-eyebrow">MUSIC WORKSPACE</p><h1>给灵感，一段旋律。</h1><p>从一句描述或一段歌词开始，用 Suno 与 Flow Music 创作。</p></div><CommunityPublishButton draft={{kind:"music"}}>发布已有音乐</CommunityPublishButton><span className="studio-outline-badge">2 积分 / 次</span></div>
+    <div className="studio-page-title"><div><p className="studio-eyebrow">MUSIC WORKSPACE</p><h1>给灵感，一段旋律。</h1><p>从一句描述或一段歌词开始，用 Suno 与 Flow Music 创作。</p></div>
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <CommunityPublishButton draft={{kind:"music"}}>发布已有音乐</CommunityPublishButton>
+        {active && <MediaServiceSettings key={identity} area="music" identity={identity} session={session}
+          profile={profile} config={config} disabled={busy || audio.busy} onApply={applyService}
+          model={values.model === "flowmusic" ? "Flow Music" : "Suno"}>
+          <p className="pf-service-note">{rateNote}</p>
+        </MediaServiceSettings>}
+      </div>
+    </div>
     <div className="music-layout"><form ref={editorRef} tabIndex={-1} className="studio-editor-panel music-editor" onSubmit={generate}>
       <div className="studio-panel-heading"><span><Music2 size={17} />创作设置</span><small>01 / CREATE</small></div>
       <div className="studio-form-body">
-        <div className="studio-segments" aria-label="音乐服务方式"><button type="button" disabled={busy} aria-pressed={mode === "platform"} onClick={() => changeBilling("platform")}>平台积分</button><button type="button" disabled={busy} aria-pressed={mode === "own_key"} onClick={() => changeBilling("own_key")}>自定义API Key</button></div>
-        {mode === "platform" ? <div className="music-service-note"><span>网站积分 <strong>{!session ? "登录后可用" : accountLoading ? "加载中…" : userCredits(account?.credits?.balance, account?.is_admin, "暂不可用")}</strong></span><p>每次成功生成共 2 积分，返回一首或两首均不加价。提交时预留，生成失败自动退回。</p>{!session && <button type="button" className="studio-secondary" onClick={onLogin}>登录账户</button>}</div> : <div className="music-key-box"><Field label="API Key" hint="使用自己的服务，不扣网站积分。"><input type="password" aria-label="API Key" autoComplete="off" spellCheck={false} value={keyInput} onChange={event => { setKeyInput(event.target.value); setConfigNotice(null); }} /></Field><Field label="音乐生成接口地址" hint="填写服务商的完整 HTTPS 生成接口；支持兼容的异步音乐协议。"><input type="url" aria-label="音乐生成接口地址" value={endpointInput} onChange={event => { setEndpointInput(event.target.value); setConfigNotice(null); }} spellCheck={false} /></Field><Field label="任务查询地址（可选）" hint="用 {task_id} 表示任务编号。留空时使用生成接口同级的 tasks/{task_id}。"><input type="text" aria-label="任务查询地址" value={queryInput} onChange={event => { setQueryInput(event.target.value); setConfigNotice(null); }} spellCheck={false} /></Field><Field label="鉴权方式"><Select label="音乐鉴权方式" value={authInput} onChange={value => { setAuthInput(value); setConfigNotice(null); }} options={[{ value: "bearer", label: "Bearer Token" }, { value: "x-api-key", label: "x-api-key" }]} /></Field>
-          <RememberService checked={remember} guest={!session} disabled={busy} onChange={next => { setRemember(next); setConfigNotice(null); }} />
-          <div className="music-inline-actions"><button type="button" className="studio-secondary" onClick={saveKey} disabled={busy}>{configNotice?.kind === "success" ? <Check size={15} /> : <KeyRound size={15} />}{configNotice?.kind === "success" ? "已保存" : "保存配置"}</button><button type="button" className="studio-text-button" disabled={busy} onClick={() => { clearProfile(identity, 'music'); setRemember(false); setKeyInput(""); setEndpointInput(""); setQueryInput(""); setAuthInput("bearer"); setConfigNotice({ kind: "info", text: "配置已清除。" }); }}>清除配置</button></div>{configNotice && <p className="music-config-feedback" data-kind={configNotice.kind} role={configNotice.kind === "error" ? "alert" : "status"}>{configNotice.text}</p>}</div>}
+        {mode === "platform" && <div className="music-service-note">
+          <span>网站积分 <strong>{!session ? "登录后可用" : accountLoading ? "加载中…" : userCredits(account?.credits?.balance, account?.is_admin, "暂不可用")}</strong></span>
+          <p>{rateNote}</p>
+          {!session && <button type="button" className="studio-secondary" onClick={onLogin}>登录账户</button>}
+        </div>}
         {config && !config.database_configured && <p className="music-config-note">音乐服务暂未配置，配置完成后即可开始生成。</p>}
         {mode === "platform" && config?.database_configured && !config.platform_configured && <p className="music-config-note">平台音乐服务尚未配置，可使用自定义API Key。</p>}
         <div className="music-field-pair"><Field label="音乐模型"><ModelPicker billingMode={mode} aria-label="音乐模型" value={values.model} onChange={switchModel} options={[{ value: "suno", label: "Suno" }, { value: "flowmusic", label: "Flow Music" }, ...(mode === "own_key" ? [{ value: "custom", label: "自定义模型" }] : [])]} /></Field>{isCustom ? <Field label="参数格式"><Select label="参数格式" value={values.parameter_format || "suno"} onChange={parameter_format => update({ parameter_format })} options={[{ value: "suno", label: "Suno 格式" }, { value: "flowmusic", label: "Flow Music 格式" }]} /></Field> : <Field label="模型版本"><Select label="模型版本" value={values.version || (isSuno ? "v6" : "lyria-3-pro")} onChange={version => update({ version })} options={isSuno ? SUNO_VERSIONS : FLOW_VERSIONS} /></Field>}</div>
-        {!isCustom && <p className="music-config-note">{isSuno ? "Suno 返回的全部音轨都会展示，平台模式每次共 2 积分。" : "Flow Music 每次请求生成一首，平台模式每次 2 积分。"}</p>}
+        {mode === "own_key" && <p className="music-config-note">{key ? "由所选音乐服务商计费，不扣网站积分。" : "请先在顶部的音乐服务配置中保存 API Key。"}</p>}
         {isCustom && <><Field label="自定义模型标识" hint="填写服务商支持的模型名称，请按该模型选择参数格式。"><input aria-label="自定义模型标识" value={values.custom_model || ""} onChange={event => update({ custom_model: event.target.value })} /></Field><Field label="自定义版本（可选）"><input aria-label="自定义版本" value={values.custom_version || ""} onChange={event => update({ custom_version: event.target.value })} /></Field></>}
         {!isCustom && <div className="studio-segments music-operation-picker" aria-label={`${isSuno ? "Suno" : "Flow Music"} 创作方式`}>{musicOperations(values.model).map(name => <button key={name} type="button" aria-pressed={operation === name} onClick={() => update({ operation: name })}>{AUDIO_OPERATIONS[name]}</button>)}</div>}
         {audioOperation && !audioSupported && <p className="music-config-note">当前服务尚未开放音频创作。可以先编辑设置或使用文字创作。</p>}

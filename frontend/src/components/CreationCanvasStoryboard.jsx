@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Clapperboard, FileText, Film, Image as ImageIcon, ListChecks, Plus, RotateCcw, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
 import { displayCredits } from "../lib/credits";
+import { tokenBillingHint } from "../lib/textBilling";
 import { ASSIST_MODEL_NAME, canvasTextReceipt } from "../lib/creationCanvasText";
 import {
   addStoryboardShots, canvasNodePrompt, getShotNodes, getShotQuote, getStoryboard, moveStoryboardShot, removeStoryboardShot, repairStoryboardShot,
@@ -8,8 +9,10 @@ import {
 } from "../lib/creationCanvasStoryboard";
 import { SHORT_FILM, applyShortFilmShots, shortFilmStage, shortFilmTextInput } from "../lib/canvasShortFilm.js";
 import CanvasNodeParameters from "./CanvasNodeParameters";
+import CanvasImageChoices from "./CanvasImageChoices";
 import ModelPicker from "./ModelPicker";
 import PromptAssistButton from "./PromptAssistButton";
+import WebReference from "./WebReference";
 import useCanvasNodeMedia from "./useCanvasNodeMedia";
 import "./creationCanvasStoryboard.css";
 
@@ -28,6 +31,7 @@ function quoteDescription(quote, kind) {
   const setting = key => quote.controls?.find(control => control.key === key)?.effectiveValue ?? quote.params?.[key];
   const length = setting("duration");
   return [quote.options?.find(option => option.value === quote.model)?.label || quote.model, setting("resolution"),
+    quote.imageCount > 1 && `${setting("mj_speed") === "fast" ? "Fast" : "Relax"} · ${quote.imageCount} 张`,
     kind === "video" && (length > 0 ? length + " 秒" : "自动时长")].filter(Boolean).join(" · ");
 }
 
@@ -38,8 +42,9 @@ function DraftField({ label, value = "", onChange, multiline, purpose, ...props 
     if (field.current && document.activeElement !== field.current) field.current.value = value;
   }, [value]);
   const Tag = multiline ? "textarea" : "input";
-  return <div className="cs-field"><div className="flex items-center justify-between gap-2"><span>{label}</span>
+  return <div className="cs-field"><div className="flex flex-wrap items-center justify-between gap-2"><span>{label}</span>
     {purpose && <PromptAssistButton fieldLabel={label} purpose={purpose} value={value} onApply={onChange} maxLength={props.maxLength} disabled={props.disabled}/>}
+    {!purpose && multiline && <WebReference plain value={value} onChange={onChange} maxLength={props.maxLength} disabled={props.disabled}/>}
     </div><Tag ref={field} aria-label={label} defaultValue={value} onChange={event => onChange(event.target.value)} {...props}/>
   </div>;
 }
@@ -143,7 +148,7 @@ function ShortFilmFlow({ project, shots, busy, aiBusy, hasProposal, onAI, onDraf
       <p>先把故事拆成六镜。草案可以逐镜编辑，确认生成清单后才提交图片或视频任务。</p>
       <div><button type="button" disabled={busy || hasProposal || !getStoryboard(project).script.trim()} onClick={onDraft}>使用六镜结构草稿</button>
         <button type="button" className="cs-accent" disabled={aiBusy || !getStoryboard(project).script.trim()} onClick={onAI}><Sparkles size={15}/>AI 拆成六镜</button></div>
-      <small>{ASSIST_MODEL_NAME} · AI 拆镜按文本用量计费。六镜结构草稿可直接编辑。</small>
+      <small>{ASSIST_MODEL_NAME} · AI 拆镜{tokenBillingHint}。六镜结构草稿可直接编辑。</small>
     </div> : <div className="cs-stages">
       {[["image", image, "分镜图"], ["video", film, "视频镜头"]].map(([kind, stage, title]) => <div key={kind}>
         <div><strong>{title}</strong><small>{stage.completed}/{shots.length} 已完成{stage.pending ? ` · ${stage.pending} 处理中` : ""}{stage.failed ? ` · ${stage.failed} 失败` : ""}</small></div>
@@ -194,7 +199,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
             placeholder={kind === "image" ? "描述主体、构图、光线与风格…" : "描述人物动作、镜头运动与节奏…"}/>
           <div className="cs-assist-actions">{Object.entries(assistLabels).map(([action,label]) => <button type="button" key={action}
             disabled={pending || aiBusy || (action !== "draft" && !promptNode.text?.trim())}
-            onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">{ASSIST_MODEL_NAME}</span> · 按 Token 计费</small></div>
+            onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">{ASSIST_MODEL_NAME}</span> · {tokenBillingHint}</small></div>
         </div>
         <div className="cs-setup"><div className="cs-field"><span>{modes[kind]}模型</span>
           <ModelPicker billingMode={quote.billingMode} aria-label={modes[kind] + "模型"} value={quote.model || ""} options={quote.options || []}
@@ -210,10 +215,11 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
             onChange={event => { const enabled = event.target.checked; onEdit(current => setShotReference(current, shot.id, kind, item.id, enabled, context)); }}/>
             {item.filename || item.title}{item.id === shot.imageNodeId && "（本镜分镜图）"}</label>) : <p>可在节点画布添加参考素材，或先生成分镜图。</p>}
         </details>
-        <div className="cs-shot-quote"><span>本镜预计</span><b>{quote.error ? "待核价" : price(quote)}</b>
+        <div className="cs-shot-quote"><span>本镜预计{quote.imageCount > 1 && ` · ${quote.imageCount} 张`}</span><b>{quote.error ? "待核价" : price(quote)}</b>
           {!quote.error && quote.reservedCredits > quote.credits && <small>预留 {displayCredits(quote.reservedCredits)} 积分</small>}</div>
         {(quote.error || node.run?.message) && <p className="cs-note" role="status">{quote.error || node.run.message}</p>}
         <ShotMedia owner={owner} projectId={project.id} node={node} kind={kind}/>
+        <CanvasImageChoices node={node} onEdit={onEdit}/>
       </div> : null}
       {needsRepair && <button type="button" disabled={pending} onClick={() => onEdit(current => repairStoryboardShot(current, shot.id, context))}>恢复节点与提示词连接</button>}
     </div>
@@ -302,7 +308,7 @@ export default function CreationCanvasStoryboard({
         {scriptOpen && <div className="cs-script-body">
           <DraftField purpose="text" multiline label="剧本内容" maxLength={16000} value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
             rows={3} placeholder="粘贴一段剧本或故事梗概，AI 可以把它拆成逐镜可编辑的草案。"/>
-          {(!shortFilm || shots.length > 0) && <div className="cs-script-foot"><small><span title="short-drama-storyboard">{ASSIST_MODEL_NAME}</span> · 按 Token 计费</small>
+          {(!shortFilm || shots.length > 0) && <div className="cs-script-foot"><small><span title="short-drama-storyboard">{ASSIST_MODEL_NAME}</span> · {tokenBillingHint}</small>
             <div className="cs-split-settings"><label>镜头数<select aria-label="拆分镜头数" value={shotCount} onChange={event => setShotCount(event.target.value)}>
               <option value="">自动</option>{Array.from({length:16},(_,i) => <option key={i+1} value={i+1}>{i+1} 镜</option>)}
             </select></label><button type="button" className="cs-accent" disabled={aiBusy || !script.trim()}

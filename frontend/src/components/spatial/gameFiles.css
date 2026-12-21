@@ -1,0 +1,71 @@
+.pfsp-game-files {--code-size:13px;--code-line:22px;min-width:0;font-size:13px;}
+.pfsp-game-files .pfsp-file-heading,.pfsp-file-heading>div,.pfsp-file-heading strong,.pfsp-file-bar,.pfsp-file-buttons,
+.pfsp-file-stats,.pfsp-file-action>div,.pfsp-change-scope {display:flex;align-items:center;gap:6px;}
+.pfsp-file-heading,.pfsp-file-stats,.pfsp-change-scope {justify-content:space-between;}
+.pfsp-file-heading strong {font-size:14px;white-space:nowrap;}
+.pfsp-file-heading strong span,.pfsp-file-stats,.pfsp-file-action small {font-size:12px;font-weight:400;color:var(--sp-dim);}
+.pfsp-game-files .pfsp-file-heading button:not(.pfsp-tool) {font-size:12px;min-height:36px;padding:4px;color:var(--sp-accent);}
+.pfsp-file-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;margin:7px 0 12px;padding:2px;
+  max-height:180px;overflow:auto;scrollbar-width:thin;scrollbar-color:#3a4a65 transparent;}
+.pfsp-file-list:has(>button:only-child) {grid-template-columns:minmax(0,1fr);}
+.pfsp-game-files .pfsp-file-list button {min-width:0;justify-content:flex-start;min-height:40px;
+  border:1px solid #26364b;color:#b5c7de;background:#101d2e;border-radius:7px;padding:7px 8px;gap:6px;}
+.pfsp-game-files .pfsp-file-list button:hover {background:#1a2b40;}
+.pfsp-game-files .pfsp-file-list button[aria-pressed=true] {background:#203854;border-color:#649ce3;color:#eef6ff;}
+.pfsp-file-list button>span:nth-child(2),.pfsp-file-bar>span {font:12px/1.5 Consolas,monospace;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.pfsp-file-list i,.pfsp-edit-dot {flex:none;height:6px;width:6px;border-radius:50%;background:#ffc683;}
+.pfsp-ext {font:700 11px/18px Consolas,monospace;flex:none;text-align:center;width:18px;letter-spacing:-.6px;}
+.pfsp-ext-js {color:#ffd275;}
+.pfsp-ext-css {color:#93baff;font-size:15px;}
+.pfsp-ext-html {color:#ffa189;font-size:13px;}
+.pfsp-game-files .pfsp-file-split {border:1px dashed #385478;border-radius:7px;color:var(--sp-accent);width:100%;min-height:36px;margin:0 0 12px;}
+.pfsp-game-files .pfsp-file-split:hover {background:#172a42;}
+.pfsp-file-main {min-width:0;}
+.pfsp-file-bar {background:#131f30;border:1px solid #30435b;border-bottom:0;border-radius:9px 9px 0 0;padding:2px 6px 2px 12px;gap:1px;}
+.pfsp-file-bar>span {flex:1;color:#dbeaff;font-size:13px;}
+.pfsp-game-files .pfsp-file-bar .pfsp-tool {padding-inline:6px;gap:5px;font-size:12px;}
+.pfsp-game-files .pfsp-code {display:flex;min-width:0;height:clamp(208px,40dvh,630px);background:#09121e;
+  border:1px solid #30435b;border-radius:0 0 9px 9px;overflow:hidden;}
+.pfsp-game-files .pfsp-code:focus-within {border-color:#75a5df;box-shadow:0 0 0 2px #6b9ddd22;}
+.pfsp-game-files .pfsp-code pre,.pfsp-game-files .pfsp-code textarea {box-sizing:border-box;white-space:pre;
+  font:var(--code-size)/var(--code-line) Consolas,monospace;tab-size:2;margin:0;height:100%;
+  padding:11px 10px 12px;border:0;letter-spacing:0;background:transparent;border-radius:0;}
+.pfsp-game-files .pfsp-code pre {color:#7089a6;flex:none;border-right:1px solid #213043;text-align:right;
+  user-select:none;overflow:hidden;padding:11px 8px 36px;min-width:34px;pointer-events:none;}
+.pfsp-game-files .pfsp-code textarea,.pfsp-game-files .pfsp-code textarea:focus-visible {flex:1;min-width:0;width:0;
+  resize:none;overflow:auto;outline:none;box-shadow:none;color:#dbe8fc;scrollbar-width:thin;scrollbar-color:#405973 #09121e;}
+.pfsp-game-files .pfsp-file-stats {margin:7px 1px 14px;font-variant-numeric:tabular-nums;}
+.pfsp-file-buttons {flex-wrap:wrap;gap:5px;}
+.pfsp-game-files .pfsp-file-buttons button,.pfsp-game-files .pfsp-file-action button {min-height:39px;gap:5px;padding:7px 9px;white-space:nowrap;border-radius:8px;}
+.pfsp-game-files .pfsp-file-buttons button:not(.pfsp-main),.pfsp-file-action button:not(.pfsp-main) {background:#19283c;border:1px solid #324969;}
+.pfsp-game-files .pfsp-file-buttons button:hover:enabled:not(.pfsp-main) {background:#233954;}
+.pfsp-file-buttons button:nth-child(2):not(.pfsp-main){color:var(--sp-accent);}
+.pfsp-game-files .pfsp-file-buttons .pfsp-main {margin-left:auto;}
+.pfsp-game-files .pfsp-hint {margin-top:10px;}
+.pfsp-file-action {display:grid;gap:8px;border:1px solid #375c8b;background:#14243a;padding:12px;border-radius:9px;margin:0 0 12px;overflow-wrap:anywhere;}
+.pfsp-file-action>div {justify-content:flex-end;}
+.pfsp-file-action .pfsp-danger {color:#ffaea2;}
+.pfsp-change-scope {margin-top:14px;min-width:0;}
+.pfsp-change-scope span {white-space:nowrap;font-size:13px;color:var(--sp-soft);}
+.pfsp-game .pfsp-submit .pfsp-hint {overflow-wrap:anywhere;}
+.pfsp .pfsp-change-scope select {width:auto;max-width:71%;font-size:13px;text-overflow:ellipsis;}
+.pfsp-sheet:has(.pfsp-game-files) {width:min(1150px,96vw);max-height:94dvh;}
+.pfsp-sheet:has(.pfsp-game-files) header {margin-bottom:12px;}
+@media(min-width:741px) {
+  .pfsp-game-files.is-expanded {display:grid;grid-template-columns:minmax(208px,23%) minmax(0,1fr);gap:22px;}
+  .pfsp-game-files.is-expanded .pfsp-file-list {grid-template-columns:minmax(0,1fr);max-height:62dvh;}
+  .pfsp-game-files.is-expanded .pfsp-code {height:clamp(240px,60dvh,850px);--code-size:14px;--code-line:24px;}
+  .pfsp-game-files.is-expanded .pfsp-file-buttons {gap:9px;}
+  .pfsp-game-files.is-expanded .pfsp-file-buttons button {padding:8px 15px;}
+}
+@media(max-width:740px) {
+  .pfsp-game-files .pfsp-file-list button,.pfsp-game-files .pfsp-file-buttons button,.pfsp-game-files .pfsp-file-bar .pfsp-tool {min-height:42px;}
+  .pfsp-game-files .pfsp-file-bar .pfsp-tool {min-width:41px;}
+  .pfsp-game-files.is-expanded .pfsp-code {height:clamp(180px,calc(90dvh - 392px),46dvh);}
+  .pfsp-game-files:not(.is-expanded) {scroll-margin-bottom:78px;}
+  .pfsp-game-files:not(.is-expanded) button {scroll-margin-block:65px 90px;}
+  .pfsp-game-files .pfsp-file-list {max-height:188px;}
+  .pfsp-game-files.is-expanded .pfsp-file-list {max-height:94px;}
+  .pfsp-file-buttons {font-size:12px;}
+  .pfsp-game-files .pfsp-file-buttons button {padding:7px;}
+}

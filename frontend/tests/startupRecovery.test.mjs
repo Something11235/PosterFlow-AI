@@ -26,11 +26,46 @@ function boot(storage = new Map()) {
   return {
     status: () => dataset.boot,
     reloads: () => reloads,
-    fire: (name, target) => listeners.get(name)?.({target}),
+    fire: (name, target) => listeners.get(name)?.({target, payload: target, detail: target}),
     tick: ms => timers.get(ms)?.(),
   };
 }
 const entry = {tagName:'SCRIPT',type:'module',src:'/assets/main.js'};
+
+test('a failing lazy workspace retries once across successful shell mounts and keeps a recovery UI', () => {
+  const storage = new Map();
+  for (const count of [1, 0]) {
+    const page = boot(storage);
+    const error = new Error('CSS preload failed');
+    page.fire('posterflow:mounted');
+    page.fire('vite:preloadError', error);
+    assert.equal(page.reloads(), 0);
+    page.fire('posterflow:render-failed', error);
+    assert.equal(page.reloads(), count);
+    assert.equal(page.status(), 'failed');
+    page.fire('click');
+    assert.equal(page.reloads(), count + 1);
+  }
+  const stable = boot(storage);
+  stable.fire('posterflow:mounted');
+  stable.tick(30000);
+  assert.equal(storage.size, 0);
+  assert.match(html, /id="root"><\/div>[\s\S]+id="pf-start"/);
+});
+
+test('late or unrelated errors give manual recovery without interrupting edits', () => {
+  for (const action of ['input', 'pointerdown', 'keydown', 'popstate', 'stable', 'other']) {
+    const page = boot();
+    const error = new Error('Failed import');
+    page.fire('posterflow:mounted');
+    if (action === 'stable') page.tick(30000);
+    else page.fire(action);
+    page.fire('vite:preloadError', error);
+    page.fire('posterflow:render-failed', action === 'other' ? new Error('Render') : error);
+    assert.equal(page.reloads(), 0);
+    assert.equal(page.status(), 'failed');
+  }
+});
 
 test('the mounted workspace cancels startup timers and ignores later script or API errors', () => {
   const page = boot();

@@ -1,6 +1,9 @@
 import { checkScene, validName } from './scene.js';
 import { checkGame, gameProject } from './game.js';
 import { checkFreeProject, isFree, sourceProject } from './free.js';
+import { projectJsonLimit } from './source.js';
+import { advanceCheckpoint } from './generation.js';
+import { TEXT_BODY_LIMIT } from '../contextTokens.js';
 
 export const kindLabel = {'3d':'3D 创作',game:'游戏创作'};
 
@@ -38,7 +41,8 @@ export function exportFile(kind,draft) {
 }
 
 export function importFile(kind,text) {
-  if (text.length>524288) throw new Error('工程文件过大，请选择 512 KB 以内的 JSON。');
+  if (text.length>projectJsonLimit || new TextEncoder().encode(text).length>projectJsonLimit)
+    throw new Error('工程文件过大，请选择 3 MiB 以内的 JSON。');
   const file=JSON.parse(text);
   if (file?.format!=='posterflow' || file.kind!==kind) throw new Error('请选择从「'+kindLabel[kind]+'」导出的工程文件。');
   const source=typeof file.source==='string' && /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(file.source) ? file.source : '';
@@ -66,6 +70,37 @@ export function thumbnail(canvas) {
   ctx.drawImage(canvas,0,0,640,384);
   const cover=small.toDataURL('image/jpeg',0.82);
   return cover.length<=200000 ? cover : small.toDataURL('image/jpeg',0.52);
+}
+
+const sourceTypes = 'txt md csv log json jsonl js mjs cjs ts tsx jsx css html htm py gd tscn tres gdshader glsl vert frag shader svg xml yaml yml obj mtl gltf lua cs'.split(' ');
+const documents = ['pdf','docx','pptx','xlsx'];
+export const studioAccept = ['image/jpeg','image/png','image/webp',...[...sourceTypes,...documents].map(ext=>'.'+ext)].join(',');
+
+export async function studioAttachment(file, byteLimit=TEXT_BODY_LIMIT) {
+  const name=file.name || '截图';
+  const ext=name.split('.').pop().toLowerCase();
+  if (['image/jpeg','image/png','image/webp'].includes(file.type)) return {name,image:await readReference(file)};
+  const tooBig='附件文字过长，请只保留相关内容。';
+  let text;
+  if (documents.includes(ext)) {
+    const {importPptFile}=await import('../pptFiles.js');
+    const {source}=await importPptFile(file,'chat',{limit:byteLimit+1,maxMB:24,pages:Infinity});
+    if(source.partial)throw new Error(tooBig);
+    text=source.text;
+  } else if(sourceTypes.includes(ext)) {
+    if(file.size>byteLimit)throw new Error(tooBig);
+    const bytes=await file.arrayBuffer();
+    try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes).trim();}
+    catch {throw new Error('请另存为 UTF-8 文本再上传。');}
+    if(!text || text.includes('\0'))throw new Error('未读取到有效文本。');
+  } else throw new Error('暂不支持此格式，请上传图片、文档、日志或文本源码。');
+  if(new TextEncoder().encode(text).length>byteLimit)throw new Error(tooBig);
+  return {name,text};
+}
+
+export function studioContent(prompt,attachments) {
+  const notes=attachments.filter(a=>a.text).map(a=>'\n\n参考附件 '+JSON.stringify(a.name)+'\n'+a.text);
+  return prompt.trim()+notes.join('');
 }
 
 export async function readReference(file) {
@@ -128,6 +163,30 @@ export async function fetchProjects(owner,kind) {
 
 export function saveProject(owner,kind,draft) {
   return transaction('readwrite',s=>s.put({...draft,owner,kind}));
+}
+
+// A detached stream can outlive its editor. Compare the owner, project and
+// pending request inside one transaction before writing, even after navigation.
+export async function updatePending(owner,kind,id,request,update,copy) {
+  let current;
+  await transaction('readwrite',store=>{
+    const read=store.get([owner,kind,id]);
+    read.onsuccess=()=>{
+      const row=read.result;
+      if (!row || row.pending!==request) return;
+      current=update(row);
+      // A generated copy and the release of its source's pending ID are atomic.
+      if(copy)store.add({...copy,owner,kind});
+      if(current!==row)store.put(current);
+    };
+    return read;
+  });
+  return current;
+}
+
+export async function saveCheckpoint(owner,kind,id,request,source) {
+  const current=await updatePending(owner,kind,id,request,row=>advanceCheckpoint(row,request,source));
+  return current?.checkpoint;
 }
 
 export function removeProject(owner,kind,id) {

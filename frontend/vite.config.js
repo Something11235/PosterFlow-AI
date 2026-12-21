@@ -74,7 +74,10 @@ export default defineConfig({
     },
   } : {}),
   plugins: [react(), tailwindcss(), offlineLibrary(), threeFrame()],
+  worker: {format:"es"},
   server: {
+    fs: {allow:[fileURLToPath(new URL(".", import.meta.url)),fileURLToPath(new URL("../backend/token_data", import.meta.url)),
+      fileURLToPath(new URL("../backend/seed_tts_languages.json", import.meta.url))]},
     port: 3001,
     proxy: {
       "/api": {
@@ -94,8 +97,8 @@ export default defineConfig({
             { name: "provider", test: /[\\/](?:lib[\\/](?:provider|referenceImage|imageToolboxContext)\.js|components[\\/]ImageToolButton\.jsx)$/, includeDependenciesRecursively: false },
             // Prompt reversal and writing share the same session and request client.
             { name: "PromptAssistButton", test: /[\\/](?:lib[\\/](?:creationCanvasText|pptProject|promptAssistSession)\.js|components[\\/]PromptAssistButton\.jsx)$/, includeDependenciesRecursively: false },
-            // Shared by every creative workspace. Keep status checks in one cached module.
-            { name: "modelBadges", test: /[\\/](?:lib[\\/](?:modelBadges|modelBadgeCatalog|studioCatalog|taskPolling|taskCenter|localCenter|mediaCenter)|components[\\/]studio[\\/]useMediaTasks)\.js$/, includeDependenciesRecursively: false },
+            // The order defaults read the badge catalog at startup. Keep them together to avoid a cycle between chunks.
+            { name: "modelBadges", test: /[\\/](?:lib[\\/](?:modelBadges|modelBadgeCatalog|modelOrder|studioCatalog|taskPolling|taskCenter|localCenter|mediaCenter)|components[\\/]studio[\\/]useMediaTasks)\.js$/, includeDependenciesRecursively: false },
             { name: "icons", test: /[\\/]lucide-react[\\/]/, includeDependenciesRecursively: false },
           ],
         },

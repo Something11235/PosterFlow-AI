@@ -37,12 +37,14 @@ begin
 
   set local role service_role;
   r:=public.begin_ai_chat_request(uid,chat,astra,'chat',fp,2000,1000);
-  assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.18;
+  assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.05;
   r:=public.begin_ppt_request(uid,ppt,sol,'chat',fp,2000,1000);
-  assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.132;
+  assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.05;
+  assert (r#>>'{meter,rates,gpt-6.2-sol,output}')::numeric=60;
   -- In this test the last fallback is the most expensive option.
   r:=public.begin_canvas_text_request(uid,canvas,astra,'prompt',fp,2000,1000);
-  assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.308;
+  assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.05;
+  assert (r#>>'{meter,rates,deepseek-v4.1-flash,output}')::numeric=110;
   assert public.begin_tavern_request_with_bounds(uid,tavern,fp,astra,'chat',2000,1000,'test')->>'code'='TAVERN_INPUT_INVALID';
   assert public.begin_tavern_request_with_bounds(uid,tavern,fp,flash,'chat',0,1000,'test')->>'code'='TAVERN_INPUT_INVALID';
   r:=public.begin_tavern_request_with_bounds(uid,tavern,fp,flash,'chat',2000,1000,'test');
@@ -56,12 +58,13 @@ begin
   -- Simulate a hold created before rate_snapshot existed.
   update public.tavern_requests set rate_snapshot=null where user_id=uid and request_id=legacy;
   select balance into before_change from public.credit_accounts where user_id=uid;
-  assert before_change=10-.18-.132-.308-.0496-1;
+  assert before_change=10-3*.05-.0496-1;
 
   -- The same DeepSeek rate card has a normal and peak price. PPT and canvas
-  -- always reserve peak even if the current time band is normal.
+  -- always use peak even if the current time band is normal.
   r:=public.begin_ppt_request(uid,next_id,flash,'chat',fp,2000,1000);
-  assert (r#>>'{request,billing,reserved_credits}')::numeric=.308;
+  assert (r#>>'{request,billing,reserved_credits}')::numeric=.05;
+  assert (r#>>'{meter,rates,deepseek-v4.1-flash,output}')::numeric=110;
   perform public.finish_ppt_request(uid,next_id,null,null,'PPT_CANCELLED');
   r:=public.begin_ai_chat_request(uid,legacy,flash,'chat',fp,2000,1000);
   assert (r#>>'{request,billing,reserved_credits}')::numeric=.0496;
@@ -119,10 +122,11 @@ begin
   -- A new request picks up the changed rates. Failures restore the full hold.
   update private.model_pauses set paused=false where model in (astra,flash);
   r:=public.begin_ai_chat_request(uid,next_id,astra,'chat',fp,2000,1000);
-  assert (r#>>'{request,billing,reserved_credits}')::numeric=.08;
+  assert (r#>>'{request,billing,reserved_credits}')::numeric=.05;
   perform public.finish_ai_chat_request(uid,next_id,null,null,'AI_CHAT_FAILED');
   r:=public.begin_tavern_request_with_bounds(uid,next_id,fp,flash,'assist',2000,1000,'test');
-  assert (r#>>'{request,reserved_credits}')::numeric=.15;
+  assert (r#>>'{request,reserved_credits}')::numeric=.05;
+  assert (r#>>'{meter,rates,deepseek-v4.1-flash,output}')::numeric=90;
   perform public.apply_tavern_request(uid,next_id,'not_submitted');
   assert (select balance=10-.1382 and total_spent=.1382 from public.credit_accounts where user_id=uid);
 end; $$;

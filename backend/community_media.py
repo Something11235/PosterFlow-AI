@@ -306,6 +306,10 @@ def put_demo_media(*, post_id, kind):
 
 def delete_public_media(media_url, *, post_id):
     prefix = f"works/{UUID(str(post_id))}/"
+    # Built-in demos share their public preview with the gallery. No per-post
+    # storage object exists for these assets, even after the post is withdrawn.
+    if re.fullmatch(r"/assets/demo-covers/[a-z0-9-]+\.webp", media_url):
+        return
     bases = [LOCAL_PREFIX] if local_demo() else []
     if storage_mode() == "supabase":
         bases.append(f"{_storage_base()}/object/public/{_bucket()}")

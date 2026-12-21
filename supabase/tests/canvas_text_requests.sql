@@ -15,7 +15,7 @@ begin
     owner_id,owner_id::text||'@example.invalid',now(),jsonb_build_object('username','canvas_text_fixture'));
   update public.credit_accounts set balance=10,total_spent=0,total_refunded=0 where user_id=owner_id;
   receipt:=public.begin_canvas_text_request(owner_id,rid,model_id,'storyboard',fingerprint,2000,1000);
-  assert receipt->>'leader'='true' and (receipt#>>'{request,billing,reserved_credits}')::numeric=0.18;
+  assert receipt->>'leader'='true' and (receipt#>>'{request,billing,reserved_credits}')::numeric=0.05;
   assert public.begin_canvas_text_request(owner_id,rid,model_id,'storyboard',fingerprint,2000,1000)->>'leader'='false';
   assert public.begin_canvas_text_request(owner_id,rid,model_id,'prompt',fingerprint,2000,1000)->>'code'='CANVAS_AI_REQUEST_CONFLICT';
   assert public.read_canvas_text_request(gen_random_uuid(),rid)->>'code'='CANVAS_AI_NOT_FOUND';

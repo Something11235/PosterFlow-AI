@@ -1,5 +1,6 @@
 import React from 'react';
 import { displayCredits } from '../lib/credits';
+import { textBalanceMessage } from '../lib/textBilling';
 import { TEXT_MODEL_NAMES } from '../lib/modelBadgeCatalog';
 import { chatDiagnostic, terminalSuccessRate } from '../lib/adminUsage';
 
@@ -51,6 +52,7 @@ function Records({ jobs, kind, chat }) {
           <tbody className="divide-y divide-border-subtle text-text-secondary">{jobs.map(job => {
             const timestamp = Date.parse(job.created_at);
             const task = modes ? modes[JOB_MODE[job.kind]] : PPT_KINDS[job.kind];
+            const reason = job.error_code && (chat ? chatDiagnostic(job.error_code) : textBalanceMessage(job.error_code));
             return <tr key={job.user_id + ':' + job.request_id}>
               <td className={cell + ' whitespace-nowrap tabular-nums'}>{Number.isFinite(timestamp) ? dateFormat.format(timestamp) : '—'}</td>
               <td className={cell}><strong className="font-medium text-text-primary">{job.username || '未命名用户'}</strong><p className="mt-1 break-all text-text-muted">{job.email || job.user_id}</p></td>
@@ -64,7 +66,7 @@ function Records({ jobs, kind, chat }) {
               </td>
               <td className={cell}>
                 <span className={job.status === 'succeeded' ? 'text-mint' : job.status === 'failed' ? 'text-gold' : 'text-accent'}>{STATUS[job.status] || '待确认'}</span>
-                {chat && job.error_code && <p className="mt-1 text-text-secondary">{chatDiagnostic(job.error_code)}</p>}
+                {reason && <p className="mt-1 text-text-secondary">{reason}</p>}
                 {job.error_code && <p className="mt-1 break-all text-text-muted">{job.error_code}</p>}
                 {job.diagnostic && <p className="mt-1 text-text-secondary">{job.diagnostic}</p>}
               </td>

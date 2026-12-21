@@ -5,6 +5,7 @@ import { detectLocalWorkMime } from "./localWorksStore.js";
 // Only creation controls belong in the archive. In particular, URLs, provider
 // headers, receipts, reference files and billing configuration are never copied.
 const controls = new Set(("size custom_width custom_height resolution quality count output_format " +
+  "mj_speed mj_hd mj_tile mj_raw mj_action mj_stylize mj_chaos mj_seed mj_iw mj_weird mj_sref mj_sw " +
   "duration requested_duration length bpm seed generate_audio return_last_frame nsfw_check watermark " +
   "draft is_draft workflow imageMode task aspect_ratio generation_type audio safety_tolerance omni_reference_task_type " +
   "version custom instrumental style negative_tags operation strength auto_lyrics style_weight " +

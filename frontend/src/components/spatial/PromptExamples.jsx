@@ -42,12 +42,13 @@ export function PromptExamples({ideas, selected, disabled, undo, undoLabel, fill
   </div>;
 }
 
-export function PromptEditor({value, onClose, onChange}) {
+export function PromptEditor({value, warning, onClose, onChange, onPaste, children}) {
   return <Sheet title="创作描述" onClose={onClose}>
-    <textarea className="pfsp-large-prompt" value={value} maxLength={6000} aria-label="完整创作描述"
+    <textarea className="pfsp-large-prompt" value={value} aria-label="完整创作描述" onPaste={onPaste}
       onChange={event=>onChange(event.target.value)}/>
+    {children}
+    {warning && <p className="pfsp-error" role="alert">{warning}</p>}
     <div className="pfsp-example-footer">
-      <span>{value.length} / 6000</span>
       <button type="button" className="pfsp-main" onClick={onClose}><Check size={16}/>完成</button>
     </div>
   </Sheet>;

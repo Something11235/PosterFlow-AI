@@ -1,3 +1,4 @@
+import { generationFetch } from "./generationQueue.js";
 import {MUSE_VIDEO, MUSE_IMAGE_BYTES, buildMuseVideo, defaultMuseVideo, museReferences, museQuote} from './museVideo.js';
 import {KLING45, buildKling45, defaultKling45, klingReferences, klingQuote} from './kling45.js';
 import {FLUX3,defaultFlux3,buildFlux3,flux3Quote,validateFluxReferences} from './flux3.js';
@@ -185,22 +186,16 @@ export function videoFile(file,model=VIDEO_MODEL) {
 }
 
 export async function videoApi(path,{body,mode='platform',key='',model=VIDEO_MODEL,endpoint='',queryTemplate='',authHeaders={},signal}={}) {
-  const controller=new AbortController(),abort=()=>controller.abort();
-  signal?.addEventListener('abort',abort,{once:true});
-  if (signal?.aborted) controller.abort();
-  const timer=setTimeout(abort,90000);
-  try {
-    const response=await fetch('/api/video'+path,{method:body?'POST':'GET',credentials:'include',signal:controller.signal,
-      ...path==='/config'?{cache:'no-store'}:{},
-      headers:{...authHeaders,'X-Billing-Mode':mode,'X-Video-Model':model,...mode==='own_key'?{'X-Video-Api-Key':key,'X-Video-Endpoint':endpoint,'X-Video-Query-Template':queryTemplate}:{},...body?{'Content-Type':'application/json'}:{}},...body?{body:JSON.stringify(body)}:{}});
-    let data;
-    try { data=await response.json(); } catch { throw new Error('视频响应暂未确认，请查询原任务，勿重复提交。'); }
-    if (!response.ok || data.error) {
-      const error=new Error(data.error || '视频请求暂未完成。');
-      Object.assign(error,{code:data.code,status:response.status,submission_phase:data.submission_phase,...typeof data.submission_unknown==='boolean'?{submission_unknown:data.submission_unknown}:{}});throw error;
-    }
-    return data;
-  } finally { clearTimeout(timer);signal?.removeEventListener('abort',abort); }
+  const response=await generationFetch('/api/video'+path,{method:body?'POST':'GET',credentials:'include',signal,
+    ...path==='/config'?{cache:'no-store'}:{},
+    headers:{...authHeaders,'X-Billing-Mode':mode,'X-Video-Model':model,...mode==='own_key'?{'X-Video-Api-Key':key,'X-Video-Endpoint':endpoint,'X-Video-Query-Template':queryTemplate}:{},...body?{'Content-Type':'application/json'}:{}},...body?{body:JSON.stringify(body)}:{}}, 90000);
+  let data;
+  try { data=await response.json(); } catch { throw new Error('视频响应暂未确认，请查询原任务，勿重复提交。'); }
+  if (!response.ok || data.error) {
+    const error=new Error(data.error || '视频请求暂未完成。');
+    Object.assign(error,{code:data.code,status:response.status,submission_phase:data.submission_phase,...typeof data.submission_unknown==='boolean'?{submission_unknown:data.submission_unknown}:{}});throw error;
+  }
+  return data;
 }
 
 export async function uploadVideoReference(file,options,signal) {

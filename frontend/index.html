@@ -11,7 +11,7 @@
     <style>
       html { background: #090d14; }
       #pf-start {
-        display: none; min-height: 100vh; min-height: 100dvh; place-content: center;
+        display: none; position: fixed; inset: 0; z-index: 2147483647; overflow: auto; place-content: center;
         justify-items: center; gap: 18px; padding: 24px; box-sizing: border-box;
         background: #090d14; color: #d9e6fc; font: 15px/1.65 system-ui, sans-serif; text-align: center;
       }
@@ -21,6 +21,7 @@
       #pf-start button { font: inherit; font-weight: 600; color: #0b1932; cursor: pointer;
         background: #a7c9ff; padding: 10px 24px; border-radius: 9px; border: 0; }
       #pf-start button:focus-visible { outline: 2px solid white; outline-offset: 4px; }
+      #pf-start a { color: #a7c9ff; text-decoration: underline; text-underline-offset: 4px; }
       #pf-start [data-retry], html[data-boot="failed"] #pf-start [data-loading] { display: none; }
       html[data-boot="failed"] #pf-start [data-retry] { display: block; }
       html[data-boot] body { margin: 0; background: #090d14; }
@@ -31,6 +32,17 @@
       (() => {
         const page = document.documentElement;
         const retry = "posterflow.boot.retried";
+        const chunkRetry = "posterflow.workspace.retried";
+        const failedAssets = new WeakSet();
+        let untouched = true;
+        // A lazy route can fail *after* React has mounted. Never auto-reload
+        // once a person might be editing or running a task in this tab.
+        for (const type of ["pointerdown", "keydown", "input", "popstate"]) {
+          window.addEventListener(type, () => { untouched = false; }, {once: true, capture: true});
+        }
+        window.addEventListener("vite:preloadError", event => {
+          if (event.payload && typeof event.payload === "object") failedAssets.add(event.payload);
+        });
         let active = true;
         const slow = setTimeout(() => { page.dataset.boot = "loading"; }, 850);
         const limit = setTimeout(failed, 16000);
@@ -59,6 +71,22 @@
           failed();
         }
         window.addEventListener("error", scriptFailure, true);
+        // Unlike the entry marker, keep the chunk marker across an early
+        // successful mount. Suspense can still be waiting on a missing file.
+        const stable = setTimeout(() => {
+          untouched = false;
+          try { sessionStorage.removeItem(chunkRetry); } catch { /* Optional storage. */ }
+        }, 30000);
+        window.addEventListener("posterflow:render-failed", event => {
+          clearTimeout(stable);
+          failed();
+          if (!untouched || !failedAssets.has(event.detail)) return;
+          try {
+            if (sessionStorage.getItem(chunkRetry)) return;
+            sessionStorage.setItem(chunkRetry, "1");
+            location.reload();
+          } catch { /* Keep the recovery screen available. */ }
+        }, {once: true});
         window.addEventListener("posterflow:mounted", () => {
           clear();
           delete page.dataset.boot;
@@ -73,13 +101,14 @@
     <title>PosterFlow AI - 多媒体创作工作台</title>
   </head>
   <body>
-    <div id="root">
-      <div id="pf-start" role="status" aria-live="polite">
+    <div id="root"></div>
+    <!-- Keep recovery outside the React tree so an uncaught render failure cannot erase it. -->
+    <div id="pf-start" role="status" aria-live="polite">
         <strong>PosterFlow <sup>AI</sup></strong>
         <span data-loading>正在打开工作台…</span>
-        <span data-retry>页面加载未完成，请检查网络后重试</span>
+        <span data-retry>工作台未能打开，请重新加载。无需清除本机数据。</span>
         <button data-retry type="button" id="pf-reload">重新加载</button>
-      </div>
+        <a data-retry href="/local-works.html">打开本机作品库</a>
     </div>
     <script>
       document.getElementById("pf-reload").addEventListener("click", () => location.reload());

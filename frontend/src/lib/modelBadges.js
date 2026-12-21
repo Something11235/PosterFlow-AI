@@ -1,6 +1,9 @@
 import {useSyncExternalStore} from 'react';
 import {MODEL_BADGE_OPTIONS} from './modelBadgeCatalog.js';
+import {parseModelOrder} from './modelOrder.js';
 import {isHappyWan} from './happywan.js';
+import {isMidjourney} from './provider.js';
+import {SEED_TTS_MODEL} from './audioModels.js';
 
 export const BADGE_LABELS = {
   '': '无', new: 'NEW', hot: 'HOT', healthy: '正常', down: '服务异常', unavailable: '暂不可用',
@@ -14,7 +17,7 @@ export function visibleModelBadge(tag, billingMode = 'platform') {
 }
 function defaultBadge(id) {
   if (id.startsWith('gpt-image-2.6-') || id === 'seedance-2-5-flash') return 'hot';
-  if (id === 'muse-video-2-ext' || id === 'kling-v4.5-preview' || id === 'gemini-nano-banana-3' || id === 'seed-audio-1.5' || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
+  if (isMidjourney(id) || id === 'muse-video-2-ext' || id === 'kling-v4.5-preview' || id === 'gemini-nano-banana-3' || id === 'seed-audio-1.5' || id === SEED_TTS_MODEL || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
   return '';
 }
 export const DEFAULT_MODEL_BADGES = Object.fromEntries(MODEL_BADGE_OPTIONS.map(({ value }) => [value, defaultBadge(value)]));
@@ -22,7 +25,7 @@ export const MODEL_WARNINGS = {
   paused: {label: '暂不可用', detail: '该模型暂时无法使用，请选择其他模型。'},
 };
 const supported = new Set(Object.keys(DEFAULT_MODEL_BADGES));
-let snapshot = {revision: 0, badges: DEFAULT_MODEL_BADGES, health: {}};
+let snapshot = {revision: 0, badges: DEFAULT_MODEL_BADGES, order: {}, health: {}};
 let changesDuringRead = null;
 let pending = null, lastRead = -Infinity;
 const refreshInterval = 5 * 60 * 1000;
@@ -40,7 +43,7 @@ export function parseModelBadges(data) {
     if (typeof value !== 'string' || !Object.hasOwn(BADGE_LABELS, value)) throw new Error('模型角标数据无效。');
     badges[model.value] = value;
   }
-  return {revision: data.revision, badges};
+  return {revision: data.revision, badges, order: parseModelOrder(data.order)};
 }
 
 // Only an explicit pause is actionable. Ignore old public health indicators.

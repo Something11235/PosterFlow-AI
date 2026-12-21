@@ -1,6 +1,10 @@
+import AccountEntry from "../AccountEntry";
+import { ServiceButton } from "../ServiceSettings";
 import { useProfile } from '../useServiceProfile';
 import { clearProfile, writeProfile } from '../../lib/serviceProfiles';
 import PromptAssistButton from "../PromptAssistButton";
+import {chatRequest} from "../../lib/aiChat";
+import {assistedSearchHint, researchContext, searchIntent} from "../../lib/webSearch";
 import CommunityPublishButton from '../community/CommunityPublishButton';
 import { communityBookDraft, communityCharacterDraft, importCommunityWork } from '../../lib/tavernCommunity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -23,12 +27,13 @@ import { buildTavernAssistMessages } from '../../lib/tavernAssist';
 import { applyTavernSummary, planTavernSummary, restoreTavernSummary } from '../../lib/tavernMemory';
 import { branchTavernSession, createReplyVariant, selectReplyVariant } from '../../lib/tavernConversation';
 import { loadTavernState, normalizeTavernState, saveTavernState } from '../../lib/tavernStorage';
-import { DEFAULT_TAVERN_SETTINGS, fetchTavernConfig, requestTavernReply } from '../../lib/tavernClient';
+import { DEFAULT_TAVERN_SETTINGS, OWN_KEY_DEFAULT_TOKENS, fetchTavernConfig, requestTavernReply } from '../../lib/tavernClient';
 import { CharacterEditor, TavernBranchDialog, TavernContextPanel, TavernGreetingPicker, TavernImportDialog, TavernSettings, TavernStorySettings, TavernDialog } from './TavernDialogs';
 import { TavernReplyVariants } from './TavernConversationTools';
 import { TavernMessageUsage, TavernSessionUsage } from './TavernUsage';
 import TavernBillingPanel from './TavernBillingPanel';
 import { userCredits } from '../../lib/credits';
+import { tokenBillingHint } from '../../lib/textBilling';
 import { normalizeTavernUsage, tavernFailureNotSubmitted, usageAfterTavernFailure } from '../../lib/tavernUsage';
 import CreationCanvasTour from '../CreationCanvasTour';
 import { useWorkspaceGuide } from '../useCanvasGuide';
@@ -71,6 +76,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
   const profile = useProfile(identity, 'tavern');
   const settings = {
     ...DEFAULT_TAVERN_SETTINGS, ...profile, billingMode:profile.mode,
+    maxTokens: profile.maxTokens ?? (profile.mode === 'own_key' ? OWN_KEY_DEFAULT_TOKENS : DEFAULT_TAVERN_SETTINGS.maxTokens),
     ownEndpoint:profile.endpoint || '', ownModel:profile.model || '',
     model:profile.mode === 'platform' ? DEFAULT_TAVERN_SETTINGS.model : (profile.model || ''),
     endpoint:profile.mode === 'platform' ? DEFAULT_TAVERN_SETTINGS.endpoint : (profile.endpoint || ''),
@@ -496,7 +502,15 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
       try {
         await persistCurrent();
         if (!mounted.current || request.signal.aborted) { const error = new Error('已停止等待，本次对话尚未发送。'); error.submission_unknown = false; throw error; }
-        submitted = true;
+        if (!own && searchIntent(input)==='answer') {
+          let reference;
+          try { reference=await researchContext(authHeaders,input,chatRequest); }
+          finally { void refreshBalance(); }
+          if (!mounted.current || request.signal.aborted) throw new Error('已停止等待，本次未发送酒馆消息。');
+          messages.at(-1).content+=reference.context;
+          setNotice('联网搜索完成，已将参考资料交给角色。');
+        }
+        submitted=true;
         const result = await requestTavernReply({ settings, messages, signal: request.signal, authHeaders, requestId: usageRecord.id, kind: usageRecord.kind,
           onDelta: text => {
             if (!mounted.current || controller.current !== request || request.signal.aborted) return;
@@ -532,10 +546,17 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
           updateSession(target.id, { usageRecords: usageAfterFailure(current, usageRecord, error, notSubmitted), ...(notSubmitted && !regenerate ? { messages: previousMessages, title: target.title } : {}) });
           if (notSubmitted) {
             if (!regenerate) setDrafts(previous => ({ ...previous, [target.id]: input }));
+          } else if (preview.text.trim() && (error.submission_unknown || error.code === "TAVERN_BALANCE_EXHAUSTED")) {
+            // Keep the delivered fragment visible without adding it to character memory.
+            preview.interrupted = true;
           }
           setChatError(request.signal.aborted ? (notSubmitted ? '已停止等待，本次对话尚未发送。' : '已停止等待。本次请求可能已由服务商处理，用量待确认；不会自动重发。') : error.message);
         }
-      } finally { if (!preview.messageId) streamPreview.current = null; if (submitted && usageRecord.billingMode === 'platform') void refreshBalance(); if (mounted.current) { setPending(false); setPendingRequestId(null); controller.current = null; composer.current?.focus(); } }
+      } finally {
+        if (!preview.messageId && !preview.interrupted) streamPreview.current = null;
+        if (submitted && usageRecord.billingMode === 'platform') void refreshBalance();
+        if (mounted.current) { setPending(false); setPendingRequestId(null); controller.current = null; composer.current?.focus(); }
+      }
     } catch (error) { setChatError(error.message); }
     finally { operation.current = false; }
   }
@@ -590,12 +611,25 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
     return () => onGuideResourcesChange?.(false);
   }, [tourOpen, onGuideResourcesChange]);
 
+  const own = settings.billingMode === 'own_key';
+  const serviceButton = <ServiceButton kind="酒馆" custom={own} disabled={pending} onClick={() => setSettingsOpen(true)}
+    configured={own ? Boolean(settings.apiKey && settings.endpoint && settings.model) : !platformDisabled}/>;
+
   return <section className={`tavern-workspace${active ? '' : ' studio-is-hidden'}`} aria-label="AI 酒馆">
     {storageError && <div className="tavern-alert" role="alert">{storageError} <button type="button" onClick={retryStorage}>重试保存与读取</button></div>}
     {unsavedReply && <div className="tavern-alert" role="alert"><span>{unsavedReply.kind === 'summary' ? '摘要已经收到，但未能应用到剧情记忆。请先导出，刷新页面会丢失这份未保存摘要。' : '回复已经收到，但未能加入本地记录。请先导出，刷新页面会丢失这条未保存回复。'}</span><details><summary>查看未保存回复</summary><p style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{unsavedReply.content}</p></details><button type="button" onClick={() => copy(unsavedReply.content)}>复制回复</button><button type="button" onClick={() => downloadJson({ sessionId: unsavedReply.sessionId, content: unsavedReply.content, usageRecords: unsavedReply.patch.usageRecords }, '未保存的酒馆回复')}>导出回复</button><button type="button" disabled={unsavedReply.unusable === true} onClick={() => { if (updateSession(unsavedReply.sessionId, unsavedReply.patch)) setUnsavedReply(null); else setNotice('请先清理其他角色或对话，保留原对话后再重试。'); }}>清理后重试保存</button><button type="button" onClick={() => setConfirmation({ type: 'reply', name: '尚未保存的回复' })}>放弃这条回复</button></div>}
     {notice && <div className="tavern-toast" role="status">{notice}<button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={16} /></button></div>}
     {!session || !character ? <div className="tavern-lobby">
-      <div className="tavern-page-bar"><span><MessagesSquare size={18} />AI 酒馆 <i>THE STORY LOUNGE</i></span><div className="tavern-page-actions"><button type="button" className="tavern-button" onClick={openTour} disabled={!ready || !authReady}><CircleHelp size={16} />新手指引</button><button type="button" className="tavern-button" onClick={() => setAppearanceOpen(true)}><ImagePlus size={16} />背景库</button><button type="button" className="tavern-button" onClick={openBilling}><ReceiptText size={16} />平台账单</button><button type="button" className="tavern-button" onClick={() => setSettingsOpen(true)}><Settings2 size={16} />对话服务</button></div></div>
+      <div className="tavern-page-bar">
+        <span><MessagesSquare size={18} />AI 酒馆 <i>THE STORY LOUNGE</i></span>
+        <div className="tavern-page-actions">
+          <button type="button" className="tavern-button" onClick={openTour} disabled={!ready || !authReady}><CircleHelp size={16} />新手指引</button>
+          <button type="button" className="tavern-button" onClick={() => setAppearanceOpen(true)}><ImagePlus size={16} />背景库</button>
+          <button type="button" className="tavern-button" onClick={openBilling}><ReceiptText size={16} />平台账单</button>
+          {serviceButton}
+          <AccountEntry compact/>
+        </div>
+      </div>
       <div className="tavern-hero">
         <div className="tavern-hero-copy"><p className="tavern-eyebrow"><span />每一次相遇，都是故事的开始</p><h1>推开门，<br />遇见另一种<span>可能。</span></h1><p className="tavern-hero-description">赋予角色性格，让想象拥有回应。<br />从一句问候开始，一起走进未写完的故事。</p><div className="tavern-hero-actions"><button type="button" className="tavern-button is-primary" onClick={() => startChat(featured)} disabled={!writable}>开启第一段故事<ArrowRight size={17} /></button><button type="button" className="tavern-text-button" onClick={() => { setEditor(null); }} disabled={!writable || state.characters.length >= 30}><Plus size={16} />创造我的角色</button></div><div className="tavern-hero-foot"><span>01 / 角色</span><span>02 / 对话</span><span>03 / 你的世界</span></div></div>
         <button type="button" className="tavern-featured" disabled={!writable} onClick={() => startChat(featured)} aria-label={`与${featured.name}开始对话`}><img src={featured.avatar} alt={featured.name} /><div className="tavern-featured-shade" /><span className="tavern-featured-tag"><Sparkles size={13} />今日相遇</span><span className="tavern-featured-copy"><small>「{featured.firstMessage.slice(0, 48)}{featured.firstMessage.length > 48 ? '…' : ''}」</small><strong>{featured.name}<ArrowUpRight size={25} /></strong><span>{featured.subtitle}</span></span></button>
@@ -625,7 +659,16 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
       <footer className="tavern-lobby-footer"><span><ShieldCheck size={15} />聊天存档保存在本机 · 平台输入与回复保留3天 · {saveStatus}</span><span>一个角色，一段尚未发生的故事。</span></footer>
     </div> : <div className={`tavern-chat-layout${contextOpen ? ' has-context' : ''}`}>
       <aside className="tavern-conversations"><button type="button" className="tavern-back" data-tavern-guide="lobby" disabled={pending} onClick={() => setSelectedId(null)}><ArrowLeft size={17} />角色大厅</button><div className="tavern-current-character"><img src={character.avatar || '/ai-companions/claude-01.jpg'} alt={character.name} /><h2>{character.name}</h2><p>{character.subtitle}</p></div><button type="button" className="tavern-button" disabled={!writable || pending} onClick={() => startChat(character)}><Plus size={16} />开启新对话</button><p className="tavern-eyebrow">故事记录</p><div className="tavern-session-list">{sortedSessions.map(item => <div className="tavern-session-entry" key={item.id}><button type="button" disabled={pending} aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => { setSelectedId(item.id); setChatError(''); }}><MessageCircle size={15} /><span>{item.pinned && <Pin size={11} aria-label="已置顶" />}{item.title}<small>{timeLabel(item.updatedAt)}</small></span></button>{sessionActions(item)}</div>)}</div><span className="tavern-save-label"><Check size={14} />{saveStatus}</span></aside>
-      <div className="tavern-chat-column"><header className="tavern-chat-header"><button type="button" className="tavern-icon-button tavern-mobile-back" data-tavern-guide="lobby" aria-label="返回角色大厅" disabled={pending} onClick={() => setSelectedId(null)}><ArrowLeft size={19} /></button><div><h1>{character.name}<button type="button" className="tavern-chat-intro" onClick={() => setIntroCharacter(character)}>角色介绍</button></h1><p>{settings.billingMode === 'platform' ? (platformDisabled ? '平台服务待开放' : '平台积分服务') : '自带 API'}</p></div><button type="button" className="tavern-icon-button" title="导出设定" aria-label="导出设定" onClick={() => setExportSelection({ character, session })}><Download size={18} /></button><button type="button" className="tavern-icon-button" title="聊天外观" aria-label="聊天外观" onClick={() => setAppearanceOpen(true)}><ImagePlus size={18} /></button><button type="button" className="tavern-icon-button" title="平台账单" aria-label="平台账单" onClick={openBilling}><ReceiptText size={18} /></button><button type="button" className="tavern-icon-button" title="对话服务" aria-label="对话服务" disabled={pending} onClick={() => setSettingsOpen(true)}><Settings2 size={18} /></button><button type="button" className={`tavern-icon-button${contextOpen ? ' is-selected' : ''}`} title="世界与记忆" aria-label="世界与记忆" aria-expanded={contextOpen} onClick={() => setContextOpen(value => !value)}><BookOpen size={18} /></button></header>
+      <div className="tavern-chat-column"><header className="tavern-chat-header">
+        <button type="button" className="tavern-icon-button tavern-mobile-back" data-tavern-guide="lobby" aria-label="返回角色大厅" disabled={pending} onClick={() => setSelectedId(null)}><ArrowLeft size={19} /></button>
+        <div><h1>{character.name}<button type="button" className="tavern-chat-intro" onClick={() => setIntroCharacter(character)}>角色介绍</button></h1></div>
+        <button type="button" className="tavern-icon-button" title="导出设定" aria-label="导出设定" onClick={() => setExportSelection({ character, session })}><Download size={18} /></button>
+        <button type="button" className="tavern-icon-button" title="聊天外观" aria-label="聊天外观" onClick={() => setAppearanceOpen(true)}><ImagePlus size={18} /></button>
+        <button type="button" className="tavern-icon-button" title="平台账单" aria-label="平台账单" onClick={openBilling}><ReceiptText size={18} /></button>
+        {serviceButton}
+        <button type="button" className={`tavern-icon-button${contextOpen ? ' is-selected' : ''}`} title="世界与记忆" aria-label="世界与记忆" aria-expanded={contextOpen} onClick={() => setContextOpen(value => !value)}><BookOpen size={18} /></button>
+        <AccountEntry compact/>
+      </header>
         <details className="tavern-chat-information"><summary><Settings2 size={14} />对话信息<span>积分 · 用量</span></summary>
         {settings.billingMode === 'platform' && <div className="tavern-platform-balance"><span>平台积分 <strong>{!authSession ? '登录后可用' : accountLoading ? '读取中…' : userCredits(account?.credits?.balance, account?.is_admin, '暂未取得')}</strong></span>{!authSession ? <button type="button" onClick={onLogin}>登录账户</button> : <button type="button" onClick={() => void refreshBalance()} disabled={accountLoading}><RefreshCw size={13} />刷新余额</button>}</div>}
         <button type="button" className="tavern-text-button tavern-chat-guide-entry" onClick={openTour} disabled={!ready || !authReady}><CircleHelp size={15} />新手指引</button>
@@ -635,13 +678,15 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
           ? <TavernStreamingReply preview={streamPreview.current} />
           : <TavernMessageText role={message.role} content={message.content} />}{message.role === 'assistant' && <details className="tavern-message-statistics"><summary>Token 与费用</summary><TavernMessageUsage record={usageByMessageId.get(message.id)} /></details>}<div className="tavern-message-actions"><button type="button" onClick={() => copy(message.content)} aria-label={`复制第${index + 1}条消息`}><Copy size={14} />复制</button><button type="button" disabled={!writable || Boolean(unsavedReply)} onClick={() => setBranchMessage(message)} aria-label={`编辑第${index + 1}条消息并创建分支`}><Pencil size={14} />编辑与分支</button>{message.role === 'assistant' && <button type="button" disabled={pending} onClick={() => illustrate(message.content)}><ImagePlus size={14} />创作这幅画面</button>}{message.role === 'assistant' && index > 0 && index === session.messages.length - 1 && <button type="button" disabled={pending} onClick={() => send(true)}><RefreshCw size={14} />重新生成</button>}</div>{message.role === 'assistant' && index === session.messages.length - 1 && <TavernReplyVariants message={message} disabled={!writable || Boolean(unsavedReply)} onSelect={variantId => chooseReply(message.id, variantId)} />}</div></article>)}
           {pending && pendingKind === 'summary' && <div className="tavern-thinking" role="status"><LoaderCircle size={17} className="tavern-spin" />正在整理较早的剧情，原聊天记录会保留…</div>}
-          {pending && pendingKind === 'chat' && streamPreview.current?.sessionId === session.id && <article className="tavern-message is-assistant" aria-live="off" aria-label={`${character.name}正在回复`}>
+          {(pending && pendingKind === 'chat' || streamPreview.current?.interrupted) && streamPreview.current?.sessionId === session.id &&
+            <article className="tavern-message is-assistant" aria-live="off" aria-label={streamPreview.current.interrupted ? "未完成的回复" : `${character.name}正在回复`}>
             <div className="tavern-message-avatar"><img src={character.avatar || '/ai-companions/claude-01.jpg'} alt="" /></div>
-            <div className="tavern-message-content"><div className="tavern-message-byline"><strong>{character.name}</strong><small>正在回复</small></div>
+            <div className="tavern-message-content"><div className="tavern-message-byline"><strong>{character.name}</strong><small>{streamPreview.current.interrupted ? "未完成的回复" : "正在回复"}</small></div>
               <TavernStreamingReply preview={streamPreview.current} waitingText={`${character.name}正在构思回复…`} />
+              {streamPreview.current.interrupted && <button type="button" className="tavern-text-button" onClick={() => copy(streamPreview.current.text)}><Copy size={14} />复制未完成的回复</button>}
             </div></article>}
           <div ref={bottom} /></div>
-        <div className="tavern-composer-area">{bgm && <div className="tavern-bgm-player"><span><Music2 size={14}/>{bgm.title}</span><audio key={bgm.audio_url} ref={bgmAudio} controls loop preload="none" src={bgm.audio_url} aria-label="故事 BGM 播放器" onError={()=>setNotice('BGM 临时链接可能已过期，请在音乐任务中刷新链接，或下载后使用本地播放器播放。')}/><button type="button" className="tavern-icon-button" aria-label="移除当前 BGM" onClick={()=>setBgmBySession(previous=>{const next={...previous};delete next[selectedId];return next;})}><X size={15}/></button></div>}{chatError && <p className="tavern-chat-error" role="alert">{chatError}</p>}<div className="tavern-composer"><textarea ref={composer} value={draft} onChange={event => setDrafts(previous => ({ ...previous, [session.id]: event.target.value }))} maxLength={6000} rows={3} placeholder={`对${character.name}说些什么，或描述你的行动…`} aria-label="对话内容" disabled={pending || !writable} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(max-width: 760px)').matches) { event.preventDefault(); if (draft.trim()) send(); } }} /><div className="tavern-composer-tools"><PromptAssistButton key={session.id} purpose="tavern" fieldLabel="玩家的对话或行动" value={draft} onApply={text => setDrafts(previous => ({ ...previous, [session.id]: text }))} maxLength={6000} disabled={pending || !writable || Boolean(unsavedReply)} />{onStartMusic && <button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={()=>setBgmOpen(true)}><Music2 size={15}/>剧情 BGM</button>}<button type="button" className="tavern-text-button tavern-assist-button" onClick={assistDraft} disabled={pending || !writable || Boolean(unsavedReply)} title="根据当前剧情代拟或润色你的草稿；单独计Token费用，不自动发送"><Sparkles size={15} />{pending && pendingKind === 'assist' ? '正在代写…' : '剧情代写'}</button>{assistUndo?.sessionId === session.id && draft === assistUndo.generated && <button type="button" className="tavern-text-button" disabled={pending} onClick={() => { setDrafts(previous => ({ ...previous, [session.id]: assistUndo.original })); setAssistUndo(null); composer.current?.focus(); }}>恢复原草稿</button>}<button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={() => setImagePrompt({ type: 'scene' })}><ImagePlus size={15} />画面创作</button><button type="button" className="tavern-text-button" onClick={() => setContextOpen(true)}><BookOpen size={15} />世界与记忆</button><span className="tavern-composer-count">{draft.length} / 6000</span>{pending ? <button type="button" className="tavern-button" onClick={() => controller.current?.abort()}><Square size={15} />停止等待</button> : <button type="button" className="tavern-button is-primary" disabled={!draft.trim() || !writable} onClick={() => send()}><Send size={16} />发送</button>}</div></div><div className="tavern-composer-note"><span>默认简体中文回复 · 对话与剧情代写：{settings.billingMode === 'platform' ? (platformDisabled ? '平台服务接入后开放 · 按 Token 计费' : '先预留积分，按实际 Token 结算 · 摘要另计') : '不扣网站积分 · 上游按你的 API 账户计费'}</span><button type="button" onClick={() => downloadJson({ version: 2, character: exportCharacter(character), session }, session.title)}><Download size={13} />导出对话</button></div></div>
+        <div className="tavern-composer-area">{!own && searchIntent(draft)==='answer' && <small role="status">{assistedSearchHint}</small>}{bgm && <div className="tavern-bgm-player"><span><Music2 size={14}/>{bgm.title}</span><audio key={bgm.audio_url} ref={bgmAudio} controls loop preload="none" src={bgm.audio_url} aria-label="故事 BGM 播放器" onError={()=>setNotice('BGM 临时链接可能已过期，请在音乐任务中刷新链接，或下载后使用本地播放器播放。')}/><button type="button" className="tavern-icon-button" aria-label="移除当前 BGM" onClick={()=>setBgmBySession(previous=>{const next={...previous};delete next[selectedId];return next;})}><X size={15}/></button></div>}{chatError && <p className="tavern-chat-error" role="alert">{chatError}</p>}<div className="tavern-composer"><textarea ref={composer} value={draft} onChange={event => setDrafts(previous => ({ ...previous, [session.id]: event.target.value }))} maxLength={6000} rows={3} placeholder={`对${character.name}说些什么，或描述你的行动…`} aria-label="对话内容" disabled={pending || !writable} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !window.matchMedia('(max-width: 760px)').matches) { event.preventDefault(); if (draft.trim()) send(); } }} /><div className="tavern-composer-tools"><PromptAssistButton key={session.id} purpose="tavern" fieldLabel="玩家的对话或行动" value={draft} onApply={text => setDrafts(previous => ({ ...previous, [session.id]: text }))} maxLength={6000} disabled={pending || !writable || Boolean(unsavedReply)} />{onStartMusic && <button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={()=>setBgmOpen(true)}><Music2 size={15}/>剧情 BGM</button>}<button type="button" className="tavern-text-button tavern-assist-button" onClick={assistDraft} disabled={pending || !writable || Boolean(unsavedReply)} title="根据当前剧情代拟或润色你的草稿；单独计Token费用，不自动发送"><Sparkles size={15} />{pending && pendingKind === 'assist' ? '正在代写…' : '剧情代写'}</button>{assistUndo?.sessionId === session.id && draft === assistUndo.generated && <button type="button" className="tavern-text-button" disabled={pending} onClick={() => { setDrafts(previous => ({ ...previous, [session.id]: assistUndo.original })); setAssistUndo(null); composer.current?.focus(); }}>恢复原草稿</button>}<button type="button" className="tavern-text-button" disabled={pending || !writable} onClick={() => setImagePrompt({ type: 'scene' })}><ImagePlus size={15} />画面创作</button><button type="button" className="tavern-text-button" onClick={() => setContextOpen(true)}><BookOpen size={15} />世界与记忆</button><span className="tavern-composer-count">{draft.length} / 6000</span>{pending ? <button type="button" className="tavern-button" onClick={() => controller.current?.abort()}><Square size={15} />停止等待</button> : <button type="button" className="tavern-button is-primary" disabled={!draft.trim() || !writable} onClick={() => send()}><Send size={16} />发送</button>}</div></div><div className="tavern-composer-note"><span>默认简体中文回复 · 对话与剧情代写：{settings.billingMode === 'platform' ? (platformDisabled ? '平台服务接入后开放 · 按 Token 计费' : tokenBillingHint + ' · 摘要另计') : '不扣网站积分 · 上游按你的 API 账户计费'}</span><button type="button" onClick={() => downloadJson({ version: 2, character: exportCharacter(character), session }, session.title)}><Download size={13} />导出对话</button></div></div>
       </div>
       {contextOpen && <aside className="tavern-context-sidebar"><TavernContextPanel key={session.id} session={session} boundBooks={character.boundLorebooks} onManageBooks={() => setLoreLibrary({ characterId: character.id })} userAvatar={state.userAvatar} onUserAvatarChange={async userAvatar => { if (!commitState(previous => ({ ...previous, userAvatar }))) throw new Error('头像未保存，请检查本地容量。'); await persistCurrent(); }} busy={pending} onSummarize={summarizeNow} onRestoreSummary={() => updateContext(restoreTavernSummary(session))} onEditSummary={text => { if (!session.summary || !text.trim()) throw new Error('请填写非空摘要。'); updateContext({ summary: { ...session.summary, text: text.trim(), createdAt: Date.now() }, summaryHistory: [...session.summaryHistory, session.summary].slice(-5), autoMemory: false }); }} onSettingsChange={updateContext} onChange={value => updateContext({ persona: value.persona, memory: value.memory, loreEntries: value.loreEntries })} onClose={() => setContextOpen(false)} /></aside>}
     </div>}

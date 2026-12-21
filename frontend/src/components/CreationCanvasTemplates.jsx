@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Clapperboard, Film, PanelsTopLeft, X } from "lucide-react";
 import { SHORT_FILM } from "../lib/canvasShortFilm.js";
+import WebReference from "./WebReference";
 import "./creationCanvasTemplates.css";
 
 export default function CreationCanvasTemplates({ onClose, onCreate }) {
@@ -8,6 +9,7 @@ export default function CreationCanvasTemplates({ onClose, onCreate }) {
   const nameInput = useRef(null);
   const submitting = useRef(false);
   const [chosen, setChosen] = useState(false);
+  const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -48,8 +50,14 @@ export default function CreationCanvasTemplates({ onClose, onCreate }) {
     </button> : <form className="cw-template-form" onSubmit={submit}>
       <h3><Clapperboard size={18}/>{SHORT_FILM.label}</h3>
       <label>项目名称<input ref={nameInput} name="name" defaultValue={SHORT_FILM.label} maxLength={64} disabled={busy} required/></label>
-      <label>故事梗概<textarea name="brief" rows={4} maxLength={2400} disabled={busy} required
-        placeholder="写下主角、遇到的阻碍，以及最后发生的变化。"/></label>
+      <section>
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor="cc-template-brief">故事梗概</label>
+          <WebReference value={brief} onChange={setBrief} maxLength={2400} disabled={busy}/>
+        </div>
+        <textarea name="brief" id="cc-template-brief" rows={4} maxLength={2400} disabled={busy} required
+          value={brief} onChange={event=>setBrief(event.target.value)} placeholder="写下主角、遇到的阻碍，以及最后发生的变化。"/>
+      </section>
       <div>
         <label>成片画幅<select name="ratio" disabled={busy}><option value="9:16">9:16 竖屏</option><option value="16:9">16:9 横屏</option></select></label>
         <label>视觉风格 <small>选填</small><input name="style" maxLength={80} disabled={busy} placeholder="例如，纪实、暖光"/></label>

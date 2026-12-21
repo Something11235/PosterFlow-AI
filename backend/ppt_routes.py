@@ -7,29 +7,35 @@ import time
 import uuid
 from decimal import Decimal
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, Response, jsonify, request
 
 try:
+    from backend import chat_search
     from backend.supplier_prices import supplier_prices
-    from backend.ppt_document import MAX_PAGES, InvalidDocument, compact, prepare, result_document
+    from backend.ppt_document import MAX_PAGES, MAX_REPLY_BYTES, InvalidDocument, compact, output_limit, prepare, result_document
     from backend.ppt_preview import PptPreview
     from backend.supabase_service import SupabaseError, SupabaseGateway
     from backend.tavern_platform import DEFAULT_ENDPOINT
-    from backend.tavern_routes import TavernError, normalize_usage, provider_reply, validate_endpoint
-    from backend.tavern_stream import run_without_deltas, stream_response
+    from backend.tavern_routes import TavernError, normalize_usage, provider_reply, stream_with_fallback, validate_endpoint
+    from backend.tavern_stream import map_deltas, run_without_deltas, stream_response
+    from backend.token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
 except ModuleNotFoundError:
+    import chat_search
     from supplier_prices import supplier_prices
-    from ppt_document import MAX_PAGES, InvalidDocument, compact, prepare, result_document
+    from ppt_document import MAX_PAGES, MAX_REPLY_BYTES, InvalidDocument, compact, output_limit, prepare, result_document
     from ppt_preview import PptPreview
     from supabase_service import SupabaseError, SupabaseGateway
     from tavern_platform import DEFAULT_ENDPOINT
-    from tavern_routes import TavernError, normalize_usage, provider_reply, validate_endpoint
-    from tavern_stream import run_without_deltas, stream_response
+    from tavern_routes import TavernError, normalize_usage, provider_reply, stream_with_fallback, validate_endpoint
+    from tavern_stream import map_deltas, run_without_deltas, stream_response
+    from token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
 
 
 DEFAULT_MODEL = "gpt-6.3-astra"
-PPT_DEADLINE_SECONDS = 120  # One absolute provider deadline, including any protocol negotiation.
-PPT_EDIT_CHAT_SECONDS = 250
+# One deadline per step including protocol negotiation. Keep time for
+# settlement within the 12-minute queue lease and function duration.
+PPT_DEADLINE_SECONDS = 600
+MAX_PROVIDER_BYTES = 8 * 1024 * 1024  # Per upstream SSE event or JSON response.
 # Supplier RMB per million: ordinary input, output, cache read, and optional 5-minute write.
 MODELS = {
     DEFAULT_MODEL: ("GPT-6.3 Astra", "1.6", "8", "0.08", "2"),
@@ -37,7 +43,9 @@ MODELS = {
     "deepseek-v4.1-flash": ("DeepSeek 4.1 Flash", "0.8", "3.2", "0.016"),
 }
 MESSAGES = {
-    "INSUFFICIENT_CREDITS": (409, "积分不足，无法预留本次 PPT 任务费用。"),
+    "INSUFFICIENT_CREDITS": (409, "积分不足，无法开始本次 PPT 任务。"),
+    "PPT_BALANCE_EXHAUSTED": (200, "积分不足，已停止生成 PPT，本步未扣费。"),
+    "PPT_BUDGET_UNAVAILABLE": (200, "暂时无法核对账户积分，已停止生成 PPT，本步未扣费。"),
     "ACCOUNT_FROZEN": (403, "当前账户不可用。"),
     "EMAIL_UNVERIFIED": (403, "请先完成邮箱验证。"),
     "PPT_NOT_FOUND": (404, "未找到本账户的这项 PPT 任务。"),
@@ -46,14 +54,14 @@ MESSAGES = {
     "PPT_PENDING_LIMIT": (429, "已有三项 PPT 任务处理中，请稍后查看结果。"),
     "PPT_MODEL_UNAVAILABLE": (503, "此 PPT 模型暂未配置，请联系站主开通。"),
     "PPT_DATABASE_UNAVAILABLE": (503, "暂时无法确认 PPT 任务状态，请保留当前任务并查询原编号。"),
-    "PPT_RESULT_INVALID": (200, "模型未返回可用结果，预留积分已退回。"),
-    "PPT_PROVIDER_REJECTED": (200, "模型服务商未接受本次请求，预留积分已退回。"),
-    "PPT_PROVIDER_UNREACHABLE": (200, "暂时无法连接模型服务商，预留积分已退回。"),
-    "PPT_PROVIDER_TIMEOUT": (200, "本次模型请求超时，本步预留积分已退回。"),
-    "PPT_PROVIDER_UNAVAILABLE": (200, "模型服务商暂时无法提供该模型，本步预留积分已退回。"),
-    "PPT_RESULT_UNAVAILABLE": (200, "未收到可交付的模型结果，预留积分已退回。"),
-    "PPT_RESULT_EXPIRED": (200, "原任务超时，预留积分已退回。"),
-    "PPT_USAGE_UNCONFIRMED": (200, "服务商用量未能核实，已释放本次预留积分。"),
+    "PPT_RESULT_INVALID": (200, "模型未返回可用结果，本步未扣费。"),
+    "PPT_PROVIDER_REJECTED": (200, "模型服务商未接受本次请求，本步未扣费。"),
+    "PPT_PROVIDER_UNREACHABLE": (200, "暂时无法连接模型服务商，本步未扣费。"),
+    "PPT_PROVIDER_TIMEOUT": (200, "本次模型请求超时，本步未扣费。"),
+    "PPT_PROVIDER_UNAVAILABLE": (200, "模型服务商暂时无法提供该模型，本步未扣费。"),
+    "PPT_RESULT_UNAVAILABLE": (200, "未收到可交付的模型结果，本步未扣费。"),
+    "PPT_RESULT_EXPIRED": (200, "原任务超时，本步未扣费。"),
+    "PPT_USAGE_UNCONFIRMED": (200, "服务商用量未能核实，本步未扣费。"),
 }
 
 
@@ -89,6 +97,8 @@ def catalog(scope="ppt"):
         models.append({"id": model, "label": label,
                        "cost_rmb_per_million": {k: float(v) for k, v in costs.items()},
                        "credits_per_million": {k: float(v*15) for k, v in costs.items()}})
+        if scope == "ppt":
+            models[-1]["output_limit"] = output_limit(model)
     return {"default_model": DEFAULT_MODEL, "models": models, "max_pages": MAX_PAGES, "pricing_version": 1}
 
 
@@ -122,7 +132,13 @@ def public_record(record):
 
 
 def public_result(record):
-    return jsonify(public_record(record)), 202 if record.get("status") == "processing" else 200
+    return json_record(public_record(record))
+
+
+def json_record(record):
+    # Avoid re-escaping multibyte text on non-streaming responses and recovery.
+    return Response(compact(record), status=202 if record.get("status") == "processing" else 200,
+                    mimetype="application/json")
 
 
 def ppt_usage(raw):
@@ -139,34 +155,42 @@ def ppt_usage(raw):
     return usage
 
 
-def provider_events(endpoint, key, body, deadline, streaming, kind):
+def provider_events(endpoint, key, body, deadline, streaming, kind, meter=None):
+    search = bool(body.get("web_search"))
+    if search:
+        body = chat_search.options(body, None)
+    if meter is not None:
+        body = meter.start(body["model"], body)
+
     def invoke(options):
-        return provider_reply(endpoint, key, options, deadline, usage_reader=ppt_usage, model_fallback=True, structured=kind != "chat")
+        protocol = ({"responses_reader": chat_search.read_response} if search else
+                    {"model_fallback": True, "structured": kind != "chat"})
+        return provider_reply(endpoint, key, options, deadline, usage_reader=ppt_usage, meter=meter,
+                              incremental_chat=True, max_chars=MAX_REPLY_BYTES,
+                              max_response_bytes=MAX_PROVIDER_BYTES, **protocol)
 
-    if streaming:
-        preview = None if kind == "motion_only" else PptPreview(kind)
-        stream = invoke({**body, "stream": True, "stream_options": {"include_usage": True}})
-        try:
-            while True:
-                try:
-                    fragment = next(stream)
-                except StopIteration as finished:
-                    return finished.value
-                if fragment is None:
-                    yield {"type": "heartbeat"}
-                elif preview is not None:
-                    yield from preview.feed(fragment)
-        except TavernError as error:
-            # Some compatible routes explicitly reject the streaming parameter
-            # before accepting a completion. Never replay an ambiguous POST.
-            if error.code != "TAVERN_STREAM_UNSUPPORTED":
-                raise
-        finally:
-            stream.close()
-    return (yield from invoke(body))
+    if not streaming and meter is None:
+        return (yield from invoke(body))
+    stream = stream_with_fallback(invoke, body, responses=search)
+    if meter is not None:
+        stream = meter.watch(stream)
+    # Tool progress can include unverified text. Wait for the final record
+    # with verified sources before exposing any search-assisted output.
+    preview = PptPreview(kind) if streaming and kind in ("outline", "page", "original_edit") and not search else None
+    last_heartbeat = time.monotonic()
+
+    def events(fragment):
+        nonlocal last_heartbeat
+        if fragment is None or time.monotonic() - last_heartbeat >= 10:
+            last_heartbeat = time.monotonic()
+            yield {"type": "heartbeat"}
+        if fragment and preview is not None:
+            yield from preview.feed(fragment)
+
+    return (yield from map_deltas(stream, events if streaming else None))
 
 
-def run_request(kind, user_id, payload, deadline, streaming=False):
+def run_request(kind, user_id, payload, streaming=False):
     rid = request_id(payload.get("request_id"))
     model = payload.get("model", DEFAULT_MODEL)
     if not isinstance(model, str) or model not in MODELS:
@@ -181,30 +205,34 @@ def run_request(kind, user_id, payload, deadline, streaming=False):
     endpoint, key = model_settings(model)
     ids = {"p_user_id": str(user_id), "p_request_id": rid}
     input_bound = 1024 + sum(len(m["content"].encode()) + len(m["role"]) + 64 for m in messages)
+    field = {"chat": "message", "edit": "instruction", "outline": "topic", "generate": "topic"}.get(kind)
+    search = model in (DEFAULT_MODEL, "gpt-6.2-sol") and field and chat_search.requested(payload.get(field))
+    if search:
+        input_bound = min(input_bound + chat_search.SEARCH_BOUND, 250000)
     reply = rpc("begin_ppt_request", {**ids, "p_kind": kind, "p_model": model, "p_fingerprint": fingerprint,
                                        "p_input_bound": input_bound, "p_output_bound": output_bound})
     if reply.get("leader") is not True:
         return public_result(reply["request"])
     body = {"model": model, "messages": messages, "stream": False,
             "max_tokens" if model == "deepseek-v4.1-flash" else "max_completion_tokens": output_bound}
+    if search:
+        body.update(web_search="answer", reasoning_effort="low")
     if kind != "chat":
         body["response_format"] = {"type": "json_object"}
-    work = finish_request(ids, kind, payload, original, selected, endpoint, key, body, deadline, streaming)
+    work = finish_request(ids, kind, payload, original, selected, endpoint, key, body, streaming, reply.get("meter"))
     if streaming:
         def stream_error(error):
             error = error if isinstance(error, PptError) else PptError("PPT_DATABASE_UNAVAILABLE")
             return {"error": {"code": error.code, "message": error.message}, "status": error.status}
         return stream_response(work, stream_error, finish_on_disconnect=True,
                                delta_packet=lambda event: event, result_packet=lambda record: {"type": "result", "data": record})
-    return jsonify(run_without_deltas(work))
+    return json_record(run_without_deltas(work))
 
 
-def finish_request(ids, kind, payload, original, selected, endpoint, key, body, deadline, streaming):
+def finish_request(ids, kind, payload, original, selected, endpoint, key, body, streaming, meter_data=None):
+    deadline = time.monotonic() + PPT_DEADLINE_SECONDS
     if streaming:
         yield {"type": "start"}
-    if deadline is None:
-        # Generation gets its full provider budget after auth and reservation.
-        deadline = time.monotonic() + PPT_DEADLINE_SECONDS
     usage, document, error_code = None, None, None
     diagnostic = None
     try:
@@ -213,8 +241,13 @@ def finish_request(ids, kind, payload, original, selected, endpoint, key, body, 
             preview_kind = "motion_only"
         elif kind == "page" and "original_edit" in payload:
             preview_kind = "original_edit"
-        answer = yield from provider_events(endpoint, key, body, deadline, streaming, preview_kind)
+        meter = TokenMeter("ppt", ids["p_user_id"], ids["p_request_id"], meter_data) if meter_data is not None else None
+        answer = yield from provider_events(endpoint, key, body, deadline, streaming, preview_kind, meter)
         usage = answer["usage"]
+        if meter is not None and meter.limited and answer.get("finish_reason") == "length":
+            raise BudgetExhausted(usage)
+        if kind == "chat" and answer.get("sources") and answer.get("content"):
+            answer["content"] += "\n\n联网来源\n" + "\n".join(s["url"] for s in answer["sources"][:3])
         if answer.get("finish_reason") == "content_filter":
             raise InvalidDocument("服务商明确拒绝输出本次内容，未能交付演示稿结果。")
         try:
@@ -223,9 +256,14 @@ def finish_request(ids, kind, payload, original, selected, endpoint, key, body, 
             if answer.get("finish_reason") == "length":
                 raise InvalidDocument("模型达到输出 Token 上限，返回内容未通过演示稿校验。") from None
             raise
+    except BudgetExhausted as error:
+        usage = error.usage
+        error_code = "PPT_BALANCE_EXHAUSTED"
+    except BudgetUnavailable:
+        error_code = "PPT_BUDGET_UNAVAILABLE"
     except TavernError as error:
         usage = error.usage
-        if error.code == "TAVERN_RESPONSE_INVALID":
+        if error.code in ("TAVERN_RESPONSE_INVALID", "TAVERN_EVENT_TOO_LARGE"):
             error_code = "PPT_RESULT_INVALID"
             diagnostic = "服务商响应未通过读取或有效文字校验。"
         elif error.code == "TAVERN_MODEL_TIMEOUT" or time.monotonic() >= deadline:
@@ -287,7 +325,6 @@ def create_ppt_blueprint(server):
         return public_result(reply["request"])
 
     def submit(kind):
-        deadline = time.monotonic() + PPT_EDIT_CHAT_SECONDS if kind in ("chat", "edit") else None
         origin = request.headers.get("Origin")
         if (origin and origin.rstrip("/") not in {request.host_url.rstrip("/"), *server.ALLOWED_ORIGINS}
                 or request.headers.get("Sec-Fetch-Site") == "cross-site"):
@@ -302,9 +339,9 @@ def create_ppt_blueprint(server):
             data = None
         if not isinstance(data, dict):
             raise PptError("PPT_INPUT_INVALID")
-        streaming = kind in ("outline", "page") and request.accept_mimetypes["application/x-ndjson"] > 0 and (
+        streaming = request.accept_mimetypes["application/x-ndjson"] > 0 and (
             "application/x-ndjson" in request.headers.get("Accept", "").lower())
-        return run_request(kind, user.id, data, deadline, streaming=streaming)
+        return run_request(kind, user.id, data, streaming=streaming)
 
     @bp.post("/outline")
     def outline():

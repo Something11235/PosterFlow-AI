@@ -1,3 +1,4 @@
+import { generationFetch } from "./generationQueue.js";
 import { apimartImageModel, IMAGE_TIER_MODELS, isRetiredImageModel } from "./provider.js";
 import { imageRefundError } from './imageRefund.js';
 import { imageTransportDiagnostic } from './imageGenerationError.js';
@@ -18,20 +19,9 @@ export function requestImageModel(body, headers) {
 const responseJson = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 async function boundedFetch(url, init, milliseconds) {
-  const controller = new AbortController();
-  const abort = () => controller.abort();
-  if (init.signal?.aborted) abort();
-  init.signal?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(abort, milliseconds);
-  try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
-    // Include the entire JSON body in the deadline, not only response headers.
-    const body = await response.text();
-    return new Response(body, { status: response.status, headers: response.headers });
-  } finally {
-    clearTimeout(timer);
-    init.signal?.removeEventListener("abort", abort);
-  }
+  const response = await generationFetch(url, init, milliseconds);
+  const body = await response.text();
+  return new Response(body, { status: response.status, headers: response.headers });
 }
 
 async function readTaskReply(response) {
@@ -123,6 +113,7 @@ export function imageJobMetadata(job, route) {
   const status = job.status === 'completed' ? 'completed' : job.status === 'failed' ? 'failed' : 'pending';
   const pendingState = imageTaskPendingState(job, route) || {code:'IMAGE_TASK_REVIEW_REQUIRED',submission_unknown:true};
   return {id:job.request_id, model:job.model, billingMode:job.billing_mode, createdAt:Date.parse(job.created_at), route,
+    ...(job.mj_speed ? {parameters:{mj_speed:job.mj_speed,mj_action:job.mj_action,mj_hd:job.mj_hd===true,count:job.requested_count,reference_count:job.reference_count}} : {}),
     status, images:(Array.isArray(job.image_keys) ? job.image_keys : []).map(filename => ({filename})),
     ...(status==='pending' ? {error:pendingState} : status==='failed' ? {error:imageRefundError(job) || {code:job.error_code || 'IMAGE_TASK_FAILED',message:job.failure_reason,recovery:job.recovery,submission_unknown:false,billing_mode:job.billing_mode}} : {})};
 }
@@ -138,7 +129,7 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
     init = {...init, body: JSON.stringify(body)};
   }
   if (isRetiredImageModel(model)) return responseJson({error: model === "seedream-5-0-lite" ? "Seedream 5.0 Lite 已下架，请刷新页面后选择其他模型。" : "GPT Image 2 已下线，请重新选择模型。",code:"MODEL_RETIRED",generation_submitted:false},400);
-  if (!apimartImageModel(requestImageModel(body, init.headers))) return fetch(endpoint, init);
+  if (!apimartImageModel(requestImageModel(body, init.headers))) return generationFetch(endpoint, init);
   if (requestImageModel(body, init.headers).startsWith('gpt-image-2.6-')) {
     body = { ...body, pricing_version: 3 };
     init = { ...init, body: JSON.stringify(body) };

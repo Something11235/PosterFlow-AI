@@ -34,9 +34,9 @@ export default function PptExtensions({ project, locked, onOpen, onToggle, onPla
         {enabled && <div className="ppt-motion-details">
           {metadataError ? <><small role="alert">{metadataError}</small><button type="button" className="ppt-secondary" disabled={locked} onClick={onRetryMetadata}>重试读取</button></> :
            metadataLoading ? <small role="status">正在读取原稿动效…</small> :
-           !hasPages ? <small>生成时一并编排，按实际 Token 结算。</small> :
+           !hasPages ? <small>生成时一并编排，按实际 Token 结算，余额不足时自动暂停。</small> :
            planning ? <small role="status"><LoaderCircle size={14} className="ppt-spin"/>正在为演示稿编排动效…</small> :
-           pending ? <><small>{PPT_MODEL_NAMES[project.model]} · 按实际 Token 结算</small>
+           pending ? <><small>{PPT_MODEL_NAMES[project.model]} · 按实际 Token 结算，余额不足时自动暂停</small>
              <button type="button" className="ppt-secondary" disabled={locked} onClick={onPlan}>为 {pending} 页编排动效</button></> :
            <small>{hasPlan ? "已保存的动效可免费开关，导出后可在 PowerPoint 放映中播放。" : "本稿已有动效，无需补充编排。"}</small>}
         </div>}

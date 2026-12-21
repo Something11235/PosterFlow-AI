@@ -1,20 +1,26 @@
 """Public display metadata with administrator-only, revision-checked writes."""
 from flask import Blueprint, jsonify, request
 try:
-    from backend.apimart_image_provider import ACTIVE_MODELS as MODELS
+    from backend.apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS
+    from backend.seed_tts import MODEL as SEED_TTS_MODEL
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from backend.ppt_routes import MODELS as TEXT_MODELS
     from backend.video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
 except ModuleNotFoundError:
-    from apimart_image_provider import ACTIVE_MODELS as MODELS
+    from apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS
+    from seed_tts import MODEL as SEED_TTS_MODEL
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from ppt_routes import MODELS as TEXT_MODELS
     from video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
 
-IMAGE_MODEL_IDS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", *(model for model in MODELS if not model.startswith("gpt-image-2.6-")))
+MIDJOURNEY_IDS = tuple(MIDJOURNEY_MODELS)
+IMAGE_MODEL_IDS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
+                   *(model for model in MODELS if not model.startswith("gpt-image-2.6-")))
 MUSIC_MODEL_IDS = ("suno", "flowmusic")
 VIDEO_MODEL_IDS = (MUSE_VIDEO, KLING45, *HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
-AUDIO_MODEL_IDS = ("seed-audio-1.5",)
+AUDIO_MODEL_IDS = (SEED_TTS_MODEL, "seed-audio-1.5")
+MODEL_GROUPS = {"image": IMAGE_MODEL_IDS, "music": MUSIC_MODEL_IDS, "video": VIDEO_MODEL_IDS,
+                "audio": AUDIO_MODEL_IDS, "text": tuple(TEXT_MODELS)}
 MEDIA_MODEL_IDS = (*IMAGE_MODEL_IDS, *MUSIC_MODEL_IDS, *VIDEO_MODEL_IDS, *AUDIO_MODEL_IDS)
 MODEL_IDS = (*MEDIA_MODEL_IDS, *TEXT_MODELS)
 HEALTH_MODEL_IDS = MODEL_IDS
@@ -24,9 +30,10 @@ DEFAULTS[MUSE_VIDEO] = "new"
 DEFAULTS[KLING45] = "new"
 DEFAULTS[SEEDANCE25_FLASH_MODEL] = "hot"
 DEFAULTS.update(dict.fromkeys(HAPPYWAN_MODELS, "new"))
+DEFAULTS.update(dict.fromkeys(MIDJOURNEY_IDS, "new"))
 NANO_BANANA_3 = "gemini-nano-banana-3"
 DEFAULTS[NANO_BANANA_3] = "new"
-DEFAULTS[AUDIO_MODEL_IDS[0]] = "new"
+DEFAULTS.update(dict.fromkeys(AUDIO_MODEL_IDS, "new"))
 PRE_MUSE_IDS = set(MEDIA_MODEL_IDS) - {MUSE_VIDEO}
 PRE_KLING_IDS = PRE_MUSE_IDS - {KLING45}
 PRE_AUDIO_IDS = PRE_KLING_IDS - set(AUDIO_MODEL_IDS)
@@ -35,10 +42,38 @@ PRE_HAPPYWAN_IDS = PRE_NANO_3_IDS - set(HAPPYWAN_MODELS)
 SUPPORTED_KEY_SETS = (set(MODEL_IDS), set(MEDIA_MODEL_IDS), set(MODEL_IDS) - {MUSE_VIDEO}, PRE_MUSE_IDS,
                       PRE_KLING_IDS, PRE_AUDIO_IDS, PRE_NANO_3_IDS, PRE_HAPPYWAN_IDS, PRE_HAPPYWAN_IDS - {SEEDANCE25_FLASH_MODEL},
                       set(IMAGE_MODEL_IDS), set(IMAGE_MODEL_IDS) - {NANO_BANANA_3})
+# Older admin pages still send their original complete badge lists.
+SUPPORTED_KEY_SETS += tuple(keys.difference(missing) for keys in SUPPORTED_KEY_SETS
+                            for missing in (MIDJOURNEY_IDS, (SEED_TTS_MODEL,), (*MIDJOURNEY_IDS, SEED_TTS_MODEL)))
+
+
+def model_order(stored, *, strict=False):
+    """Validate writes. On reads, keep surviving IDs and append newly available models."""
+    if not isinstance(stored, dict) or not stored.keys() <= MODEL_GROUPS.keys():
+        if strict:
+            raise ValueError()
+        if not isinstance(stored, dict):
+            return {}
+    order = {}
+    for group, defaults in MODEL_GROUPS.items():
+        if group not in stored:
+            continue
+        values = stored[group]
+        if not isinstance(values, list):
+            if strict:
+                raise ValueError()
+            continue
+        known = dict.fromkeys(model for model in values if isinstance(model, str) and model in defaults)
+        if strict and (len(known) != len(values) or len(known) != len(defaults)):
+            raise ValueError()
+        arranged = [*known, *(model for model in defaults if model not in known)]
+        if arranged != list(defaults):
+            order[group] = arranged
+    return order
 
 
 def validate_badges(data):
-    if not isinstance(data, dict) or set(data) != {"revision", "badges"} or type(data["revision"]) is not int or not 1 <= data["revision"] < 2**53:
+    if not isinstance(data, dict) or set(data) not in ({"revision", "badges"}, {"revision", "badges", "order"}) or type(data["revision"]) is not int or not 1 <= data["revision"] < 2**53:
         raise ValueError()
     badges = data["badges"]
     if not isinstance(badges, dict) or set(badges) not in SUPPORTED_KEY_SETS or any(type(value) is not str or value not in BADGE_VALUES for value in badges.values()):
@@ -76,7 +111,7 @@ def create_model_badge_blueprint(server):
             value = result["badges"].get(key, DEFAULTS[key])
             badges[key] = "" if value in ("unstable", "insufficient") else value
         validate_badges({"revision": result["revision"], "badges": badges})
-        public = {"success": True, "revision": result["revision"], "badges": badges}
+        public = {"success": True, "revision": result["revision"], "badges": badges, "order": model_order(result.get("order"))}
         health = result.get("health")
         if include_health and isinstance(health, dict):
             public["health"] = {model: health[model] for model in HEALTH_MODEL_IDS
@@ -86,7 +121,7 @@ def create_model_badge_blueprint(server):
     @bp.get("/api/model-badges")
     def public():
         if not is_supabase_configured():
-            return jsonify(success=True, revision=0, badges=DEFAULTS)
+            return jsonify(success=True, revision=0, badges=DEFAULTS, order={})
         return jsonify(read(SupabaseGateway(), include_health=True))
 
     @bp.route("/api/admin/model-badges", methods=["GET", "POST"])
@@ -103,15 +138,24 @@ def create_model_badge_blueprint(server):
         data = request.get_json(silent=True)
         try:
             badges = validate_badges(data)
+            if "order" in data:
+                if set(badges) != set(MODEL_IDS):
+                    raise ValueError()
+                order = model_order(data["order"], strict=True)
         except ValueError:
-            return jsonify(success=False, error="请重新加载模型角标并从列表中选择有效选项。", code="MODEL_BADGES_INVALID"), 400
+            return jsonify(success=False, error="请重新加载模型列表，检查角标和排序后再保存。", code="MODEL_BADGES_INVALID"), 400
         if set(badges) != set(MODEL_IDS):
             # Preserve badges that an older open admin page could not edit.
             current = read(gateway)
             if current["revision"] != data["revision"]:
                 return jsonify(success=False, code="MODEL_BADGES_CONFLICT", error="配置已被其他管理员更新，请重新加载后再保存。"), 409
             badges = {**current["badges"], **badges}
-        result = gateway.rpc("update_model_badges", {"p_admin": user.id, "p_revision": data["revision"], "p_badges": badges})
+        params = {"p_admin": user.id, "p_revision": data["revision"], "p_badges": badges}
+        if "order" in data:
+            result = gateway.rpc("update_model_display", {**params, "p_order": order})
+        else:
+            # Omission preserves the current order. An explicit {} resets all groups.
+            result = gateway.rpc("update_model_badges", params)
         if not isinstance(result, dict) or not result.get("ok"):
             code = result.get("code") if isinstance(result, dict) else None
             if code == "MODEL_BADGES_CONFLICT":
@@ -120,6 +164,7 @@ def create_model_badge_blueprint(server):
                 return jsonify(success=False, code=code, error="当前账户不可执行此操作。"), 403
             return unavailable(None)
         validate_badges({"revision": result.get("revision"), "badges": result.get("badges")})
-        return jsonify(success=True, revision=result["revision"], badges={key: result["badges"].get(key, DEFAULTS[key]) for key in MODEL_IDS})
+        return jsonify(success=True, revision=result["revision"], order=model_order(result.get("order")),
+                       badges={key: result["badges"].get(key, DEFAULTS[key]) for key in MODEL_IDS})
 
     return bp

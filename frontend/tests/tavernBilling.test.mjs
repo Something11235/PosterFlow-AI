@@ -27,6 +27,14 @@ test('persisted billing is owner-attempt scoped and rejected calls do not count 
   assert.equal(summary.rejected, 1); assert.equal(summary.completed, 0); assert.equal(summary.unknown, 0); assert.equal(summary.unreported, 0);
 });
 
+test('long retained replies load from detail even when the list omits the body', async t => {
+  const content = '文'.repeat(1024 * 1024);
+  const fetch = t.mock.method(globalThis, 'fetch', async () => reply({success:true,request:row({content}),requests:[row({content:null})]}));
+  assert.equal((await fetchTavernRequest(id)).request.content, content);
+  fetch.mock.mockImplementation(async () => reply({success:true,request:row({content:content+'x'})}));
+  assert.equal((await fetchTavernRequest(id)).request.content, null);
+});
+
 test('platform requests send durable IDs and kind, with no BYOK credential headers', async t => {
   const fetch = t.mock.method(globalThis, 'fetch', async () => reply({ success: true, content: '完成的回复', usage, billing: billing() }));
   const result = await requestTavernReply({ settings: { ...DEFAULT_TAVERN_SETTINGS, apiKey: 'must-not-forward' }, messages: [{ role: 'user', content: '你好' }], requestId: id, kind: 'summary', authHeaders: { Authorization: 'Bearer synthetic-session', 'X-Tavern-Api-Key': 'never-forward' } });

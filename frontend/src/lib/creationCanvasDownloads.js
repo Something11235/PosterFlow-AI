@@ -1,5 +1,5 @@
 import { getCanvasAsset, extractCanvasTailFrame } from "./creationCanvasProject.js";
-import { needsFrameUpdate } from "../components/creationCanvasLayout.js";
+import { isCanvasAudioNode, needsFrameUpdate } from "../components/creationCanvasLayout.js";
 import { fetchImageBlob, fetchImageDownloadUrl } from "./client.js";
 
 const MIMES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/gif": "gif", "image/avif": "avif", "video/mp4": "mp4", "video/quicktime": "mov", "video/webm": "webm" };
@@ -10,7 +10,7 @@ export function canvasCommunityDraft(node) {
   if (!['image', 'video'].includes(node?.type) || run?.status !== 'completed' ||
     !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(run.requestId) ||
     run.billingMode === 'own_key') return null;
-  return { kind: node.type, title: node.title, task_id: run.requestId, asset_index: 0 };
+  return { kind: node.type, title: node.title, task_id: run.requestId, asset_index: node.type === "image" ? run.outputIndex ?? 0 : 0 };
 }
 
 function remoteAddress(raw) {
@@ -21,12 +21,15 @@ function remoteAddress(raw) {
 }
 
 export function canvasNodeDownloads(project, node) {
-  if (node.type === "audio") {
+  if (isCanvasAudioNode(node)) {
     if (node.run?.status !== "completed") return [];
     return (node.run.outputs || []).flatMap((output, index) => {
-      const url = remoteAddress(output.url);
+      const speech = node.type === "tts";
+      if (speech && output.kind !== "audio") return [];
+      const url = speech && output.assetId ? "" : remoteAddress(output.url);
       if (!["audio", "video", "subtitle"].includes(output.kind) || (!url && !output.assetId)) return [];
-      return [{ ...output, id: node.id + "-output-" + index, index, url, title: node.title + " · " + output.label }];
+      const label = output.label || (speech ? "朗读音频" : CANVAS_MEDIA_LABELS[output.kind]);
+      return [{ ...output, label, id: node.id + "-output-" + index, index, url, title: node.title + " · " + label }];
     });
   }
   const isReference = node.type === "reference";
@@ -34,6 +37,12 @@ export function canvasNodeDownloads(project, node) {
   if (!CANVAS_MEDIA_LABELS[kind] || needsFrameUpdate(project, node)) return [];
   const source = isReference || kind === "frame" ? node : node.run || node;
   if (node.run && node.run.status !== "completed") return [];
+  if (node.type === "image" && source.outputs?.length) {
+    return source.outputs.map((output, index) => ({
+      id: node.id + "-output-" + index, kind, index, title: node.title + " · 图 " + (index + 1),
+      assetId: output.assetId, key: output.filename, name: output.filename,
+    }));
+  }
   const key = !isReference && kind === "image" ? source.filename : "";
   const url = remoteAddress(source.url);
   if (!source.assetId && !url && !key) return [];

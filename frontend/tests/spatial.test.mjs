@@ -11,8 +11,20 @@ import {SCENES,sampleScene} from '../src/lib/spatial/samples.js';
 import {checkGame,gameProject,isBlankGame,paintCells} from '../src/lib/spatial/game.js';
 import {createRun,advanceRun} from '../src/lib/spatial/play.js';
 import {blankProject,newProject,exportFile,importFile} from '../src/lib/spatial/projects.js';
+import {studioAttachment,studioContent} from '../src/lib/spatial/projects.js';
 
-test('Blender chat only describes visible parts in this turn and budgets the summary',()=>{
+test('studio treats saved pages, logs and source as named reference text and never truncates silently',async()=>{
+  const file=(name,content)=>new File([content],name);
+  const docs=await Promise.all([file('a.html','<title>随机标题</title>'),file('b.log','ref-log-end'),file('c.gd','pass')].map(f=>studioAttachment(f)));
+  const text=studioContent('修复',[...docs,{name:'a.png',image:'data:image/jpeg;base64,secret'}]);
+  assert.match(text,/修复.*a.html.*随机标题.*b.log.*ref-log-end.*c.gd.*pass/s);
+  assert.doesNotMatch(text,/secret/);
+  await assert.rejects(studioAttachment(file('demo.js','中中'),5),/过长/);
+  await assert.rejects(studioAttachment(file('demo.glb','123')),/格式/);
+  await assert.rejects(studioAttachment(file('demo.txt','a\0b')),/有效文本/);
+});
+
+test('Blender chat only describes visible parts in this turn and budgets the summary',async()=>{
   const scene=sampleScene('beacon');
   scene.objects[0].name='可见部件测试';
   scene.objects[1].name='隐藏部件测试';
@@ -21,12 +33,12 @@ test('Blender chat only describes visible parts in this turn and budgets the sum
   assert.match(context,/可见部件测试/);
   assert.doesNotMatch(context,/隐藏部件测试/);
   const question={text:'帮我设置相机',format:'py',context};
-  const request=prepareContext([],{...question,files:[{name:'demo.md',text:'文'.repeat(chatBudget)}]});
+  const request=await prepareContext([],{...question,files:[{name:'demo.md',text:' red'.repeat(chatBudget)}]});
   assert.ok(request.files[0].partial);
-  assert.ok(Buffer.byteLength(request.messages[0].content)<=chatBudget);
+  assert.ok(request.tokens<=chatBudget);
   assert.match(request.messages[0].content,/<<<file:/);
   assert.match(request.messages[0].content,/可见部件测试/);
-  const followup=prepareContext([{...question,reply:'操作说明'}],{text:'怎样布光',context:blenderContext(scene,false)});
+  const followup=await prepareContext([{...question,reply:'操作说明'}],{text:'怎样布光',context:blenderContext(scene,false)});
   assert.doesNotMatch(JSON.stringify(followup.messages),/可见部件测试/);
   assert.match(followup.messages.at(-1).content,/Blender AI 助手/);
   assert.notEqual(blenderHistoryKey('a','p'),blenderHistoryKey('b','p'));
@@ -48,12 +60,20 @@ test('studio suggestions have complete prompts and self-contained local artwork'
     assert.equal(readFileSync(new URL(cover)).toString('ascii',8,12),'WEBP');
   }
   assert.ok(sceneIdeas.length>=3);
-  for (const {title,description,prompt,cover,preview} of sceneIdeas) {
-    assert.ok(description && prompt.startsWith('《'+title+'》'));
+  for (const {scene,title,description,prompt,cover,preview} of sceneIdeas) {
+    assert.ok(description);
     assert.doesNotMatch(prompt,/https?:\/\//);
-    assert.ok((prompt.match(/^【.+】$/gm)||[]).length>=4);
+    if(scene==='moon-market'){
+      assert.ok(prompt.startsWith('请参考上传的图片制作一个雨夜便利店街角小场景'));
+      assert.equal(prompt.split('\n').length,5);
+      assert.ok(prompt.endsWith('街角、小巧精致的核心特征。'));
+    }else{
+      assert.ok(prompt.startsWith('《'+title+'》'));
+      assert.ok((prompt.match(/^【.+】$/gm)||[]).length>=4);
+    }
     assert.notEqual(cover,preview);
-    const full=readFileSync(new URL(preview));
+    const full=readFileSync(preview.startsWith('/assets/demo-covers/')
+      ? new URL('../public'+preview,import.meta.url) : new URL(preview));
     assert.equal(full.toString('ascii',8,12),'WEBP');
     assert.ok(full.length>readFileSync(new URL(cover)).length);
   }

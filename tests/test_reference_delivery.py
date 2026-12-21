@@ -92,6 +92,7 @@ class DeliveryRouteTests(unittest.TestCase):
         store = stack.enter_context(patch.object(routes, "ImageStore")).return_value
         stack.enter_context(patch.object(routes, "Seedream55ImageStore", return_value=store))
         stack.enter_context(patch.object(routes, "ImageTierStore", return_value=store))
+        stack.enter_context(patch.object(routes, "MidjourneyStore", return_value=store))
         job = {"id": RID, "request_id": RID, "model": model, "status": "submitted", "image_keys": [], "requested_count": 1}
         store.begin.return_value = {"job": job, "existing": False}
         store.apply.return_value = {"job": job}

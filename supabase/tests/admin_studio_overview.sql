@@ -42,7 +42,7 @@ begin
     rid := gen_random_uuid();
     r := public.begin_ai_chat_request(uid,rid,astra,mode,fp,2000,1000);
     assert r->>'leader'='true' and r#>>'{request,kind}'=mode, r::text;
-    assert (r#>>'{request,billing,reserved_credits}')::numeric=0.18;
+    assert (r#>>'{request,billing,reserved_credits}')::numeric=0.05;
     assert public.begin_ai_chat_request(uid,rid,astra,mode,fp,2000,1000)->>'leader'='false';
     if mode='blender' then continue; end if;
     if mode='3d_demo' then
@@ -70,7 +70,7 @@ begin
   assert (select count(*)=3 from public.credit_transactions where user_id=uid and type='spend');
   assert (select count(*)=1 from public.credit_transactions where user_id=uid and type='spend'
     and metadata->>'kind'='3d_free' and metadata->>'request_id'=rid::text);
-  assert (select balance=10-3*0.0268-0.18 from public.credit_accounts where user_id=uid);
+  assert (select balance=10-3*0.0268-0.05 from public.credit_accounts where user_id=uid);
   -- A purged reply must not affect classification or spend.
   update private.ai_chat_requests set result=null where user_id=uid and kind='game_free';
 
@@ -82,7 +82,7 @@ begin
   assert jsonb_array_length(chat->'jobs')=1 and not ((chat#>'{jobs,0}') ? 'kind');
   assert not ((chat->'metrics') ?| array['free','demo','blender']);
   assert scene->'metrics' @> '{"requests":3,"users":1,"completed":1,"pending":1,"failed":1,"unbilled":0,
-    "free":1,"demo":1,"blender":1,"credits":0.0268,"reserved":0.18,
+    "free":1,"demo":1,"blender":1,"credits":0.0268,"reserved":0.05,
     "input_tokens":1000,"output_tokens":100,"cache_read_tokens":400,"cache_write_tokens":200}'::jsonb, scene::text;
   assert scene->'jobs' @> '[{"kind":"3d_free","charged_credits":0.0268},{"kind":"blender","status":"processing"},
                             {"kind":"3d_demo","status":"failed"}]'::jsonb;
