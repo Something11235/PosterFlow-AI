@@ -15,11 +15,17 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual({model for model, tag in badges.DEFAULTS.items() if tag == 'hot'},
                          {'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash'})
         self.assertEqual(badges.DEFAULTS['gemini-nano-banana-3'], 'new')
-        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 12)
+        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 15)
+        self.assertEqual(badges.DEFAULTS['claude-opus-5-6'], 'new')
+        self.assertEqual(badges.MODEL_GROUPS['text'], ('gpt-6.3-astra','gpt-6.2-sol','claude-opus-5-6','deepseek-v4.1-flash'))
+        old = ['gpt-6.2-sol','gpt-6.3-astra','deepseek-v4.1-flash']
+        self.assertEqual(badges.model_order({'text': old})['text'], old[:2] + ['claude-opus-5-6', old[-1]])
         self.assertEqual(badges.IMAGE_MODEL_IDS[-2:], ('midjourney-v8.2', 'midjourney-niji-8'))
         self.assertEqual([badges.DEFAULTS[model] for model in badges.IMAGE_MODEL_IDS[-2:]], ['new', 'new'])
         self.assertEqual(badges.DEFAULTS['muse-video-2-ext'], 'new')
-        self.assertEqual(badges.VIDEO_MODEL_IDS[0], 'muse-video-2-ext')
+        self.assertEqual(badges.VIDEO_MODEL_IDS[:3], ('seedance-2-6', 'seedance-2-6-flash', 'muse-video-2-ext'))
+        self.assertEqual(badges.DEFAULTS['seedance-2-6'], 'new')
+        self.assertEqual(badges.DEFAULTS['seedance-2-6-flash'], 'new')
         self.assertEqual(badges.DEFAULTS['seed-audio-1.5'], 'new')
         self.assertEqual(badges.DEFAULTS['doubao-seed-tts-3.0'], 'new')
         with patch.object(badges, 'is_supabase_configured', return_value=False), patch.object(badges, 'SupabaseGateway') as gateway:
@@ -30,8 +36,8 @@ class ModelBadgeTests(unittest.TestCase):
         gateway.assert_not_called()
 
     def test_music_video_and_legacy_image_reads_preserve_existing_tags(self):
-        self.assertEqual(len(badges.MEDIA_MODEL_IDS),31)
-        self.assertEqual(len(set(badges.MODEL_IDS)),34)
+        self.assertEqual(len(badges.MEDIA_MODEL_IDS),33)
+        self.assertEqual(len(set(badges.MODEL_IDS)),37)
         self.gateway.rpc.return_value={'revision':7,'badges':{model:('new' if model=='gpt-image-2.6-flare' else '') for model in badges.IMAGE_MODEL_IDS}}
         with patch.object(badges,'is_supabase_configured',return_value=True),patch.object(badges,'SupabaseGateway',return_value=self.gateway):
             response=self.client.get('/api/model-badges')
@@ -236,6 +242,25 @@ class ModelBadgeTests(unittest.TestCase):
         self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
                                         {'ok': True, 'revision': 9, 'badges': expected}]
         self.assertEqual(self.post({'revision': 8, 'badges': edits}).json['badges'], expected)
+
+    def test_seedance26_upgrades_old_video_order_but_respects_manual_edits(self):
+        model, flash = 'seedance-2-6', 'seedance-2-6-flash'
+        legacy = list(reversed(badges.VIDEO_MODEL_IDS[2:]))
+        self.assertEqual(badges.model_order({'video': legacy}), {'video': [model, flash, *legacy]})
+        self.assertEqual(badges.model_order({'video': [legacy[0], model, *legacy[1:]]}),
+                         {'video': [legacy[0], model, flash, *legacy[1:]]})
+        moved = {'video': [flash, *legacy, model]}
+        self.assertEqual(badges.model_order(moved, strict=True), moved)
+        self.assertEqual(badges.model_order(moved), moved)
+        with self.assertRaises(ValueError):
+            badges.model_order({'video': legacy}, strict=True)
+        current = {**badges.DEFAULTS, model: '', flash: ''}
+        for missing in ((model, flash), (flash,)):
+            self.gateway.rpc.side_effect = [{'revision': 8, 'badges': current},
+                                            {'ok': True, 'revision': 9, 'badges': current}]
+            old = {key: value for key, value in current.items() if key not in missing}
+            self.assertEqual(self.post({'revision': 8, 'badges': old}).json['badges'], current)
+            self.assertEqual(self.gateway.rpc.call_args.args[1]['p_badges'], current)
 
     def test_pre_muse_admin_saves_preserve_explicit_blank_muse_badge(self):
         current = {**badges.DEFAULTS, badges.MUSE_VIDEO: ''}

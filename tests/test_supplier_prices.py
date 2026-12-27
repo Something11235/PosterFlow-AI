@@ -25,7 +25,7 @@ class SupplierPriceTests(unittest.TestCase):
         sol = ppt_routes.catalog()["models"][1]
         self.assertEqual(sol["credits_per_million"], self.card["ppt"]["gpt-6.2-sol"])
         self.assertEqual(sol["cost_rmb_per_million"]["cache_write"], 0.5)
-        self.assertEqual(ppt_routes.catalog("ai_chat")["models"][2]["credits_per_million"]["input"], 5.25)
+        self.assertEqual(ppt_routes.catalog("ai_chat")["models"][-1]["credits_per_million"]["input"], 5.25)
         tavern = tavern_pricing.get_tavern_pricing(True)
         self.assertEqual(tavern["rates"]["input_uncached"], "10.5")
         self.assertEqual(tavern["examples"][0]["credits"], "0.1470")

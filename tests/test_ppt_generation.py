@@ -1,6 +1,7 @@
 import json
 import time
 import unittest
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -69,8 +70,9 @@ class PptGenerationTests(unittest.TestCase):
         self.assertEqual(config["default_model"], "gpt-6.3-astra")
         self.assertEqual([[m["id"], m["credits_per_million"]["input"], m["credits_per_million"]["output"],
                            m["credits_per_million"]["cache_read"]] for m in config["models"]],
-                         [["gpt-6.3-astra",24,120,1.2], ["gpt-6.2-sol",12,60,0.6], ["deepseek-v4.1-flash",12,48,0.24]])
-        self.assertEqual([m["output_limit"] for m in config["models"]], [128000, 128000, 393216])
+                         [["gpt-6.3-astra",24,120,1.2], ["gpt-6.2-sol",12,60,0.6], ["claude-opus-5-6",60,300,3], ["deepseek-v4.1-flash",12,48,0.24]])
+        self.assertEqual([m["output_limit"] for m in config["models"]], [128000, 128000, 128000, 393216])
+        self.assertEqual([m.get("input_limit") for m in config["models"]], [None, None, 1_000_000, None])
         for model in ppt_routes.MODELS:
             self.record = {}
             r = self.client.post("/api/ppt/generate", json={**self.payload, "model": model})
@@ -88,7 +90,8 @@ class PptGenerationTests(unittest.TestCase):
             self.assertLessEqual(deadline, now + 600)
             self.assertIs(self.model.call_args.kwargs["usage_reader"],ppt_routes.ppt_usage)
             self.assertEqual(r.json["deck"]["slides"][0]["title"], "预算")
-        self.assertEqual([m["credits_per_million"].get("cache_write") for m in config["models"]],[30,15,None])
+        self.assertEqual([m["credits_per_million"].get("cache_write") for m in config["models"]],[30,15,75,None])
+        self.assertEqual([m["credits_per_million"].get("cache_write_1h") for m in config["models"]],[None,None,120,None])
 
     def test_ppt_credentials_are_isolated_from_tavern_and_shared_across_models(self):
         env = {"PLATFORM_TAVERN_API_KEY": "tavern-only",
@@ -277,7 +280,9 @@ class PptGenerationTests(unittest.TestCase):
                 raise ppt_routes.TavernError("TAVERN_STREAM_UNSUPPORTED", "", 400)
             return {"content":'{"title":"预算","slides":[{"title":"一季度","brief":"分析收支"}]}', "usage":USAGE}
         self.model.side_effect = upstream
-        req = lambda: self.client.post("/api/ppt/outline", json=self.payload, headers={"Accept":"application/x-ndjson"})
+        def req():
+            return self.client.post("/api/ppt/outline", json=self.payload, headers={"Accept":"application/x-ndjson"})
+
         self.assertEqual(json.loads(req().data.splitlines()[-1])["data"]["status"], "succeeded")
         self.assertEqual([v[0] for v in calls], [True, False])
         self.assertEqual(calls[0][1], calls[1][1])
@@ -531,6 +536,112 @@ class PptGenerationTests(unittest.TestCase):
                 self.assertEqual(response.json["code"], "PPT_INPUT_INVALID")
         self.model.assert_not_called()
         self.store.assert_not_called()
+
+    def test_claude_long_ppt_chat_counts_all_messages_and_reserves_search_context(self):
+        model = ppt_routes.CLAUDE_MODEL
+        history = [{"role": "user", "content": "资料 " * 2100}, {"role": "assistant", "content": "已阅读"}] * 21
+        payload = {"request_id": RID, "model": model, "history": history,
+                   "message": "请联网搜索最新数据。" + "项目预算。" * 1500,
+                   "references": [{"name": "notes", "text": "item " * 280000}]}
+        messages = prepare("chat", payload)[0]
+        prompt = sum(ppt_routes.count_tokens(model, m["content"]) + 8 for m in messages)
+        expected = 128 + prompt + ppt_routes.chat_search.SEARCH_BOUND
+        self.assertGreater(expected, 250000)
+        rpc = self.store.side_effect
+
+        def metered(name, params):
+            result = rpc(name, params)
+            if name == "begin_ppt_request":
+                result["meter"] = {"held": "100", "available": "100",
+                                   "rates": {model: {"input": 60, "output": 300}}}
+            return result
+
+        self.store.side_effect = metered
+        self.answer.return_value = {"content": "可以。", "usage": USAGE}
+        response = self.client.post("/api/ppt/chat", data=json.dumps(payload, ensure_ascii=False).encode(),
+                                    content_type="application/json", headers={"Accept": "application/x-ndjson"})
+        self.assertEqual(json.loads(response.data.splitlines()[-1])["data"]["reply"], "可以。")
+        self.assertEqual(self.store.call_args_list[0].args[1]["p_input_bound"], expected)
+        self.assertEqual(self.model.call_args.kwargs["meter"].input_cost, Decimal(prompt * 60) / 1_000_000)
+        body = self.model.call_args.args[2]
+        self.assertEqual(body["input"][:-1], messages[1:-1])
+        self.assertEqual(body["max_output_tokens"], 128000)
+        self.assertEqual(self.store.call_args.args[1]["p_usage"], USAGE)
+
+    def test_claude_search_headroom_cannot_exhaust_a_small_ppt_chat_balance(self):
+        model = ppt_routes.CLAUDE_MODEL
+        request = {"request_id": RID, "model": model, "message": "请联网搜索示例。"}
+        grant = {"held": ".05", "available": ".05", "rates": {model: {"input": 60, "output": 300}}}
+        self.store.side_effect = [
+            {"leader": True, "request": {"status": "processing"}, "meter": grant},
+            {"request": {"status": "succeeded", "reply": "完成。"}},
+        ]
+        self.answer.return_value = {"content": "完成。", "usage": USAGE}
+        with patch.object(ppt_routes.TokenMeter, "_extend", side_effect=AssertionError("unexpected extra hold")):
+            self.assertEqual(self.client.post("/api/ppt/chat", json=request).json["reply"], "完成。")
+        self.assertGreater(self.store.call_args_list[0].args[1]["p_input_bound"], 49152)
+        self.model.assert_called_once()
+        self.assertLess(self.model.call_args.args[2]["max_output_tokens"], 128000)
+        self.assertEqual(self.store.call_args.args[1]["p_result"], {"reply": "完成。"})
+        self.assertEqual(self.store.call_args.args[1]["p_usage"], USAGE)
+
+    def test_claude_context_limit_includes_generated_instructions_and_search_reserve(self):
+        for search in (False, True):
+            payload = {**self.payload, "model": ppt_routes.CLAUDE_MODEL, "topic": "联网搜索" if search else "预算"}
+            remaining = 1_000_000 - 128 - 2 * 8 - (ppt_routes.chat_search.SEARCH_BOUND if search else 0)
+            self.record = {}
+            self.model.reset_mock()
+            self.store.reset_mock()
+            with patch.object(ppt_routes, "count_tokens", side_effect=[100, remaining - 99]):
+                rejected = self.client.post("/api/ppt/generate", json=payload)
+            self.assertEqual(rejected.status_code, 400)
+            self.assertIn("1,000,000 Token", rejected.json["message"])
+            self.assertEqual("联网搜索预留" in rejected.json["message"], search)
+            self.model.assert_not_called()
+            self.store.assert_not_called()
+            with patch.object(ppt_routes, "count_tokens", side_effect=[100, remaining - 100]):
+                accepted = self.client.post("/api/ppt/generate", json=payload)
+            self.assertEqual(accepted.json["status"], "succeeded")
+            self.assertEqual(self.store.call_args_list[0].args[1]["p_input_bound"], 1_000_000)
+
+    def test_claude_ppt_request_and_content_limits_are_independent_of_legacy_models(self):
+        payload = {**self.payload, "model": ppt_routes.CLAUDE_MODEL}
+        raw = json.dumps(payload).encode().ljust(4_300_000)
+        def post(body):
+            return self.client.post("/api/ppt/generate", data=body, content_type="application/json")
+
+        self.assertEqual(post(raw + b" ").status_code, 413)
+        self.assertEqual(post(json.dumps(self.payload).encode().ljust(512001)).status_code, 413)
+        self.model.assert_not_called()
+        self.store.assert_not_called()
+        self.assertEqual(post(raw).json["status"], "succeeded")
+        source = {"name": "大文件", "text": "x" * 3_000_000}
+        template = {"name": "模板", "text": "y" * 30001}
+        context = json.loads(prepare("outline", {**payload, "references": [source], "template_source": template})[0][-1]["content"])
+        self.assertEqual(context["references"], [source])
+        self.assertEqual(context["template_source"], template)
+        for data in ({"template_source": template}, {"references": [source]}):
+            with self.assertRaises(InvalidDocument):
+                prepare("outline", {**self.payload, **data})
+        too_large = {"name": "超长资料", "text": source["text"] + "x"}
+        with self.assertRaisesRegex(InvalidDocument, "3000000"):
+            prepare("outline", {**payload, "references": [too_large]})
+        with self.assertRaisesRegex(InvalidDocument, "4.2 MB"):
+            prepare("outline", {**payload, "references": [source, {"name": "中文", "text": "字" * 400000}]})
+
+    def test_claude_chat_turns_are_bounded_by_size_not_count(self):
+        old = {"message": "继续", "history": [{"role": "user", "content": "下一页"}] * 41}
+        with self.assertRaises(InvalidDocument):
+            prepare("chat", old)
+        chat = {**old, "model": ppt_routes.CLAUDE_MODEL}
+        self.assertEqual(len(prepare("chat", chat)[0]), 43)
+        large = "a" * 3_000_000
+        self.assertEqual(prepare("chat", {**chat, "message": large})[0][-1]["content"], large)
+        for role in ("assistant", "user"):
+            with self.assertRaisesRegex(InvalidDocument, "3000000"):
+                prepare("chat", {**chat, "history": [{"role": role, "content": large + "!"}]})
+        with self.assertRaisesRegex(InvalidDocument, "4.2 MB"):
+            prepare("chat", {**chat, "message": large, "history": [{"role": "assistant", "content": "图" * 400000}]})
 
     def test_patch_only_selected_elements(self):
         proposal = {**SLIDE["elements"][1], "fill": "#4488FF"}

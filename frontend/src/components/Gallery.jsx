@@ -573,7 +573,7 @@ function EmptyState({ mode, presetName, presetCategory }) {
       <div className="absolute bottom-5 right-5 z-10 hidden w-64 rounded-lg border border-white/12 bg-bg-primary/72 p-3 backdrop-blur sm:block">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <p className="text-sm font-semibold text-white">{presetName || "自由创作示例"}</p>
+            <p className="text-sm font-semibold text-text-primary">{presetName || "自由创作示例"}</p>
             <p className="mt-0.5 text-xs text-text-secondary">{presetCategory || "多类型图片"} · 16:9 · 高清导出</p>
           </div>
           <span className="rounded-md border border-mint/25 bg-mint/12 px-2.5 py-1 text-xs font-medium text-mint">

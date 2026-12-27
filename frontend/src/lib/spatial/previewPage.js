@@ -8,7 +8,7 @@ export const framePermissions="camera 'none'; microphone 'none'; geolocation 'no
 const policy="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const header='<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width, initial-scale=1">';
 
-function connectFrame(offset) {
+function connectFrame(offset,trial) {
   function report(error, line, column) {
     window.parent.postMessage({event:'pf-preview-error',line,column,message:String(error?.message||error||'运行失败').slice(0,300)},'*');
   }
@@ -37,9 +37,36 @@ function connectFrame(offset) {
     } catch(e){port.postMessage({error:String(e.message).slice(0,180)});}
   });
   window.addEventListener('load',()=>window.parent.postMessage({event:'pf-preview-loaded'},'*'));
+  if(trial)window.addEventListener('load',()=>{
+    // Synthetic input stays inside this opaque frame. Never focus the frame
+    // or dispatch real pointer actions on a visitor's behalf.
+    if(trial==='game'){
+      const target=document.querySelector('canvas') || document.body;
+      for(const [key,code] of [[' ','Space'],['ArrowRight','ArrowRight']]){
+        const send=type=>target.dispatchEvent(new KeyboardEvent(type,{key,code,bubbles:true,cancelable:true}));
+        setTimeout(()=>send('keydown'),180);
+        setTimeout(()=>send('keyup'),320);
+      }
+    }
+    setTimeout(()=>{
+      const canvas=[...document.querySelectorAll('canvas')].find(c=>c.width && c.height && c.clientWidth && c.clientHeight);
+      const dom=!!(document.body.innerText.trim() || document.querySelector('svg,img,video') ||
+        Array.from(document.body.children).some(el=>el.tagName!=='CANVAS' && el.clientWidth && el.clientHeight));
+      let contrast=false;
+      if(canvas)try {
+        const sample=document.createElement('canvas');
+        sample.width=32;sample.height=18;
+        const ctx=sample.getContext('2d');
+        ctx.drawImage(canvas,0,0,32,18);
+        const pixels=ctx.getImageData(0,0,32,18).data;
+        contrast=pixels.some((v,i)=>Math.abs(v-pixels[i%4])>8);
+      } catch { /* Some WebGL renderers discard the buffer after display. */ }
+      window.parent.postMessage({event:'pf-trial-done',canvas:!!canvas,contrast,dom},'*');
+    },750);
+  });
 }
 
-export async function previewPage(project,kind) {
+export async function previewPage(project,kind,trial=false) {
   const three=project.mode==='three';
   const scene=three || kind==='3d';
   checkFreeProject(scene?'3d':'game',project);
@@ -47,7 +74,7 @@ export async function previewPage(project,kind) {
   // a fixed number of script lines in development and production.
   const head=header+'<script>('+connectFrame.toString()+')(';
   function prefix(extra='') {
-    const suffix=');</script>'+extra+'\n';
+    const suffix=(trial?','+JSON.stringify(scene?'3d':'game'):'')+');</script>'+extra+'\n';
     const offset=(head+suffix).split(/\r\n?|\n/).length-1;
     return head+offset+suffix;
   }

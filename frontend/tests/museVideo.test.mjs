@@ -15,8 +15,8 @@ const values = {...defaultVideoForModel(model), prompt:'海浪拍向岸边'};
 const item = (receipt, size=1024) => ({state:'ready', role:'last_frame', reference:{kind:'image', receipt, size}});
 const references = (items, generation_type='auto') => videoReferenceInput(items, 'unified', model, {generation_type});
 
-test('Muse leads the video list with NEW, and auto omits role and generation_type', () => {
-  assert.deepEqual(canvasModelOptions('video')[0], {value:model, label:'Muse Video 2.0 Ext', badge:'new'});
+test('Muse retains NEW in the video list, and auto omits role and generation_type', () => {
+  assert.deepEqual(canvasModelOptions('video').find(item=>item.value===model), {value:model, label:'Muse Video 2.0 Ext', badge:'new'});
   assert.deepEqual(buildVideoParameters({...values, size:'adaptive', seed:123, nsfw_check:true, audio:false}),
     {model, prompt:values.prompt, aspect_ratio:'auto', duration:10, resolution:'720p'});
   assert.deepEqual(references([]), []);

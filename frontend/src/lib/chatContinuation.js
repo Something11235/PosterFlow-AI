@@ -1,8 +1,9 @@
-import { clipTokens, countTokens } from "./contextTokens.js";
+import { chatTransportRoom, clipJsonText, clipTokens, countTokens, jsonBytes } from "./contextTokens.js";
 import { chatTextBudget, contentFor, fitAttachments, messageOverhead } from "./aiChat.js";
 import { CREDIT_SCALE, creditUnits } from "./credits.js";
 import { textBalanceMessage } from "./textBilling.js";
 import { readSearchReply } from "./webSearch.js";
+import { suggestionInstruction } from "./chatSuggestion.js";
 
 // Retain the complete response locally, only send the suffix needed by the model.
 export function chatTail(text, model) {
@@ -13,37 +14,67 @@ export async function chatBody(turn, prepared, images, assistant, continuation =
   if (!prepared || (turn.imageCount || 0) !== images.length) return null;
   let messages = prepared.messages.slice();
   const reference = turn.reference || "";
+  const bodyRoom = chatTransportRoom(turn, images);
+  const extended = Number.isFinite(bodyRoom);
+  if (extended && !continuation && !reference) {
+    // Code video supplies a complete script brief directly. Do not trim
+    // source code, scripts, or the render contract to make them fit.
+    if (jsonBytes(messages) > bodyRoom) return null;
+    if (prepared.tokens == null) {
+      const sizes = await countTokens(turn.model, messages.map(m=>m.content));
+      if (sizes.reduce((n,t)=>n+t+messageOverhead,0) > chatTextBudget(images.length, turn.search, turn)) return null;
+    }
+  }
   if (continuation || reference) {
     // Keep the previous lookup, never request a second paid search on continuation.
     const {model} = turn;
     const last = messages.at(-1);
-    messages[messages.length - 1] = {...last, content:last.content + reference};
+    const reviewing = turn.reply && turn.suggest;
+    const content = reviewing && last.content.endsWith(suggestionInstruction)
+      ? last.content.slice(0,-suggestionInstruction.length).trimEnd() : last.content;
+    messages[messages.length - 1] = {...last, content:content + reference};
     if (continuation) {
       continuation = await chatTail(continuation,model);
       if (!continuation.trim()) return null;
     }
     const [tailCost, ...sizes] = await countTokens(model, [continuation,...messages.map(m=>m.content)]);
-    const budget = chatTextBudget(images.length) - (continuation ? 128 + messageOverhead*2 : 0);
+    const budget = chatTextBudget(images.length, extended && !continuation && turn.search, turn) - (continuation ? 128 + messageOverhead*2 : 0);
     const available = budget - tailCost;
     let start = messages.length - 1, cost = sizes[start] + messageOverhead;
+    let bytesLeft = extended ? bodyRoom - jsonBytes(continuation) - jsonBytes(messages[start]) : Infinity;
     while (start >= 2) {
       const pair = sizes[start - 1] + sizes[start - 2] + messageOverhead*2;
       if (cost + pair > available) break;
+      if (extended) {
+        const bytes = jsonBytes(messages[start-1]) + jsonBytes(messages[start-2]) + 2;
+        if (bytes > bytesLeft) break;
+        bytesLeft -= bytes;
+      }
       start -= 2;
       cost += pair;
     }
     messages = messages.slice(start);
-    if (cost > available) {
+    if (cost > available || bytesLeft < 0) {
       // Discard a summary before cutting documents. Always preserve the user's own prompt.
       const [referenceCost] = await countTokens(model,[reference]);
-      const files = await fitAttachments(turn, available - referenceCost - messageOverhead - 2);
-      const content = contentFor({...turn, files:files || prepared.files}) + reference;
+      const files = await fitAttachments(turn, available - referenceCost - messageOverhead - 2,
+        extended ? bodyRoom - jsonBytes(reference) - jsonBytes(continuation) - 64 : Infinity);
+      const content = extended && prepared.tokens == null ? last.content + reference
+        : contentFor({...turn, suggest:!reviewing && turn.suggest, files:files || prepared.files}) + reference;
       const [input] = await countTokens(model,[content]);
       const remaining = budget - input - messageOverhead;
       if (remaining < 0) return null;
       if (remaining < tailCost) {
         continuation = await clipTokens(model,continuation,remaining,true);
         if (!continuation.trim()) return null;
+      }
+      if (extended) {
+        const room = bodyRoom - jsonBytes(content) - 64;
+        if (room < 0) return null;
+        if (continuation && jsonBytes(continuation) > room) {
+          continuation = clipJsonText(continuation, room, true);
+          if (!continuation.trim()) return null;
+        }
       }
       messages[0] = {role:"user", content};
     }
@@ -111,6 +142,7 @@ export async function confirmChatSegment(request, body, {custom, active, checkin
   } catch (error) {
     if (custom || !body || (error.rejected && error.code !== "AI_CHAT_REQUEST_CONFLICT") || textBalanceMessage(error.code)) throw error;
   }
+  if (!active()) return result || {status:"unknown"};
   checking(true);
   try {
     for (const delay of delays) {

@@ -11,10 +11,26 @@ except ModuleNotFoundError:
 
 PRICING_VERSION = 1
 PRICING_MODEL = "deepseek-v4.1-flash"
+CLAUDE_MODEL = "claude-opus-5-6"
+CLAUDE_CONTEXT_LIMIT = 1_000_000
 TOKEN_UNIT = 1_000_000
 PRECISION = "0.0001"
 MAX_SAFE_TOKENS = 2 ** 53 - 1
-_RATES = {"input_uncached": "6", "output": "24", "cache_read": "0.12"}
+TAVERN_MODELS = {
+    "gpt-6.3-astra": ("GPT-6.3 Astra", 128000),
+    "gpt-6.2-sol": ("GPT-6.2 Sol", 128000),
+    CLAUDE_MODEL: ("Claude Opus 5.6", 128000),
+    PRICING_MODEL: ("DeepSeek 4.1 Flash", 393216),
+}
+# Match the SQL defaults when there is no supplier price card. A request's
+# own rate_snapshot, never these display quotes, determines the final debit.
+_RATES = {
+    PRICING_MODEL: {"input_uncached": "6", "output": "24", "cache_read": "0.12"},
+    "gpt-6.3-astra": {"input_uncached": "24", "output": "120", "cache_read": "1.2", "cache_write": "30"},
+    "gpt-6.2-sol": {"input_uncached": "12", "output": "60", "cache_read": "0.6", "cache_write": "15"},
+    CLAUDE_MODEL: {"input_uncached": "60", "output": "300", "cache_read": "3",
+                   "cache_write": "75", "cache_write_1h": "120"},
+}
 
 
 def _safe_count(value):
@@ -29,7 +45,7 @@ def quote_tavern_credits(model, normalized_usage, rates=None):
     Optional miss/reasoning
     details are checked when present, but are never charged a second time.
     """
-    if model != PRICING_MODEL or not isinstance(normalized_usage, dict):
+    if not isinstance(model, str) or model not in TAVERN_MODELS or not isinstance(normalized_usage, dict):
         return None
     if normalized_usage.get("status") != "confirmed":
         return None
@@ -54,11 +70,21 @@ def quote_tavern_credits(model, normalized_usage, rates=None):
         return None
     if reasoning is not None and (not _safe_count(reasoning) or reasoning > outgoing):
         return None
-    rates = rates or _RATES
+    rates = rates or _RATES[model]
+    written = normalized_usage.get("cache_write_tokens")
+    if written is None:
+        written = 0
+    if not _safe_count(written) or written > uncached or (written and "cache_write" not in rates):
+        return None
+    hourly = normalized_usage.get("cache_write_1h_tokens", 0)
+    if not _safe_count(hourly) or hourly > written or (hourly and "cache_write_1h" not in rates):
+        return None
     # Isolate precision/rounding from callers' Decimal contexts. All inputs and
-    # rates are exact; round once only after summing the three charge categories.
+    # rates are exact; round once only after summing all charge categories.
     with localcontext(Context(prec=50)):
-        credits = (Decimal(uncached) * Decimal(rates["input_uncached"])
+        credits = (Decimal(uncached - written) * Decimal(rates["input_uncached"])
+                   + Decimal(written - hourly) * Decimal(rates.get("cache_write", 0))
+                   + Decimal(hourly) * Decimal(rates.get("cache_write_1h", 0))
                    + Decimal(outgoing) * Decimal(rates["output"])
                    + Decimal(cached) * Decimal(rates["cache_read"])) / Decimal(TOKEN_UNIT)
         rounded = credits.quantize(Decimal(PRECISION), rounding=ROUND_CEILING)
@@ -89,19 +115,19 @@ def reserve_tavern_credits(body):
     })
 
 
-def get_tavern_pricing(billing_enabled=False):
-    live = supplier_prices().get("tavern", {}).get(PRICING_MODEL)
+def get_tavern_pricing(billing_enabled=False, model=PRICING_MODEL):
+    live = supplier_prices().get("tavern", {}).get(model, {})
     # The client accepts only decimal notation, including for very small cache rates.
-    rates = _RATES if not live else {
-        key: format(Decimal(str(live[source])), "f")
-        for key, source in (("input_uncached", "input"), ("output", "output"), ("cache_read", "cache_read"))
+    rates = {
+        key: format(Decimal(str(live.get("input" if key == "input_uncached" else key, fallback))), "f")
+        for key, fallback in _RATES[model].items()
     }
     examples = []
     for cached in (0, 8000):
         usage = {"status": "confirmed", "input_tokens": 10000, "output_tokens": 1000,
                  "total_tokens": 11000, "cache_read_tokens": cached}
         examples.append({"input_tokens": 10000, "output_tokens": 1000, "cache_read_tokens": cached,
-                         "credits": quote_tavern_credits(PRICING_MODEL, usage, rates)})
-    return {"version": PRICING_VERSION, "model": PRICING_MODEL, "precision": PRECISION,
+                         "credits": quote_tavern_credits(model, usage, rates)})
+    return {"version": PRICING_VERSION, "model": model, "precision": PRECISION,
             "rounding": "ceil_after_sum", "token_unit": TOKEN_UNIT, "billing_enabled": billing_enabled is True,
             "rates": dict(rates), "examples": examples}

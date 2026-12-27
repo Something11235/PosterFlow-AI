@@ -1,11 +1,12 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, AudioLines, Box, Gamepad2, Archive, Check, ChevronRight, Download, FolderHeart, Image, ImageOff, Music2, Presentation,
+import { ArrowLeft, AudioLines, Box, Gamepad2, Archive, Check, Download, FolderHeart, Image, ImageOff, Music2, Presentation,
   RefreshCw, Search, Star, Video, Workflow, X } from "lucide-react";
 import { getLocalWorkBlob, deleteLocalWork, getLocalWorksLocation } from "../lib/localWorksStore";
 import { notifyLocalWorks } from "../lib/localWorksCapture";
 import { fetchImageBlob } from "../lib/client";
 import { downloadWorks } from "../lib/worksDownload";
-import { categories, collectWorks, downloadable, downloadFiles, favoriteKey, filterWorks, headingFor, readStars, statusFor, toggleFavorite } from "../lib/myWorks";
+import { categories, collectWorks, downloadable, downloadCount, downloadFiles, filterWorks, headingFor, statusFor, withAccountFavorites } from "../lib/myWorks";
+import useWorkFavorites from "../lib/useWorkFavorites";
 import LocalWorksPanel, {sizeLabel} from "./LocalWorksPanel";
 import { historyPreviews } from "./HistoryImagePreviews";
 import useWorksLibrary from "./useWorksLibrary";
@@ -16,6 +17,7 @@ const kinds = { image:Image, music:Music2, video:Video, audio:AudioLines, "3d":B
 const scopes = { all:"全部", starred:"收藏", local:"本机原件", temp:"临时预览", history:"历史记录", draft:"项目草稿" };
 const defaults = { query:"", scope:"all", type:"", date:"" };
 const clock = new Intl.DateTimeFormat("zh-CN", { timeZone:"Asia/Shanghai", hour12:false, hour:"2-digit", minute:"2-digit" });
+const rowHeading = (row, now) => row.unavailable ? "本机暂无记录" : headingFor(row.time, now);
 
 function Thumbnail({ owner, row }) {
   const ref = useRef(null);
@@ -67,7 +69,8 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
   const modal = useRef(null), list = useRef(null), backup = useRef(null), pending = useRef(null);
   const { entries, drafts, audio, library, now, cursor, loading, error, warning, draftError, load, refresh } = useWorksLibrary(userId, authHeaders, Boolean(onOpenProject));
   const [filters, setFilters] = useState(defaults);
-  const [stars, setStars] = useState(() => readStars(owner));
+  const favorites = useWorkFavorites(owner);
+  const {stars, syncedIds} = favorites;
   const [limit, setLimit] = useState(40);
   const [picked, setPicked] = useState("");
   const [screen, setScreen] = useState("list");
@@ -76,11 +79,15 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
   const [message, setMessage] = useState(null);
   const rows = useMemo(() => collectWorks({entries, files:library.files, drafts, audio, imageTasks, guest:!userId}, now),
     [entries, library.files, drafts, audio, imageTasks, userId, now]);
-  const filtered = useMemo(() => filterWorks(rows, filters, stars, now), [rows, filters, stars, now]);
+  const filtered = useMemo(() => {
+    const list = filters.scope === "starred" && userId && !loading && !library.loading
+      ? withAccountFavorites(rows, syncedIds) : rows;
+    return filterWorks(list, filters, stars, now);
+  }, [rows, filters, stars, syncedIds, now, userId, loading, library.loading]);
   const visible = filtered.slice(0,limit);
   const current = visible.find(row => row.id === picked) || visible[0];
   const selected = selection && filtered.filter(row => selection.has(row.id));
-  const fileCount = selected?.reduce((n, row) => n + (row.local ? 1 : row.history?.preview_count || 0), 0) || 0;
+  const fileCount = selected?.reduce((n, row) => n + downloadCount(row), 0) || 0;
   const settings = screen === "backup";
   const [compact, setCompact] = useState(() => matchMedia("(max-width: 740px)").matches);
   const detail = compact && screen === "detail" && current && !selection;
@@ -116,13 +123,6 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
   useLayoutEffect(() => {
     if (detail) modal.current.querySelector(".mw-back")?.focus();
   }, [detail, picked]);
-  useEffect(() => {
-    const update = event => {
-      if (!event.key || event.key === favoriteKey(owner)) setStars(readStars(owner));
-    };
-    window.addEventListener("storage", update);
-    return () => window.removeEventListener("storage", update);
-  }, [owner]);
 
   function back() {
     if (settings) {
@@ -143,7 +143,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
   }
   function star(row) {
     try {
-      setStars(toggleFavorite(owner, stars, row));
+      favorites.toggle(row);
       setMessage(null);
     } catch { setMessage({ error:"收藏失败，请检查浏览器存储权限和可用空间。" }); }
   }
@@ -156,7 +156,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
     }
     const next = new Set(selection);
     if (!next.delete(row.id)) {
-      if (fileCount + (row.local ? 1 : row.history.preview_count) > 100) {
+      if (fileCount + downloadCount(row) > 100) {
         setMessage({error:"每批最多 100 个文件，请分批下载。"});
         return;
       }
@@ -169,7 +169,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
     let total = 0;
     for (const row of visible) {
       if (!downloadable(row, now)) continue;
-      total += row.local ? 1 : row.history.preview_count;
+      total += downloadCount(row);
       if (total > 100) break;
       next.add(row.id);
     }
@@ -249,7 +249,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
               onChange={e=>change({date:e.target.value})}/>
             {filters.date && <button aria-label="清除日期" disabled={busy} onClick={()=>change({date:""})}><X size={14}/></button>}
           </label>
-          <button className="mw-icon" aria-label="刷新作品" title="刷新作品" onClick={() => {refresh();setSelection(null);setMessage(null);}} disabled={busy || loading}><RefreshCw size={16}/></button>
+          <button className="mw-icon" aria-label="刷新作品" title="刷新作品" onClick={() => {refresh();favorites.refresh();setSelection(null);setMessage(null);}} disabled={busy || loading}><RefreshCw size={16}/></button>
           <button className="mw-btn mw-batch" aria-pressed={Boolean(selection)} disabled={busy}
             onClick={() => {setSelection(selection ? null : new Set()); setMessage(null);setScreen("list");}}>
             {!selection && <Download size={16}/>}{selection ? "取消选择" : "批量下载"}</button>
@@ -268,14 +268,18 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
               {(error || warning || draftError || library.error) && <div className="mw-problem" role="alert">
                 {[error, warning, draftError, library.error].filter(Boolean).join(" ")}
                 <button disabled={loading} onClick={refresh}>重试</button></div>}
+              {favorites.error && <div className="mw-problem" role="alert">{favorites.error}
+                <button onClick={favorites.refresh}>重试</button></div>}
               {cursor && <p className="mw-hint">筛选仅包含已加载的记录。<button className="mw-earlier" disabled={loading || busy} onClick={()=>load(cursor)}>加载更早的历史</button></p>}
-              {filters.scope === "starred" && <p className="mw-hint">收藏仅在当前浏览器生效，不延长文件或提示词保留时间。</p>}
+              {filters.scope === "starred" && <p className="mw-hint">{userId
+                ? "同一账号同步收藏标记。原件和草稿仍保存在原设备，收藏不延长保留时间。"
+                : "游客收藏仅保存在本浏览器，收藏不延长保留时间。"}</p>}
               {selection && <p className="mw-hint">可选本机原件和临时图片，每批最多 100 个文件、256 MB。切换筛选会清空选择。</p>}
               <ul>
                 {visible.map((row, index) => {
-                  const heading = headingFor(row.time, now);
+                  const heading = rowHeading(row, now);
                   return <React.Fragment key={row.id}>
-                    {(!index || headingFor(visible[index-1].time, now) !== heading) && <li className="mw-day">{heading}</li>}
+                    {(!index || rowHeading(visible[index-1], now) !== heading) && <li className="mw-day">{heading}</li>}
                     <WorksRow owner={owner} row={row} active={!compact && row === current} selected={selection?.has(row.id)}
                       favorite={stars.has(row.id) || stars.has(row.alias)} onStar={()=>star(row)} batch={Boolean(selection)}
                       onPick={event=>pick(row,event)} now={now} disabled={busy}/>
@@ -283,8 +287,9 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
                 })}
               </ul>
               {(loading || library.loading) && <p className="mw-hint" role="status">正在读取作品…</p>}
-              {!visible.length && !loading && !library.loading && <div className="mw-empty">
-                <FolderHeart size={34}/><strong>{!rows.length ? "还没有作品" : "没有符合条件的作品"}</strong>
+              {filters.scope === "starred" && favorites.pending && <p className="mw-hint" role="status">正在同步收藏…</p>}
+              {!visible.length && !loading && !library.loading && !(filters.scope === "starred" && favorites.pending) && <div className="mw-empty">
+                <FolderHeart size={34}/><strong>{filters.scope === "starred" ? "没有符合条件的收藏" : !rows.length ? "还没有作品" : "没有符合条件的作品"}</strong>
                 {rows.length ? <button className="mw-btn" onClick={()=>change(defaults)}>清除筛选</button> :
                   <p>生成后可在这里查看近 7 天的提示词，也可以从「保存与备份」导入原件。</p>}
               </div>}
@@ -307,7 +312,7 @@ export default function PromptHistoryPanel({ userId, imageTasks, authHeaders, on
                 <ul>{selected.map(row => <li key={row.id}>
                   <Thumbnail owner={owner} row={row}/>
                   <div><strong>{row.title}</strong>
-                    <small>{row.local ? sizeLabel(row.local.size) : row.history.preview_count + " 张临时图片"}</small>
+                    <small>{row.local ? sizeLabel(row.local.size) : downloadCount(row) + " 张临时图片"}</small>
                   </div>
                   <button className="mw-icon" aria-label={"移除 · " + row.title} disabled={busy}
                     onClick={event => pick(row,event)}><X size={16}/></button>

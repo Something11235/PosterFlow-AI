@@ -1,4 +1,6 @@
 import { generationFetch } from "./generationQueue.js";
+import { premiumTextModels } from "./textModels.js";
+import { tavernClaude, tavernContextPressure } from './tavernContext.js';
 import { textBalanceMessage, textChargeNote } from "./textBilling.js";
 // Credentials are supplied by the caller from session state; never persist here.
 import { normalizeTavernBilling, normalizeTavernUsage } from "./tavernUsage.js";
@@ -14,8 +16,9 @@ export const DEFAULT_TAVERN_SETTINGS = Object.freeze({
   temperature: 0.8,
   maxTokens: 393216,
 });
-export function tavernOutputLimit(model) {
-  return ['gpt-6.3-astra', 'gpt-6.2-sol'].includes(model?.trim()) ? 128000 : DEFAULT_TAVERN_SETTINGS.maxTokens;
+export function tavernOutputLimit(model, configured) {
+  if (Number.isSafeInteger(configured) && configured >= 128) return configured;
+  return premiumTextModels.includes(model?.trim()) ? 128000 : DEFAULT_TAVERN_SETTINGS.maxTokens;
 }
 
 function validReply(value) {
@@ -211,11 +214,18 @@ export async function requestTavernReply({ settings = DEFAULT_TAVERN_SETTINGS, m
     headers.set("X-Tavern-Endpoint", endpoint.href);
   }
   const model = settings.model || DEFAULT_TAVERN_SETTINGS.model;
-  const maxTokens = settings.maxTokens ?? settings.max_tokens ?? (mode === 'own_key' ? OWN_KEY_DEFAULT_TOKENS : tavernOutputLimit(model));
+  const limit = tavernOutputLimit(model, mode === 'platform' ? settings.outputLimit : undefined);
+  const maxTokens = Math.min(limit, settings.maxTokens ?? settings.max_tokens ?? (mode === 'own_key' ? OWN_KEY_DEFAULT_TOKENS : limit));
   const body = JSON.stringify({ billing_mode: mode, model,
-    messages, temperature: settings.temperature ?? 0.8,
+    messages, ...(mode === 'platform' && settings.supportsTemperature === false ? {} : {temperature: settings.temperature ?? 0.8}),
     max_tokens: kind === 'chat' ? maxTokens : Math.min(maxTokens, kind === 'summary' ? 2048 : 1024),
     ...(mode === 'platform' ? { request_id: requestId, kind } : {}) });
+  if (tavernClaude(settings)) {
+    const exceeds = await tavernContextPressure(settings, messages, body).catch(() => {
+      throw notSubmitted('无法估算本次上下文，尚未提交，请稍后重试。');
+    });
+    if (exceeds) throw notSubmitted('本次输入超出 Claude 的估算上下文或请求大小上限，请整理剧情、精简设定或新建对话。');
+  }
   // Ephemeral only, without keys: block the same in-flight intent in this page.
   // This does not claim durable/server-wide idempotency or retry unknown calls.
   const intentParameters = JSON.parse(body);

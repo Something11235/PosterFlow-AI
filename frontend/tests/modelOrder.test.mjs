@@ -22,6 +22,29 @@ test('admin reordering never mutates defaults, selected IDs, fixed entries or pe
   assert.equal(moveModel(order,'image',mj,-1),order);
 });
 
+test('Seedance 2.6 leads legacy video lists until an admin explicitly moves it', () => {
+  const ids = MODEL_BADGE_GROUPS.find(group => group.value === 'video').options.map(item => item.value);
+  assert.equal(ids[0], 'seedance-2-6');
+  const legacy = ids.slice(1).reverse();
+  const order = parseModelOrder({video: legacy});
+  assert.deepEqual(order.video, [ids[0], ...legacy]);
+  const moved = moveModel(order, 'video', ids[0], legacy.length);
+  assert.deepEqual(parseModelOrder(moved).video, [...legacy, ids[0]]);
+});
+
+test('missing Flash is inserted after the original 2.6, respecting explicit admin order', () => {
+  const ids = MODEL_BADGE_GROUPS.find(group => group.value === 'video').options.map(item => item.value);
+  const [base, flash, ...older] = ids;
+  assert.deepEqual([base,flash], ['seedance-2-6', 'seedance-2-6-flash']);
+  assert.deepEqual(parseModelOrder({ video: older }), {});
+  assert.deepEqual(parseModelOrder({ video: [base, ...older] }), {});
+  const legacy = Object.freeze([older[0], base, ...older.slice(1)]);
+  const order = parseModelOrder({ video: legacy });
+  assert.deepEqual(order.video, [older[0], base, flash, ...older.slice(1)]);
+  const moved = moveModel(order, 'video', flash, 0);
+  assert.deepEqual(parseModelOrder(moved).video, [flash, ...legacy]);
+});
+
 test('order survives partial/older catalogs and cannot inject or drop items', () => {
   const bad = parseModelOrder({image:['retired',mj,mj,'suno'],unknown:['suno'],video:42});
   assert.equal(bad.image[0],mj);

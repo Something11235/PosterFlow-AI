@@ -56,3 +56,21 @@
 @media (prefers-reduced-motion: reduce) {
   .tavern-usage-session *, .tavern-usage-extra * { transition: none !important; }
 }
+
+:root[data-theme="light"] {
+  .tavern-usage-session { background: var(--color-bg-secondary); border-color: var(--color-border-subtle); }
+  .tavern-usage-session, .tv-chat-background[data-background=none] {
+    &, .tavern-usage-message {
+      --usage-text: var(--color-text-secondary);
+      --usage-muted: var(--color-text-muted);
+      --usage-line: var(--color-border-subtle);
+    }
+    & > summary, .tavern-usage-inline dd, .tavern-usage-recent-title h3, .tavern-usage-record-heading > strong { color: var(--usage-text); }
+    .tavern-usage-caption, .tavern-usage-totals dt { color: var(--usage-muted); }
+    .tavern-usage-history > li { border-color: var(--usage-line); }
+    .tavern-usage-totals > div { background: var(--color-bg-tertiary); }
+    .tavern-usage-badge, .tavern-usage-note.is-warning { color: var(--color-gold); }
+    & > summary > strong, .tavern-usage-totals dd { color: var(--color-text-primary); }
+    & > summary > svg:first-child, .tavern-usage-badge.is-pending, .tavern-usage-extra > summary { color: var(--color-accent); }
+  }
+}

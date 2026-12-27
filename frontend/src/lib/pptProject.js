@@ -1,6 +1,8 @@
 import { generationFetch } from "./generationQueue.js";
 import { textBalanceMessage } from "./textBilling.js";
 import { acceptPauseResponse, pausedModelMessage } from "./modelBadges.js";
+import { clipJsonText, isPlatformClaude, TEXT_BODY_LIMIT } from "./contextTokens.js";
+import { PPT_CONTEXT_BYTES, pptReferences, preparePptPayload } from "./pptContext.js";
 
 const storeName = "projects";
 const initialChatId = "initial";
@@ -249,21 +251,26 @@ export function pptChatContext(project, topic, message, slideId, chatId = projec
   // Chat accepts sixteen titles. For a longer original, give it the nearby pages.
   const firstTitle = Math.max(0, Math.min(slides.indexOf(currentSlide) - 7, slides.length - 16));
   const nearby = project.originalPptx ? slides.slice(firstTitle, firstTitle + 16) : slides;
-  const context = { topic: topic.trim(), message: message.trim(), references: project.references,
+  const extended = isPlatformClaude(project);
+  if (message.trim().length > (extended ? TEXT_BODY_LIMIT : 6000)) throw new Error("消息过长，请缩短消息或切换回支持长文本的模型。");
+  const context = { topic: topic.trim(), message: message.trim(), references: pptReferences(project.references, project.model),
     ...(webContext && { web_context: webContext }),
     deck_title: (project.deck?.title || "").slice(0, 240),
     slide_titles: nearby.map((slide, i) => (slide.title || `第 ${firstTitle + i + 1} 页`).slice(0, 240)),
     slide_text: (currentSlide?.elements || []).filter(el => el.type === "text" && !el.originalLocked).map(el => el.text).join("\n").slice(0, 12000) };
   // Reserve space for the server instructions and include the newest complete turns that fit.
   const encoder = new TextEncoder();
-  let remaining = 195000 - encoder.encode(JSON.stringify(context)).byteLength;
+  let remaining = (extended ? PPT_CONTEXT_BYTES : 195000) - encoder.encode(JSON.stringify(context)).byteLength;
   const history = [];
   const session = getPptChat(project, chatId);
   if (!session) throw new Error("找不到当前对话，请重新选择后发送。");
-  for (const turn of session.turns.slice(-20).reverse()) {
+  const recent = extended ? session.turns : session.turns.slice(-20);
+  for (let i = recent.length - 1; i >= 0 && remaining > 0; i--) {
+    const turn = recent[i];
+    if (turn.message.length > (extended ? TEXT_BODY_LIMIT : 6000)) break;
     const pair = [{ role: "user", content: turn.message }, { role: "assistant", content: turn.reply }];
     const size = encoder.encode(JSON.stringify(pair)).byteLength;
-    if (size > remaining) {
+    if (size > remaining || (extended && turn.reply.length > TEXT_BODY_LIMIT)) {
       // Keep a clearly marked tail when even the latest reply cannot fit.
       // Full turns stay in the local project. Allow for UTF-8 and JSON escapes.
       if (!history.length) {
@@ -271,7 +278,8 @@ export function pptChatContext(project, topic, message, slideId, chatId = projec
         pair[1].content = marker;
         const room = remaining - encoder.encode(JSON.stringify(pair)).byteLength;
         if (room >= 3) {
-          const tail = turn.reply.slice(-Math.min(16000, Math.floor(room / 3))).replace(/^[\uDC00-\uDFFF]/, "");
+          const tail = extended ? clipJsonText(turn.reply.slice(marker.length - TEXT_BODY_LIMIT), room, true)
+            : turn.reply.slice(-Math.min(16000, Math.floor(room / 3))).replace(/^[\uDC00-\uDFFF]/, "");
           if (tail.trim()) {
             pair[1].content += tail;
             history.push(...pair);
@@ -386,6 +394,10 @@ export async function requestPpt(path, headers, body, onFrame, signal) {
   // locally, but leave the normal GET-by-ID recovery path untouched.
   const paused = body && pausedModelMessage(body.model);
   if (paused) throw pptError({code:"MODEL_PAUSED",message:paused},423);
+  if (body) {
+    try { body = await preparePptPayload(body, path); }
+    catch (error) { throw pptError({code:"PPT_INPUT_INVALID", message:error.message}, 400); }
+  }
   const outbound = new Headers(headers);
   if (body) outbound.set("Content-Type", "application/json");
   if (body && typeof ReadableStream !== "undefined") outbound.set("Accept", "application/x-ndjson");

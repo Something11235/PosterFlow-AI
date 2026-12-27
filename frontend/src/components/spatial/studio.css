@@ -1,3 +1,5 @@
+@import "./daylight.css";
+
 .studio-workspace:is([data-studio-area="3d"],[data-studio-area="game"]) > .studio-scroll { display:flex; flex-direction:column; }
 :is(.pfsp,.pfsp-sheet,.pfsp-public) {
   --sp-text:#eff4fc;
@@ -265,6 +267,7 @@
 .pfsp-palette button:hover {box-shadow:0 0 0 3px #ffffff33;}
 .pfsp-field,.pfsp-vector {margin-top:10px;color:var(--sp-soft);font-size:13px;}
 .pfsp .pfsp-field select {width:64%;}
+.pfsp .pfsp-model {margin:0 0 12px;min-height:40px;font-size:13px;}
 .pfsp .pfsp-effort {margin:0 0 12px;}
 .pfsp .pfsp-effort select {width:auto;min-width:112px;min-height:34px;padding-block:4px;}
 .pfsp-vector>div {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;}

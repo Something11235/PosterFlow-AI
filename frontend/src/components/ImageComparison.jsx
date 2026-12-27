@@ -4,7 +4,8 @@ import { ArrowLeft, Check, ChevronRight, Columns2, LoaderCircle, Minus, Plus, Ro
 import { isMidjourney, IMAGE_RATIOS, imagePickerOptions } from "../lib/provider";
 import { imageComparePlan } from "../lib/imageComparePlan";
 import { comparisonRequest, comparisonRows, imageServiceFor, lowBalance, nextComparisons, retryComparison } from "../lib/imageCompareJobs";
-import { imageFavoriteId, readStars, toggleFavorite } from "../lib/myWorks";
+import { imageFavoriteId } from "../lib/myWorks";
+import useWorkFavorites from "../lib/useWorkFavorites";
 import { userCredits } from "../lib/credits";
 import { orderModels } from "../lib/modelOrder";
 import { useModelBadges } from "../lib/modelBadges";
@@ -113,9 +114,10 @@ function Preview({task,index,owner,authHeaders,zoom,setZoom}) {
   </div>;
 }
 
-function Result({row,index,batch,owner,authHeaders,zoom,setZoom,onUse,onView,onRetry,onQuery,onCancel,problem,changed,active}) {
+function Result({row,index,batch,owner,authHeaders,zoom,setZoom,onUse,onView,onRetry,onQuery,onCancel,problem,changed,active,favorites}) {
   const [querying,setQuerying]=useState(false);
-  const [starred,setStarred]=useState(()=>readStars(owner).has(imageFavoriteId(row.id)));
+  const favoriteId=imageFavoriteId(row.id);
+  const starred=favorites.stars.has(favoriteId);
   const [error,setError]=useState("");
   const {task,status}=row;
   const success=status==="completed" && task.images?.length > 0;
@@ -123,8 +125,7 @@ function Result({row,index,batch,owner,authHeaders,zoom,setZoom,onUse,onView,onR
   const pending=status==="pending";
   function star() {
     try {
-      const id=imageFavoriteId(row.id);
-      setStarred(toggleFavorite(owner,readStars(owner),{id}).has(id));
+      favorites.toggle({id:favoriteId});
       setError("");
     } catch {setError("无法保存收藏，请检查浏览器存储权限。");}
   }
@@ -161,6 +162,7 @@ function Result({row,index,batch,owner,authHeaders,zoom,setZoom,onUse,onView,onR
 }
 
 function Results({batch, rows, onEdit, constraints, balance, changed, ...actions}) {
+  const favorites=useWorkFavorites(actions.owner);
   const [zoom,setZoom]=useState(center);
   const [current,setCurrent]=useState(0);
   const done=rows.filter(row=>row.status==="completed").length;
@@ -190,11 +192,12 @@ function Results({batch, rows, onEdit, constraints, balance, changed, ...actions
       {rows.map((row,index)=>{
         const check=imageComparePlan({...batch.draft,...constraints},[row.model]).items[0];
         const problem=changed ? originChanged : check.reason || (lowBalance(balance,row.price) ? "积分不足。" : "");
-        return <Result key={row.id} {...{batch,row,index,problem,changed,zoom,setZoom,...actions}} active={index===current}/>;
+        return <Result key={row.id} {...{batch,row,index,problem,changed,zoom,setZoom,favorites,...actions}} active={index===current}/>;
       })}
     </div>
     <footer className="ic-foot">
       <div><strong>{batch.draft.billingMode==="platform" ? "本轮预估 " + amount(batch.total) + " 积分" : "自带 Key · 不扣网站积分"}</strong>
+        {favorites.error && <small className="ic-warn" role="alert">{favorites.error}</small>}
         <small className={changed?"ic-warn":""}>{changed ? originChanged : zoom.scale>1 ? "拖动任一图片，同步查看相同位置。" :
           rows.some(row=>row.status==="queued") ? "尚有排队项，请勿刷新或离开本页。" : "本轮对比仅在当前页面保留，刷新后可到任务中心查看已提交的任务。"}</small>
       </div>

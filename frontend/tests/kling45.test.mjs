@@ -6,7 +6,7 @@ import {canvasModelOptions,canvasGenerationSettings,canvasEffectiveControls,canv
 
 const values = {...defaultVideoForModel(KLING45), prompt:'镜头向前推移'};
 test('Kling retains NEW and restores valid parameters without stale toggles',()=>{
-  assert.deepEqual(canvasModelOptions('video')[1],{value:KLING45,label:'（可灵）Kling 4.5 Preview',badge:'new'});
+  assert.deepEqual(canvasModelOptions('video').find(item=>item.value===KLING45),{value:KLING45,label:'（可灵）Kling 4.5 Preview',badge:'new'});
   for (const size of KLING_RATIOS) {
     const parameters=buildVideoParameters({...values,size,duration:45,seed:1,watermark:true,audio:false,nsfw_check:true});
     assert.deepEqual(parameters,{model:KLING45,prompt:values.prompt,aspect_ratio:size,duration:45,resolution:'1080p',nsfw_check:true});

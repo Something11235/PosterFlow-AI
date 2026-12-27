@@ -31,3 +31,8 @@
   font-size: 12px;
   line-height: 1.55;
 }
+
+:root[data-theme="light"] {
+  .remember-service > label > input[type=checkbox] { accent-color: var(--color-accent); }
+  .remember-service > small { color: var(--color-text-muted); }
+}

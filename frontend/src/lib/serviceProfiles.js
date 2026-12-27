@@ -7,7 +7,8 @@ const fields = {
   video: ['key', 'endpoint', 'queryTemplate', 'model'],
   audio: ['key', 'endpoint', 'queryTemplate', 'authType', 'legacy', 'model'],
   chat: ['apiKey', 'endpoint', 'model'],
-  tavern: ['apiKey', 'endpoint', 'model', 'temperature', 'maxTokens'],
+  codeVideo: ['apiKey', 'endpoint', 'model'],
+  tavern: ['apiKey', 'endpoint', 'model', 'temperature', 'maxTokens', 'platformTemperature', 'platformMaxTokens'],
 };
 const cache = new Map();
 const listeners = new Set();
@@ -27,7 +28,7 @@ function pick(area, input, remember) {
   for (const key of fields[area]) {
     const value = input[key];
     if (key === 'legacy') profile[key] = value === true;
-    else if (key === 'temperature' || key === 'maxTokens') {
+    else if (['temperature', 'maxTokens', 'platformTemperature', 'platformMaxTokens'].includes(key)) {
       if (Number.isFinite(value)) profile[key] = value;
     } else if (typeof value === 'string') profile[key] = value;
   }

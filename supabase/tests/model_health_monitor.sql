@@ -164,7 +164,7 @@ begin
     raise exception 'video not blocked';
   exception when sqlstate 'PT423' then assert sqlerrm='MODEL_PAUSED'; end;
   begin
-    perform public.begin_seed_audio_job(o,u,gen_random_uuid(),'platform','generate',fp,'text',5000,'text',0.5);
+    perform public.begin_seed_audio_job(o,u,gen_random_uuid(),'platform','generate',fp,'text',5000,'text',0.30);
     raise exception 'audio not blocked';
   exception when sqlstate 'PT423' then assert sqlerrm='MODEL_PAUSED'; end;
   assert public.begin_nano3_svg_job(o||'-own',u,gen_random_uuid(),'own_key',m,1,fp,'sample',0,'2K')->>'ok'='true';

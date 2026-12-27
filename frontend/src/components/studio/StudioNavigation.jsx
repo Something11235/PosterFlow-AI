@@ -1,5 +1,7 @@
 import AccountEntry, { AccountAvatar } from "../AccountEntry";
 import { TaskButton } from "../TaskCenter";
+import ThemeButton from "../ThemeButton";
+import "./daylight.css";
 import { userCredits } from "../../lib/credits";
 import React, {useEffect,useLayoutEffect,useRef,useState} from "react";
 import PromptReferences from "../PromptReferences";
@@ -162,13 +164,14 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
       {area === "home" && <button type="button" className="studio-phone-install studio-phone-home-install" onClick={openInstall}><Download size={16} />添加到桌面</button>}
       <div className="studio-nav-divider">
         {noTopbar && <TaskButton/>}
+        <ThemeButton />
         <button type="button" className="studio-nav-toggle" onClick={() => setCollapsed(value => !value)}
           aria-label={collapsed ? '展开侧栏' : '折叠侧栏'} title={collapsed ? '展开侧栏' : '折叠侧栏'}
           aria-expanded={!collapsed} aria-controls="studio-shortcuts-navigation studio-primary-navigation studio-applications-navigation studio-community-navigation studio-secondary-navigation">
           {collapsed ? <PanelLeftOpen size={18}/> : <PanelLeftClose size={18}/>}
         </button>
       </div>
-      <div className="studio-mobile-account"><TaskButton/>{session && account?.is_admin && <button type="button" onClick={onOpenMetrics} aria-label="管理员控制台"><ChartNoAxesCombined size={19} /></button>}<AccountEntry mobile/></div>
+      <div className="studio-mobile-account"><ThemeButton/><TaskButton/>{session && account?.is_admin && <button type="button" onClick={onOpenMetrics} aria-label="管理员控制台"><ChartNoAxesCombined size={19} /></button>}<AccountEntry mobile/></div>
       <nav id="studio-shortcuts-navigation" className="studio-primary-nav" aria-label="常用入口">
         {SHORTCUTS.map(areaButton)}
       </nav>

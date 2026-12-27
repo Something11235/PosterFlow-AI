@@ -52,3 +52,12 @@
   .mp-header:has(.mp-compare) .mp-search > svg { display: none; }
   .mp-compare { padding: 0 3px; min-height: 44px; }
 }
+
+:root[data-theme="light"] {
+  .mp-menu { color-scheme: light; box-shadow: var(--pf-shadow); }
+  :is(.mp-menu button:focus-visible, .mp-search:focus-within) { outline-color: var(--color-accent); }
+  :is(.mp-close, .mp-star) { color: var(--color-text-muted); }
+  :is(.mp-tab[aria-pressed=true], .mp-tab:hover, .mp-empty button, .mp-compare) { color: var(--color-accent); }
+  .mp-row[data-selected=true] { background: var(--color-accent-dim); }
+  :is(.mp-error, .mp-star[aria-pressed=true], .mp-star:hover) { color: var(--color-gold); }
+}

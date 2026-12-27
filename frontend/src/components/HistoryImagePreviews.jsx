@@ -28,7 +28,7 @@ export async function historyPreviews(entryId, authHeaders, signal) {
   return { urls, ttl:data.url_ttl_seconds };
 }
 
-export default function HistoryImagePreviews({ entryId, count, expiresAt, authHeaders, modalRoot }) {
+export default function HistoryImagePreviews({ entryId, count, outputIndex, expiresAt, authHeaders, modalRoot }) {
   const [expanded, setExpanded] = useState(false);
   const [previews, setPreviews] = useState([]);
   const [cachedUntil, setCachedUntil] = useState(0);
@@ -45,7 +45,7 @@ export default function HistoryImagePreviews({ entryId, count, expiresAt, authHe
     setExpanded(false); setPreviews([]); setCachedUntil(0); setLoading(false); setError("");
     setSelected(null); setDownloading(""); setDownloadError("");
     return () => { scope.current += 1; request.current?.abort(); request.current = null; };
-  }, [entryId, authHeaders]);
+  }, [entryId, authHeaders, count, outputIndex]);
 
   async function load() {
     if (request.current) return;
@@ -56,9 +56,11 @@ export default function HistoryImagePreviews({ entryId, count, expiresAt, authHe
     setLoading(true); setError(""); setPreviews([]);
     try {
       const { urls, ttl } = await historyPreviews(entryId, authHeaders, controller.signal);
-      setPreviews(urls);
+      // Filtered/missing URLs could shift the requested image's index.
+      const items = outputIndex == null ? urls : urls.length === count ? urls.slice(outputIndex, outputIndex + 1) : [];
+      setPreviews(items);
       setCachedUntil(Math.min(Date.parse(expiresAt), Date.now() + Math.min(300, Math.max(1, Number(ttl) || 300)) * 1000));
-      if (!urls.length) setError("暂无可用缩略图，可能已清理或该图片没有预览；提示词仍可使用。");
+      if (!items.length) setError("暂无可用缩略图，可能已清理或该图片没有预览；提示词仍可使用。");
     } catch (reason) {
       if (timedOut && request.current === controller) setError("预览图连接超时，请稍后重试。提示词仍可使用。");
       else if (!controller.signal.aborted) setError(reason.message || "预览图暂时无法读取，请稍后重试。");
@@ -91,7 +93,7 @@ export default function HistoryImagePreviews({ entryId, count, expiresAt, authHe
 
   return <section className="mt-3 rounded-md border border-border-subtle bg-bg-primary/40 p-3" aria-label="历史图片预览">
     <button type="button" onClick={toggle} aria-expanded={expanded} className="flex min-h-10 w-full items-center justify-between gap-2 text-left text-xs text-accent">
-      <span className="inline-flex items-center gap-2"><Image size={15} />{expanded ? "收起预览图" : `查看预览图（${count}）`}</span><ChevronDown size={15} className={expanded ? "rotate-180" : ""} />
+      <span className="inline-flex items-center gap-2"><Image size={15} />{expanded ? "收起预览图" : `查看预览图（${outputIndex == null ? count : 1}）`}</span><ChevronDown size={15} className={expanded ? "rotate-180" : ""} />
     </button>
     {expanded && <div className="mt-2">
       <p className="mb-3 text-xs leading-5 text-text-muted">点击缩略图可查看原图。</p>
@@ -99,8 +101,8 @@ export default function HistoryImagePreviews({ entryId, count, expiresAt, authHe
       {error && <div role="status" className="mb-3 text-xs leading-6 text-text-muted">{error}<button type="button" disabled={loading} onClick={load} className="ml-2 inline-flex min-h-9 items-center gap-1 text-accent disabled:opacity-50"><RefreshCw size={13} />重试预览</button></div>}
       {downloadError && <p role="alert" className="mb-2 text-xs leading-5 text-error">{downloadError}</p>}
       <div className={previews.length === 1 ? "mw-single-preview" : "grid grid-cols-2 gap-2"}>{previews.map((item, index) => <article key={item.filename} className="min-w-0 space-y-2">
-        <button type="button" aria-label={`查看历史原图 ${index + 1}`} onClick={() => { setDownloadError(""); setSelected(item); }} className="block w-full rounded-md border border-border-subtle bg-bg-primary focus-visible:outline-2 focus-visible:outline-accent">
-          <img src={item.url} alt={`历史图片预览 ${index + 1}`} loading="lazy" decoding="async" crossOrigin="anonymous" referrerPolicy="no-referrer" className="aspect-square w-full rounded-md object-contain" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; setError("缩略图暂时无法读取，请重试预览。不会自动加载原图。"); }} />
+        <button type="button" aria-label={`查看历史原图 ${(outputIndex ?? index) + 1}`} onClick={() => { setDownloadError(""); setSelected(item); }} className="block w-full rounded-md border border-border-subtle bg-bg-primary focus-visible:outline-2 focus-visible:outline-accent">
+          <img src={item.url} alt={`历史图片预览 ${(outputIndex ?? index) + 1}`} loading="lazy" decoding="async" crossOrigin="anonymous" referrerPolicy="no-referrer" className="aspect-square w-full rounded-md object-contain" onLoad={event => { event.currentTarget.hidden = false; }} onError={event => { event.currentTarget.hidden = true; setError("缩略图暂时无法读取，请重试预览。不会自动加载原图。"); }} />
         </button>
         <ImageToolButton className="w-full" source={{ filename: item.filename }} />
         <button type="button" disabled={Boolean(downloading)} onClick={() => download(item.filename)} className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-md border border-border-default px-2 text-xs text-accent disabled:opacity-50">{downloading === item.filename ? <Loader2 size={13} className="animate-spin"/> : <Download size={13}/>}下载原图</button>

@@ -16,13 +16,17 @@ try:
     from backend.supabase_service import ModelPaused, SupabaseError, SupabaseGateway, is_supabase_configured
     from backend.tavern_stream import map_deltas, run_without_deltas, tavern_json
     from backend.token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
-    from backend.tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, tavern_bounds
+    from backend.tavern_pricing import (CLAUDE_CONTEXT_LIMIT, CLAUDE_MODEL, PRICING_MODEL, PRICING_VERSION,
+                                        TAVERN_MODELS, quote_tavern_credits, tavern_bounds)
+    from backend.context_tokens import count_tokens
 except ModuleNotFoundError:
     from credits import credit_amount
     from supabase_service import ModelPaused, SupabaseError, SupabaseGateway, is_supabase_configured
     from tavern_stream import map_deltas, run_without_deltas, tavern_json
     from token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
-    from tavern_pricing import PRICING_MODEL, PRICING_VERSION, quote_tavern_credits, tavern_bounds
+    from tavern_pricing import (CLAUDE_CONTEXT_LIMIT, CLAUDE_MODEL, PRICING_MODEL, PRICING_VERSION,
+                                 TAVERN_MODELS, quote_tavern_credits, tavern_bounds)
+    from context_tokens import count_tokens
 
 
 DEFAULT_ENDPOINT = "https://api.buytoken.work/v1/chat/completions"
@@ -54,7 +58,7 @@ def normalize_request_id(value):
         raise TavernPlatformError("TAVERN_INVALID_REQUEST_ID", "请提供有效的对话请求编号。", 400) from None
 
 
-def platform_settings(validate_endpoint):
+def platform_settings(validate_endpoint, selected=PRICING_MODEL):
     """Fail closed; public config never returns credentials or endpoint."""
     if os.getenv("PLATFORM_TAVERN_ENABLED", "").strip().lower() != "true":
         return None
@@ -68,7 +72,20 @@ def platform_settings(validate_endpoint):
         validate_endpoint(endpoint)
     except Exception:
         return None
-    return {"key": key, "model": model, "endpoint": endpoint}
+    if selected != PRICING_MODEL:
+        if not isinstance(selected, str) or selected not in TAVERN_MODELS:
+            return None
+        # Same server-controlled credential and endpoint as AI chat. Never
+        # send one service's key to the other's configured endpoint.
+        try:
+            from backend.ppt_routes import model_settings, PptError
+        except ModuleNotFoundError:
+            from ppt_routes import model_settings, PptError
+        try:
+            endpoint, key = model_settings(selected)
+        except PptError:
+            return None
+    return {"key": key, "model": selected, "endpoint": endpoint}
 
 
 def clean_usage(value):
@@ -81,7 +98,8 @@ def clean_usage(value):
     result = {"status": status}
     bad = False
     # Historical receipts may include independently billed writes.
-    fields = USAGE_FIELDS + (("cache_write_tokens",) if value.get("cache_write_tokens") is not None else ())
+    fields = USAGE_FIELDS + tuple(k for k in ("cache_write_tokens", "cache_write_1h_tokens")
+                                 if value.get(k) is not None)
     for field in fields:
         count = value.get(field)
         valid = type(count) is int and 0 <= count <= 2 ** 53 - 1
@@ -170,7 +188,7 @@ class TavernStore:
         except Exception:
             return False
 
-    def begin(self, user_id, request_id, kind, body, endpoint):
+    def begin(self, user_id, request_id, kind, body, endpoint, *, input_tokens=None):
         fingerprint = hashlib.sha256(json.dumps({"body": body, "kind": kind, "endpoint": endpoint,
                                                 "pricing_version": PRICING_VERSION}, sort_keys=True,
                                                ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -179,7 +197,7 @@ class TavernStore:
         # PostgreSQL text rejects NUL; leave the provider request and its
         # fingerprint untouched while making the retained copy representable.
         input_text = body["messages"][-1]["content"].replace("\x00", "\ufffd")
-        incoming, outgoing = tavern_bounds(body)
+        incoming, outgoing = tavern_bounds(body) if input_tokens is None else (input_tokens, body["max_tokens"])
         return self.rpc("begin_tavern_request_with_bounds", {"p_user_id": user_id, "p_request_id": request_id,
                         "p_fingerprint": fingerprint, "p_model": body["model"], "p_kind": kind,
                         "p_input_bound": incoming, "p_output_bound": outgoing, "p_input_text": input_text})
@@ -188,9 +206,15 @@ class TavernStore:
         # PostgreSQL text cannot represent NUL. Preserve real usage for billing
         # even when this one reply cannot be retained for later recovery.
         stored_content = None if isinstance(content, str) and "\x00" in content else content
-        return self.rpc("apply_tavern_request", {"p_user_id": user_id, "p_request_id": request_id,
-                        "p_outcome": outcome, "p_usage": clean_usage(usage), "p_response_text": stored_content,
-                        "p_error_code": error_code})
+        args = {"p_user_id": user_id, "p_request_id": request_id, "p_outcome": outcome,
+                "p_usage": clean_usage(usage), "p_response_text": stored_content, "p_error_code": error_code}
+        try:
+            return self.rpc("apply_tavern_request", args)
+        except SupabaseError as error:
+            if error.code not in {"SUPABASE_UNAVAILABLE", "SUPABASE_BAD_RESPONSE", "40001", "40P01"}:
+                raise
+            # Retry only the idempotent settlement, with the original request ID.
+            return self.rpc("apply_tavern_request", args)
 
     def get(self, user_id, request_id=None):
         return self.rpc("get_tavern_requests", {"p_user_id": user_id, "p_request_id": request_id})
@@ -226,13 +250,14 @@ def _unknown(request_id, reserved=None, status="awaiting_review"):
 
 
 def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoint, *, stream_submit, streaming):
-    settings = platform_settings(validate_endpoint)
+    model = data.get("model", PRICING_MODEL)
+    if not isinstance(model, str) or model not in TAVERN_MODELS:
+        raise TavernPlatformError("TAVERN_INVALID_MODEL", "请选择可用的酒馆模型。", 400)
+    settings = platform_settings(validate_endpoint, model)
     if not settings:
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话服务尚未启用，请使用自带 API Key 模式。", 503)
     if request.headers.get("X-Tavern-Api-Key") or request.headers.get("X-Tavern-Endpoint"):
         raise TavernPlatformError("TAVERN_PLATFORM_OVERRIDE", "平台模式不能覆盖服务 Key 或接口。", 400)
-    if data.get("model", settings["model"]) != settings["model"]:
-        raise TavernPlatformError("TAVERN_INVALID_MODEL", "平台对话服务已更新，请刷新页面后再发送。", 400)
     request_id = normalize_request_id(data.get("request_id"))
     kind = data.get("kind", "chat")
     if not isinstance(kind, str) or kind not in {"chat", "summary", "assist"}:
@@ -242,6 +267,8 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
         params.setdefault("max_tokens", 1024)
     body = build_chat_request(params)
     body["model"] = settings["model"]
+    if model != PRICING_MODEL:
+        body.pop("temperature", None)
     user = _authenticated(server)
     _rate(server, "tavern-platform-ip", request.remote_addr or "unknown", 20)
     _rate(server, "tavern-platform-user", user.id)
@@ -251,8 +278,18 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话账务服务尚未就绪。", 503) from None
     if not store.ready():
         raise TavernPlatformError("TAVERN_PLATFORM_UNAVAILABLE", "平台对话账务服务尚未就绪。", 503)
+    estimates = {}
+    if model == CLAUDE_MODEL:
+        # Reuse the same estimate for the initial hold and incremental guard.
+        # Final settlement always uses the provider's own usage report.
+        if len(request.get_data()) > 4_300_000:
+            raise TavernPlatformError("TAVERN_REQUEST_TOO_LARGE", "对话超过传输上限，请先整理记忆。", 413)
+        incoming = 128 + sum(8 + count_tokens(model, m["content"]) for m in body["messages"])
+        if incoming > CLAUDE_CONTEXT_LIMIT:
+            raise TavernPlatformError("TAVERN_REQUEST_TOO_LARGE", "对话超过 Claude 上下文，请先整理记忆。", 413)
+        estimates["input_tokens"] = incoming
     try:
-        begun = store.begin(user.id, request_id, kind, body, settings["endpoint"])
+        begun = store.begin(user.id, request_id, kind, body, settings["endpoint"], **estimates)
     except TavernPlatformError as error:
         if error.status < 500:
             raise
@@ -284,11 +321,12 @@ def platform_chat(data, server, submit_chat, build_chat_request, validate_endpoi
     if record.get("billing_status") != "held" or record.get("status") != "reserved" or reserved is None:
         raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "账务状态无效，请保留请求编号查询。", 503, True, billing_fields(record))
     work = _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit,
-                         streaming, begun.get("meter"))
+                         streaming, begun.get("meter"), **estimates)
     return work if streaming else run_without_deltas(work)
 
 
-def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit, streaming, meter_data):
+def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat, stream_submit, streaming, meter_data,
+                  *, input_tokens=None):
     delivered = []
 
     def visible(fragment):
@@ -299,15 +337,18 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
     try:
         if meter_data is not None:
             meter = TokenMeter("tavern", user.id, request_id, meter_data)
-            body = meter.start(settings["model"], body)
+            body = meter.start(settings["model"], body, input_tokens=input_tokens)
             work = stream_submit(settings["endpoint"], settings["key"], body, meter=meter)
             result = yield from map_deltas(meter.watch(work), visible if streaming else None)
             if meter.limited and result.get("finish_reason") == "length":
                 raise BudgetExhausted(result["usage"])
-        elif streaming:
-            result = yield from stream_submit(settings["endpoint"], settings["key"], body)
         else:
-            result = submit_chat(settings["endpoint"], settings["key"], body)
+            # Legacy snapshots without a meter still use the selected model's transport.
+            options = {"platform": True} if settings["model"] != PRICING_MODEL else {}
+            if streaming:
+                result = yield from stream_submit(settings["endpoint"], settings["key"], body, **options)
+            else:
+                result = submit_chat(settings["endpoint"], settings["key"], body, **options)
     except (BudgetExhausted, BudgetUnavailable) as error:
         code = "TAVERN_BALANCE_EXHAUSTED" if isinstance(error, BudgetExhausted) else "TAVERN_BUDGET_UNAVAILABLE"
         status, message = BUDGET_ERRORS[code]
@@ -328,17 +369,25 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
         raise TavernPlatformError(code, message, status,
                                   billing["status"] not in {"settled", "refunded"}, billing, usage=usage) from None
     except Exception as error:
-        # Only the provider's explicit not-submitted/rejected errors may refund.
         explicit = hasattr(error, "uncertain") and hasattr(error, "code")
         uncertain = not explicit or error.uncertain
         code = error.code if explicit else "TAVERN_RESULT_UNKNOWN"
-        usage = clean_usage(getattr(error, "usage", None)) if code == "TAVERN_RESPONSE_INVALID" else None
+        usage = clean_usage(getattr(error, "usage", None)) if (
+            code == "TAVERN_RESPONSE_INVALID" or code.startswith("TAVERN_UPSTREAM_HTTP_")) else None
+        # No output and no supplier usage. Absorb any unverified relay cost
+        # only on a positively identified gateway failure before delivery.
+        no_delivery = (meter_data is not None and not delivered and getattr(error, "no_delivery", False)
+                       and code in {"TAVERN_UPSTREAM_NO_RESPONSE", "TAVERN_UPSTREAM_HTTP_502",
+                                    "TAVERN_UPSTREAM_HTTP_503", "TAVERN_UPSTREAM_HTTP_504"}
+                       and getattr(error, "usage", None) is None)
         # A missing reply is not missing accounting evidence. The same existing
         # SQL quote/hold checks decide whether actual counts can settle; no
         # guessed tokens, extra debit, model retry or invented reply is allowed.
         has_actual_usage = quote_tavern_credits(settings["model"], usage) is not None
         rejected = code in {"TAVERN_REQUEST_REJECTED", "TAVERN_MODEL_CONTEXT_EXCEEDED", "TAVERN_PROVIDER_REQUEST_TOO_LARGE"}
         event = "completed" if has_actual_usage else "unknown" if uncertain else "rejected" if rejected else "not_submitted"
+        if no_delivery:
+            event = "rejected"
         try:
             applied = store.apply(user.id, request_id, event, **({"usage": usage, "content": None} if has_actual_usage else {}), error_code=code)
             billing = billing_fields(applied["request"])
@@ -346,6 +395,10 @@ def _fulfill_chat(store, user, request_id, settings, reserved, body, submit_chat
             raise TavernPlatformError("TAVERN_DATABASE_UNKNOWN", "请求或退款结果暂未确认，请保留请求编号查询，不要重复发送。", 503, True,
                                       _unknown(request_id, reserved), usage=usage) from None
         message = getattr(error, "message", "对话结果暂未确认，请查询请求记录。")
+        if no_delivery:
+            uncertain = billing["status"] != "refunded"
+            message = ("未收到模型回复，账单状态待确认，请查询原请求。" if uncertain
+                       else "未收到模型回复，预留积分已退回。请稍后再试。")
         if has_actual_usage:
             uncertain = billing["status"] not in {"settled", "refunded"}
             message = ("对话服务未返回有效文字，已按实际 Token 用量自动结算，无需手动核对账单。" if billing["status"] == "settled"
@@ -436,7 +489,8 @@ def register_platform_routes(bp, server):
                 or not isinstance(action, str) or action not in {"refund", "settle"}):
             raise TavernPlatformError("TAVERN_INVALID_INPUT", "请填写5–500字的核对原因，并选择退款或结算。", 400)
         usage = clean_usage(data.get("usage")) if action == "settle" else None
-        if action == "settle" and quote_tavern_credits(PRICING_MODEL, usage) is None:
+        # SQL looks up the original model and price snapshot under lock.
+        if action == "settle" and not any(quote_tavern_credits(model, usage) is not None for model in TAVERN_MODELS):
             raise TavernPlatformError("TAVERN_INVALID_USAGE", "请填写可信且完整一致的实际输入、输出、总计和缓存用量。", 400)
         value = TavernStore().rpc("resolve_tavern_request", {
             "p_actor_id": actor.id, "p_user_id": normalize_request_id(data.get("user_id")),

@@ -19,6 +19,10 @@ KLING45 = 'kling-v4.5-preview'
 HAPPYWAN_MODELS = ('happywan-prime', 'happywan')
 SEEDANCE25_FLASH_MODEL = 'seedance-2-5-flash'
 SEEDANCE25_MODELS = ('seedance-2.5', SEEDANCE25_FLASH_MODEL)
+SEEDANCE26_MODEL = 'seedance-2-6'
+SEEDANCE26_FLASH_MODEL = 'seedance-2-6-flash'
+SEEDANCE26_MODELS = (SEEDANCE26_MODEL, SEEDANCE26_FLASH_MODEL)
+SEEDANCE_OMNI_MODELS = (*SEEDANCE25_MODELS, *SEEDANCE26_MODELS)
 API = 'https://api.apimart.ai/v1'
 TASK_ID = re.compile(r'^[A-Za-z0-9_-]{8,160}$')
 ASSET_URL = re.compile(r'^asset://[A-Za-z0-9_-]{4,160}$')
@@ -83,7 +87,7 @@ def normalized_video_parameters(data):
         try:from backend.seedance20 import normalized_parameters
         except ModuleNotFoundError:from seedance20 import normalized_parameters
         return normalized_parameters(data)
-    if isinstance(data,dict) and data.get('model') in SEEDANCE25_MODELS:
+    if isinstance(data,dict) and data.get('model') in SEEDANCE_OMNI_MODELS:
         try:from backend.seedance25 import normalized_parameters
         except ModuleNotFoundError:from seedance25 import normalized_parameters
         return normalized_parameters(data)
@@ -138,7 +142,7 @@ def validate_video_references(references,parameters=None):
         try:from backend.omni_flash import validate_references
         except ModuleNotFoundError:from omni_flash import validate_references
         return validate_references(references,parameters)
-    if parameters and parameters.get('model') in SEEDANCE25_MODELS:
+    if parameters and parameters.get('model') in SEEDANCE_OMNI_MODELS:
         try:from backend.seedance25 import validate_references
         except ModuleNotFoundError:from seedance25 import validate_references
         return validate_references(references,parameters)
@@ -210,7 +214,7 @@ def video_price(body, references):
         try:from backend.seedance20 import estimate
         except ModuleNotFoundError:from seedance20 import estimate
         return estimate(body,references)['reserved']
-    if body.get('model') in SEEDANCE25_MODELS:
+    if body.get('model') in SEEDANCE_OMNI_MODELS:
         try:from backend.seedance25 import estimate
         except ModuleNotFoundError:from seedance25 import estimate
         return estimate(body,references)['reserved']
@@ -254,11 +258,11 @@ def video_payload(body, references, urls):
         raise VideoError('VIDEO_REFERENCE_INVALID','尚未取得有效素材地址。')
     if not references and not body.get('prompt') and 'draft_task_id' not in body:raise VideoError('INVALID_VIDEO_INPUT','文生视频需要填写提示词。')
     result={**body};images=[];roles=[];videos=[];audios=[]
-    if body.get('model')==SEEDANCE25_FLASH_MODEL and not references:
+    if body.get('model') in (SEEDANCE25_FLASH_MODEL,*SEEDANCE26_MODELS) and not references:
         result.pop('omni_reference_task_type',None)
     # A single ordered image array keeps @图片N stable when ordinary references
-    # and explicit frame roles are mixed. Never split that sequence in 2.5.
-    use_roles=body.get('model') in SEEDANCE25_MODELS and any(r['kind']=='image' and r.get('role') for r in references)
+    # and explicit frame roles are mixed. Never split that sequence.
+    use_roles=body.get('model') in SEEDANCE_OMNI_MODELS and any(r['kind']=='image' and r.get('role') for r in references)
     for ref,url in zip(references,urls):
         if ref['kind']=='image':
             if ref.get('role') or use_roles:roles.append({'url':url,'role':ref.get('role') or 'reference_image'})
@@ -272,7 +276,7 @@ def video_payload(body, references, urls):
 
 def video_fingerprint(body, references):
     keys=['id','kind','sha256','asset_url','role','duration_ms','width','height']
-    if body.get('model') in {MUSE_VIDEO,*SEEDANCE25_MODELS,'seedance-2.0','seedance-2.0-fast','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:keys+=['fps','codec','size']
+    if body.get('model') in {MUSE_VIDEO,*SEEDANCE_OMNI_MODELS,'seedance-2.0','seedance-2.0-fast','MiniMax-H3','MiniMax-H3-Max','wan3.0-video','flux-3-video'}:keys+=['fps','codec','size']
     if body.get('model') in {'MiniMax-H3','MiniMax-H3-Max'}:keys+=['audio_codecs']
     if body.get('model')=='wan3.0-video':keys+=['pages','has_alpha']
     stable=[{key:r[key] for key in keys if key in r} for r in references]
@@ -289,7 +293,7 @@ def video_failure(error,model=None):
     for code,pattern,message in [
         ('VIDEO_OMNI_FRAME_INVALID',r'invalid_frame_images','首尾帧参数不符合要求：尾帧必须搭配首帧，建议使用相同比例并与所选画幅一致。'),
         ('VIDEO_CONTINUATION_INVALID',r'VIDEO_CONTINUATION_INVALID|invalid_extend_from_task|extend_from_task.{0,100}(?:invalid|not.found|owner|completed)','未找到可继续使用的本人 Omni 任务，请选择已完成并结算的本型号任务，且不要同时上传参考视频。'),
-        ('VIDEO_REFERENCE_DURATION',r'DurationTooShort|DurationTooLong|(?:duration|时长).{0,80}(?:must be between|too.short|too.long|不符合)','参考音频或视频时长不符合要求：Mini 每段须为 2–15 秒，2.5 每段须为 2–30 秒；请调整时长后重新添加。'),
+        ('VIDEO_REFERENCE_DURATION',r'DurationTooShort|DurationTooLong|(?:duration|时长).{0,80}(?:must be between|too.short|too.long|不符合)','参考音频或视频时长不符合要求：Mini 每段须为 2–15 秒，2.5 和 2.6 每段须为 2–30 秒；请调整时长后重新添加。'),
         ('VIDEO_REFERENCE_RESOLUTION',r'(?:Width|Height)(?:TooSmall|TooLarge)|(?:width|height).{0,60}(?:between\s*300|6000px)|(?:aspect.ratio).{0,50}(?:invalid|range|between)','参考图片尺寸不符合要求：宽和高均须为 300–6000 像素，宽高比须为 0.4–2.5。请调整图片后重新上传。'),
         ('VIDEO_TASK_CONSTRAINT',r'TaskTypeMismatch|TaskTypeConstraint|InvalidParameter\.TaskType|(?:duration|时长).{0,80}-1','任务描述与所选创作方式或参数不匹配，请核对该模型的输入素材、画幅和时长限制。若只想参考素材生成新内容，请避免与编辑、替换、删除或续写相冲突的指令。'),
         ('VIDEO_PARAMETER_INVALID',r'InvalidParameter\.(?:Duration|Resolution)|invalid[_ .-]*(?:parameter|resolution|aspect_ratio)|(?:duration|时长).{0,80}(?:invalid|无效|必须|must)|参数.{0,30}duration','所选模型的视频参数不符合要求，请核对该模型支持的时长、画幅和清晰度；不要直接套用其他模型的参数。'),

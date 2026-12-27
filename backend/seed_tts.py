@@ -21,6 +21,7 @@ else:
 
 MODEL = "doubao-seed-tts-3.0"
 ENDPOINT = "https://voice.cn-beijing.volces.com/api/v3/text-to-speech"
+CLONE_ID = re.compile(r"(?:S_[A-Za-z0-9_-]{1,128}|PFVoice[0-9a-f]{32})")
 # Seed TTS synthesis codes, distinct from voice cloning and Seed Audio dubbing.
 # https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-language-support?lang=zh
 with Path(__file__).with_name("seed_tts_languages.json").open(encoding="utf-8") as catalog:
@@ -257,9 +258,14 @@ def _read_stream(response, deadline):
     raise ValueError()
 
 
-def synthesize(key, params, rid):
+def synthesize(key, params, rid, *, verified_clone=None):
     """One provider call, no retries. Only explicitly supported fields leave the server."""
     params = body(params)
+    # A private, verified speaker is never selectable via a platform job's body.
+    if verified_clone is not None:
+        if not isinstance(verified_clone, str) or not CLONE_ID.fullmatch(verified_clone):
+            raise MusicError("SEED_TTS_INVALID", "复刻音色编号无效。")
+        params["voice_id"] = verified_clone
     if not isinstance(key, str) or not re.fullmatch(r"[!-~]{1,4096}", key):
         raise MusicError("SEED_TTS_NOT_CONFIGURED", "语音合成服务尚未配置。", 503)
     try:

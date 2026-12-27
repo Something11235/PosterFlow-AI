@@ -45,6 +45,14 @@ class TavernPricingTests(unittest.TestCase):
         self.assertEqual(self.quote(usage(incoming=833, outgoing=0, cached=833)), "0.0001")
         self.assertEqual(self.quote(usage(incoming=834, outgoing=0, cached=834)), "0.0002")
 
+    def test_gpt_separately_billed_cache_writes_are_excluded_from_ordinary_input(self):
+        counts = {**usage(incoming=10000, outgoing=1000, cached=8000), "cache_write_tokens": 1000}
+        self.assertEqual(quote_tavern_credits("gpt-6.3-astra", counts), "0.1836")
+        self.assertEqual(quote_tavern_credits("gpt-6.2-sol", counts), "0.0918")
+        self.assertIsNone(self.quote(counts))
+        for invalid in (2001, True, -1):
+            self.assertIsNone(quote_tavern_credits("gpt-6.3-astra", {**counts, "cache_write_tokens": invalid}))
+
     def test_three_categories_are_summed_before_one_rounding_step(self):
         # 1 uncached + 1 cached + 1 output costs 0.00003012 before rounding.
         # Rounding each category first would incorrectly charge 0.0003.

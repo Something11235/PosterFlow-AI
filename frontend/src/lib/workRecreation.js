@@ -3,8 +3,7 @@ import { workParameters } from "./localWorkMedia.js";
 import { buildMusicParameters, musicFromProfile, musicModelConfig } from "./music.js";
 import { musicHistorySnapshot, musicSnapshotFields, restoreCommunityMusic } from "./musicHistory.js";
 import { buildAudioOperationParameters, musicOperations } from "./musicReferences.js";
-import { defaultSeedance25 } from "./seedance25.js";
-import { buildVideoParameters, defaultVideoForModel, restoreCommunityVideo } from "./video.js";
+import { buildVideoParameters, defaultVideoForModel, initialVideoValues, restoreCommunityVideo } from "./video.js";
 
 const unavailable = "原模型与当前服务不匹配，已填入文字，请重新确认模型与参数。";
 const missing = "原参数未记录，已填入文字，请核对后生成。";
@@ -48,7 +47,7 @@ export function videoWorkDraft(entry, profile) {
   const prompt = entry.prompt || p.prompt || "";
   const current = profile.mode === "own_key" && profile.model;
   if (!model || defaultVideoForModel(model).model !== model || (current && current !== model)) {
-    const base = current && defaultVideoForModel(current).model === current ? defaultVideoForModel(current) : defaultSeedance25();
+    const base = initialVideoValues(profile);
     return { values: { ...base, prompt }, notice: model ? unavailable : missing };
   }
   const values = restoreCommunityVideo({ parameters: {

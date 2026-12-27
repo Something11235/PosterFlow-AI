@@ -3,7 +3,9 @@ import {MODEL_BADGE_OPTIONS} from './modelBadgeCatalog.js';
 import {parseModelOrder} from './modelOrder.js';
 import {isHappyWan} from './happywan.js';
 import {isMidjourney} from './provider.js';
+import {isSeedance26} from './seedance25.js';
 import {SEED_TTS_MODEL} from './audioModels.js';
+import {CLAUDE_OPUS} from './textModels.js';
 
 export const BADGE_LABELS = {
   '': '无', new: 'NEW', hot: 'HOT', healthy: '正常', down: '服务异常', unavailable: '暂不可用',
@@ -16,8 +18,9 @@ export function visibleModelBadge(tag, billingMode = 'platform') {
     typeof tag === 'string' && Object.hasOwn(BADGE_LABELS, tag) ? tag : '';
 }
 function defaultBadge(id) {
+  if (id === CLAUDE_OPUS) return 'new';
   if (id.startsWith('gpt-image-2.6-') || id === 'seedance-2-5-flash') return 'hot';
-  if (isMidjourney(id) || id === 'muse-video-2-ext' || id === 'kling-v4.5-preview' || id === 'gemini-nano-banana-3' || id === 'seed-audio-1.5' || id === SEED_TTS_MODEL || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
+  if (isMidjourney(id) || isSeedance26(id) || id === 'muse-video-2-ext' || id === 'kling-v4.5-preview' || id === 'gemini-nano-banana-3' || id === 'seed-audio-1.5' || id === SEED_TTS_MODEL || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
   return '';
 }
 export const DEFAULT_MODEL_BADGES = Object.fromEntries(MODEL_BADGE_OPTIONS.map(({ value }) => [value, defaultBadge(value)]));

@@ -69,3 +69,16 @@
 @media (pointer: coarse) {
   .cc-tour-card button { min-height: 44px; }
 }
+
+:root[data-theme="light"] {
+  .cc-tour { color:var(--color-text-primary); color-scheme:light; }
+  .cc-tour:has(.cc-tour-highlight[hidden]) { background:var(--pf-overlay); }
+  .cc-tour-highlight { border-color:var(--color-accent); box-shadow:0 0 0 220vmax var(--pf-overlay); }
+  .cc-tour-card { background:var(--color-bg-secondary); border-color:var(--color-border-subtle); box-shadow:var(--pf-shadow); }
+  .cc-tour-card header > span { color:var(--color-accent); }
+  .cc-tour-card button:focus-visible { outline-color:var(--color-accent); }
+  .cc-tour-card :is(p,b,.cc-tour-skip,.cc-tour-prev) { color:var(--color-text-secondary); }
+  .cc-tour-card :is(.cc-tour-skip,.cc-tour-prev):hover { color:var(--color-accent); background:var(--color-bg-hover); }
+  .cc-tour-card .cc-tour-next { background:var(--color-accent); border-color:var(--color-accent); }
+  .cc-tour-card .cc-tour-next:hover { background:var(--color-accent-hover); }
+}

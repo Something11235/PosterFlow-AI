@@ -25,12 +25,24 @@
       #pf-start [data-retry], html[data-boot="failed"] #pf-start [data-loading] { display: none; }
       html[data-boot="failed"] #pf-start [data-retry] { display: block; }
       html[data-boot] body { margin: 0; background: #090d14; }
+      html[data-theme="light"], html[data-theme="light"][data-boot] body,
+      html[data-theme="light"] #pf-start { background: #f1f5fa; color: #354963; }
+      html[data-theme="light"] #pf-start strong { color: #14243c; }
+      html[data-theme="light"] #pf-start :is(a, sup) { color: #235dd3; }
+      html[data-theme="light"] #pf-start button { background: #235dd3; color: white; outline-color: #235dd3; }
     </style>
     <script>
       // The entry module and its static imports may never execute. Keep this
       // recovery path independent of React, stylesheets, account and task APIs.
       (() => {
         const page = document.documentElement;
+        // Paint the saved theme before waiting for the application bundle.
+        try {
+          if (localStorage.getItem("posterflow.theme.v1") === "light") {
+            page.dataset.theme = "light";
+            document.querySelector('meta[name="theme-color"]').content = "#f1f5fa";
+          }
+        } catch { /* Storage may be disabled. */ }
         const retry = "posterflow.boot.retried";
         const chunkRetry = "posterflow.workspace.retried";
         const failedAssets = new WeakSet();

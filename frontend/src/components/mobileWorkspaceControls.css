@@ -61,3 +61,13 @@
   .ppt-columns:not([data-mobile-tool=pages]) :is(.ppt-thumbnails, .ppt-jump-page),
   .ppt-columns:not([data-mobile-tool=edit]) .ppt-edit { display: none; }
 }
+
+:root[data-theme="light"] {
+  .cc-sheet-model { color: var(--color-text-secondary); }
+  .cc-sheet-model select {
+    background: var(--color-bg-secondary); color: var(--color-text-primary); border-color: var(--color-border-default);
+  }
+  @media (max-width: 767px) {
+    .studio-app .studio-image-workspace .mobile-image-submit { box-shadow: 0 3px 12px #21477430; }
+  }
+}

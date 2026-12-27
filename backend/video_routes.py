@@ -17,6 +17,7 @@ try:
         video_payload, video_fingerprint, video_price, video_request, normalize_video_task, submit_video, video_endpoints, API)
     from backend import video_provider
     from backend.supplier_prices import supplier_prices
+    from backend.video_timings import VideoTimingCache
     from backend import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3, happywan, kling45, muse_video
 except ModuleNotFoundError:
     from music_provider import MusicError
@@ -26,14 +27,15 @@ except ModuleNotFoundError:
         video_payload, video_fingerprint, video_price, video_request, normalize_video_task, submit_video, video_endpoints, API)
     import video_provider
     from supplier_prices import supplier_prices
+    from video_timings import VideoTimingCache
     import seedance25, seedance20, omni_flash, minimax_h3, wan30, flux3, happywan, kling45, muse_video
 
-VIDEO_MODELS = (muse_video.MODEL, kling45.MODEL, *happywan.MODELS, MODEL, *seedance25.MODELS,
+VIDEO_MODELS = (*seedance25.MODELS26, muse_video.MODEL, kling45.MODEL, *happywan.MODELS, MODEL, *video_provider.SEEDANCE25_MODELS,
                 seedance20.MODEL, seedance20.FAST_MODEL, omni_flash.MODEL, minimax_h3.MODEL, minimax_h3.MAX_MODEL,
                 wan30.MODEL, flux3.MODEL)
 FIELDS = ('request_id','billing_mode','operation','model','provider_task_id','status','billing_status',
           'resolution','requested_duration','reference_duration_ms','unit_credit_cost','estimated_credits',
-          'reserved_credits','charged_credits','generated_count','error_code','created_at','asset_results','is_draft','pricing_profile')
+          'reserved_credits','charged_credits','generated_count','error_code','created_at','settled_at','asset_results','is_draft','pricing_profile')
 META = ('id','kind','sha256','asset_url','role','duration_ms','width','height')
 
 
@@ -83,6 +85,10 @@ class VideoStore:
         return self.rpc('apply_seedance25_job',{'p_owner':owner,'p_request_id':request_id,'p_event':event,
             'p_task_id':task_id,'p_error_code':error_code,'p_assets':assets or [],'p_cost_usd':str(cost) if cost is not None else None,'p_tokens':tokens})
 
+    def apply26(self,owner,request_id,event,task_id=None,error_code=None,assets=None,cost=None,tokens=None):
+        return self.rpc('apply_seedance26_job',{'p_owner':owner,'p_request_id':request_id,'p_event':event,
+            'p_task_id':task_id,'p_error_code':error_code,'p_assets':assets or [],'p_cost_usd':str(cost) if cost is not None else None,'p_tokens':tokens})
+
     def apply20(self,owner,request_id,event,task_id=None,error_code=None,assets=None,cost=None,tokens=None,model=seedance20.MODEL):
         return self.rpc('apply_seedance20_fast_job' if model==seedance20.FAST_MODEL else 'apply_seedance20_job',{'p_owner':owner,'p_request_id':request_id,'p_event':event,
             'p_task_id':task_id,'p_error_code':error_code,'p_assets':assets or [],'p_cost_usd':str(cost) if cost is not None else None,'p_tokens':tokens})
@@ -123,6 +129,7 @@ class VideoStore:
 
 def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_service):
     bp = Blueprint('video',__name__,url_prefix='/api/video')
+    timings = VideoTimingCache(VIDEO_MODELS)
 
     @bp.after_request
     def private(response):
@@ -204,7 +211,12 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         return model
 
     def references(raw,owner,store,model=MODEL):
-        max_references=sum(happywan.COUNTS.values()) if model in happywan.MODELS else {seedance25.MODEL:50,seedance25.FLASH_MODEL:20,wan30.MODEL:21,kling45.MODEL:2,muse_video.MODEL:muse_video.MAX_IMAGES}.get(model,15)
+        if model in seedance25.MODELS:
+            max_references=sum(seedance25.reference_limits(model).values())
+        elif model in happywan.MODELS:
+            max_references=sum(happywan.COUNTS.values())
+        else:
+            max_references={wan30.MODEL:21,kling45.MODEL:2,muse_video.MODEL:muse_video.MAX_IMAGES}.get(model,15)
         if not isinstance(raw,list) or len(raw)>max_references:raise VideoError('VIDEO_REFERENCE_COUNT','参考素材数量超出当前模型限制。')
         approved=None;result=[]
         for item in raw:
@@ -251,7 +263,7 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
         params=normalized_video_parameters(raw['parameters']) if operation=='generate' else {}
         model=params.get('model',model_header())
         newer=model in seedance25.MODELS
-        flash=model==seedance25.FLASH_MODEL
+        flash25=model==seedance25.FLASH_MODEL
         standard=model in seedance20.MODELS
         omni=model==omni_flash.MODEL
         h3=model in minimax_h3.MODELS
@@ -286,7 +298,11 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
             for i,value in enumerate(values):
                 other_model=value.get('model')
                 between_happywan_versions=happy and other_model in happywan.MODELS
-                if not value.get('asset_url') and other_model!=model and not between_happywan_versions and (muse or happy or flash or other_model in (*happywan.MODELS,seedance25.FLASH_MODEL)):
+                seedance_media=model in seedance25.EXPANDED_MEDIA_MODELS
+                other_seedance_media=other_model in seedance25.EXPANDED_MEDIA_MODELS
+                if value.get('asset_url') or other_model==model or between_happywan_versions or (seedance_media and other_seedance_media):
+                    continue
+                if muse or happy or seedance_media or other_seedance_media or other_model in happywan.MODELS:
                     values[i]=reference_service.revalidate(value,model)
         if happy:
             happywan.validate_references(values,params)
@@ -318,14 +334,17 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
             'asset_type':values[0]['kind'].title(),'assets':[{'url':media_urls[0],'name':'素材 '+values[0]['id'][:20]}]}
         reservation_params=params if operation=='generate' or not cost_based else {'model':model}
         begin_rpc='begin_flux3_job' if flux else 'begin_wan30_job' if wan else 'begin_minimax_h3_max_job' if model==minimax_h3.MAX_MODEL else 'begin_minimax_h3_job' if h3 else 'begin_omni_flash_job' if omni else 'begin_seedance25_job_v2' if newer else 'begin_seedance20_fast_job' if model==seedance20.FAST_MODEL else 'begin_seedance20_job' if standard else 'begin_seedance_mini_job'
-        if flash:begin_rpc='begin_seedance25_flash_job'
+        if model in seedance25.MODELS26:begin_rpc='begin_seedance26_job'
+        elif flash25:begin_rpc='begin_seedance25_flash_job'
         elif muse:begin_rpc='begin_muse_video_job'
         elif kling:begin_rpc='begin_kling45_job'
         elif happy:begin_rpc='begin_happywan_job'
         g.video_submission_phase='reservation'
         reserved=store.rpc(begin_rpc,{'p_owner':owner,'p_user_id':user_id,'p_request_id':rid,'p_mode':mode,
             'p_operation':operation,'p_fingerprint':fingerprint,'p_parameters':reservation_params,'p_references':metadata(values,model)})
-        if muse:
+        if model in seedance25.MODELS26:
+            apply=store.apply26
+        elif muse:
             apply = store.apply_muse_video
         elif kling:
             apply=store.apply_kling45
@@ -343,11 +362,12 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
                 task=submit_video(key,payload,**provider)
             else:
                 review_path='/seedance2/private-avatar'
-                if flash:
+                if model in seedance25.EXPANDED_MEDIA_MODELS:
                     payload['model']=model
+                if flash25:
                     review_path+='/assets'
                 data=video_request('POST',review_path,key,payload).get('data')
-                if flash and isinstance(data,list) and len(data)==1:data=data[0]
+                if model in seedance25.EXPANDED_MEDIA_MODELS and isinstance(data,list) and len(data)==1:data=data[0]
                 task=(data.get('id') or data.get('task_id')) if isinstance(data,dict) else None
                 if not isinstance(task,str) or not TASK_ID.fullmatch(task):
                     raise VideoError('VIDEO_SUBMISSION_UNKNOWN','素材审核提交结果待确认，请保留原编号。',502,True)
@@ -360,11 +380,14 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
 
     @bp.get('/config')
     def config():
-        return jsonify(success=True,model=MODEL,platform_configured=bool(os.getenv('APIMART_VIDEO_API_KEY','').strip()) and is_supabase_configured(),
+        timings.warm()
+        rates = supplier_prices().get('video', {})
+        return jsonify(success=True,model=seedance25.MODEL26,platform_configured=bool(os.getenv('APIMART_VIDEO_API_KEY','').strip()) and is_supabase_configured(),
             database_configured=is_supabase_configured(),references_configured=reference_service.available,
-            seedance_mini_pricing=video_provider.MINI_PROFILE,video_rates=supplier_prices().get('video',{}),
+            seedance_mini_pricing=video_provider.MINI_PROFILE,video_rates=rates,video_timings=timings.read(),
             billable_references=['video'],reference_retention_hours=12,media_retention_hours=72,
             muse_video_pricing=muse_video.PROFILE, kling45_pricing=kling45.PROFILE, models=VIDEO_MODELS,
+            seedance26_pricing=seedance25.PROFILE26,seedance26_flash_pricing=seedance25.FLASH_PROFILE26,
             seedance25_pricing=seedance25.PROFILE,seedance25_flash_pricing=seedance25.FLASH_PROFILE,seedance20_pricing=seedance20.PROFILE,seedance20_fast_pricing=seedance20.FAST_PROFILE,omni_flash_pricing=omni_flash.PROFILE,minimax_h3_pricing=minimax_h3.PROFILE,minimax_h3_max_pricing=minimax_h3.MAX_PROFILE,wan30_pricing=wan30.PROFILE,flux3_pricing=flux3.PROFILE,happywan_pricing=happywan.PROFILE)
 
     @bp.post('/references/uploads')
@@ -430,6 +453,8 @@ def create_video_blueprint(require_user, rate_limit, allowed_origins, reference_
             tokens=tokens if type(tokens) is int and 0<=tokens<=1000000000 else None
             if job['model']==MODEL:
                 apply_cost=store.apply
+            elif job['model'] in seedance25.MODELS26:
+                apply_cost=store.apply26
             elif job['model'] == muse_video.MODEL:
                 apply_cost = store.apply_muse_video
             elif job['model']==kling45.MODEL:

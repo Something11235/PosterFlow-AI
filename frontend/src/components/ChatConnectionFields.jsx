@@ -22,6 +22,8 @@ export default function ChatConnectionFields({ area, draft, update, guest, disab
     <RememberService guest={guest} disabled={disabled} checked={Boolean(draft.remember)} onChange={remember => update({ remember })}/>
     <p className="pf-service-note">{tavern
       ? "角色设定和对话上下文将经本站转发至所填接口。API Key 不会写入角色卡或聊天记录。"
-      : "消息、对话上下文及附件摘录将经本站转发到你填写的中转站。"}费用由服务商收取，不扣平台积分。</p>
+      : area === "codeVideo"
+        ? "创作要求、图片、脚本文本和节拍信息会发给所选服务商。修改或修复时也会发送当前源码。音乐原件留在本机。"
+        : "消息、对话上下文及附件摘录将经本站转发到你填写的中转站。"}费用由服务商收取，不扣平台积分。</p>
   </div>;
 }

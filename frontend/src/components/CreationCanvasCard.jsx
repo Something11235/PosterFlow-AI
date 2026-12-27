@@ -12,6 +12,7 @@ import CanvasNodeParameters from "./CanvasNodeParameters";
 import CanvasImageChoices from "./CanvasImageChoices";
 import CanvasReferenceContent from "./CanvasReferenceContent";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
+import VideoProgress from "./studio/VideoProgress";
 import ModelPicker from "./ModelPicker";
 import WebReference from "./WebReference";
 
@@ -54,6 +55,7 @@ export default function CreationCanvasCard({
   const audioItem=audioOutputs.find(item=>item.index===node.outputIndex)||audioOutputs[0];
   const isPending = node.run?.status === "pending";
   const isPreparing = isPending && node.run.phase === "preparing";
+  const pendingText = node.type === "video" && node.run?.message || "等待原任务结果";
   const isFailed = node.run?.status === "failed";
   const hasMedia = Boolean(media && media !== badMedia);
   const hasOutput = Boolean((node.run ? node.run.status === "completed" : true) && (node.assetId || media));
@@ -108,9 +110,10 @@ export default function CreationCanvasCard({
         <span>{isPending || isFailed ? node.run.message || "任务待确认" : node.run?.outputs?.length ? node.run.outputs.length + " 个结果文件" : speech ? node.audioValues?.prompt?.trim()?.slice(0,48) || (inputs.length ? "已连接提示词，点击选择音色" : "输入朗读文本或连接提示词") : "设置配声、翻配或分轨"}</span>
       </button>
       : quote?.upload ? <div className="cc-upload-progress"><ReferenceUploadProgress progress={quote.upload} /></div>
+      : quote?.videoProgress ? <div className="cc-video-progress"><VideoProgress key={node.run.requestId} {...quote.videoProgress} compact /></div>
       : hasMedia && !staleFrame ? displayMedia : <div className={`cc-placeholder cc-placeholder-${node.type}`}>
         {isPending || working ? <LoaderCircle className="cc-spin" size={21} /> : isFailed ? <CircleAlert size={21} /> : node.type === "video" ? <Film size={24} /> : node.type === "frame" ? <ScanLine size={25} /> : <Aperture size={24} />}
-        <span>{staleFrame ? "视频已变化，请重新取帧" : badMedia && badMedia === media ? "素材暂时无法预览" : isPreparing ? "准备素材中" : isPending ? "等待原任务结果" : isFailed ? node.run?.message || "生成未完成" : node.type === "video" ? "视频预览" : node.type === "image" ? "分镜预览" : "视频末帧"}</span>
+        <span>{staleFrame ? "视频已变化，请重新取帧" : badMedia && badMedia === media ? "素材暂时无法预览" : isPreparing ? "准备素材中" : isPending ? pendingText : isFailed ? node.run?.message || "生成未完成" : node.type === "video" ? "视频预览" : node.type === "image" ? "分镜预览" : "视频末帧"}</span>
       </div>}
       <CanvasImageChoices node={node} onEdit={onEdit}/>
       {hasMedia && !staleFrame && (node.type === "image" || node.type === "frame" || (node.type === "reference" && (node.assetKind || "image") === "image")) &&

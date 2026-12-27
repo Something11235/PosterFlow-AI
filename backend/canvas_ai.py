@@ -34,7 +34,7 @@ except ModuleNotFoundError:
     from token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
 
 
-MODEL_ORDER = (DEFAULT_MODEL, "gpt-6.2-sol", "deepseek-v4.1-flash")
+MODEL_ORDER = (DEFAULT_MODEL, "gpt-6.2-sol", "claude-opus-5-6", "deepseek-v4.1-flash")
 CANVAS_TEXT_SECONDS = 250  # Remaining function time is available for committing the result.
 FALLBACK_REASONS = {"TAVERN_MODEL_TIMEOUT": "timeout", "TAVERN_MODEL_UNAVAILABLE": "unavailable"}
 MAX_SHOTS = 16
@@ -305,8 +305,11 @@ def generate_text(kind, payload, endpoint, key, messages, output_bound, deadline
             except SupabaseError:
                 break
             if (not isinstance(state, dict) or state.get("ok") is not True
-                    or not isinstance(state.get("models"), dict) or state["models"].get(model) == "paused"):
+                    or not isinstance(state.get("models"), dict)):
                 break
+            if state["models"].get(model) == "paused":
+                attempts.append({"model": model, "outcome": "unavailable"})
+                continue
         now = time.monotonic()
         if now >= deadline:
             break
@@ -328,7 +331,7 @@ def generate_text(kind, payload, endpoint, key, messages, output_bound, deadline
 
             def invoke(options):
                 return provider_reply(
-                    endpoint, key, options, attempt_deadline, usage_reader=ppt_usage, model_fallback=True,
+                    endpoint, key, options, attempt_deadline, usage_reader=ppt_usage, model_fallback=True, platform=True,
                     **({"responses_reader": chat_search.read_response} if search else {}),
                     **({"structured": True} if vision or meter is not None else {}),
                     **({"meter": meter} if meter is not None else {}),

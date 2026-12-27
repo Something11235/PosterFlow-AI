@@ -11,7 +11,7 @@ import {HAPPYWAN_PRIME, isHappyWan} from '../../lib/happywan';
 import { MINIMAX_H3_MAX, isMinimaxH3 } from '../../lib/minimaxH3';
 import CommunityPublishButton from "../community/CommunityPublishButton";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, ArrowUpRight, Film, LoaderCircle, Paperclip, Plus, RefreshCw, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
+import { AudioLines, ArrowUpRight, CodeXml, Film, LoaderCircle, Paperclip, Plus, RefreshCw, Settings2, ShieldCheck, Trash2 } from 'lucide-react';
 import { setVideoFrameRole, buildVideoParameters, uploadVideoReference, videoApi, videoFile, videoQuote, videoReferenceInput, videoShouldPoll, videoStatus } from '../../lib/video';
 import { VIDEO_MODELS } from '../../lib/studioCatalog';
 import ModelPicker from '../ModelPicker';
@@ -19,12 +19,14 @@ import { recordModelUse } from '../../lib/modelChoices.js';
 import { mergeVideoJobs as merge, videoJobTitle, videoSubmissionFailure } from '../../lib/videoJobs';
 import { defaultVideoForModel } from '../../lib/video';
 import { captureDeliveredMedia, isHistoricalMediaQuery, workParameters } from '../../lib/localWorkMedia';
-import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, defaultSeedance25, seedance25DraftAvailable, seedance25AutoVideo, seedance25EffectiveValues } from '../../lib/seedance25';
+import { SEEDANCE26, SEEDANCE25, isSeedance26, isSeedanceFlash, isSeedanceOmni, defaultSeedance25, seedance25DraftAvailable, seedance25AutoVideo, seedance25EffectiveValues } from '../../lib/seedance25';
 import { isSeedance20 } from '../../lib/seedance20';
 import { userCredits } from '../../lib/credits';
 import { remapVideoMentions,videoMentionError,videoMentions } from '../../lib/videoMentions';
 import VideoPromptEditor from './VideoPromptEditor';
 import VideoGenerationControls from './VideoGenerationControls';
+import VideoProgress from './VideoProgress';
+import { needsVideoResult } from '../../lib/videoProgress.js';
 import {startVisibleTaskPolling} from '../../lib/taskPolling.js';
 import { OMNI_FLASH, defaultOmniFlash } from '../../lib/omniFlash';
 import OmniFlashControls, { OmniTaskControls } from './OmniFlashControls';
@@ -33,10 +35,34 @@ import { freshMediaJobs } from '../../lib/mediaCenter.js';
 import { useMediaTasks } from './useMediaTasks.js';
 import './video.css';
 
+const CodeVideo = React.lazy(() => import('../codeVideo/CodeVideo.jsx'));
+const wantsCodeVideo = () => new URLSearchParams(window.location.search).get('videoMode') === 'code';
+
 function Field({label,children,hint}) { return <label className="studio-field"><span>{label}</span>{React.cloneElement(children,{'aria-label':label})}{hint && <small>{hint}</small>}</label>; }
 function Check({label,value,onChange}) { return <label className="music-check"><input type="checkbox" checked={value} onChange={e=>onChange(e.target.checked)} />{label}</label>; }
 
 export default function VideoWorkspace({active,videoPricing,identity,authHeaders,session,account,onLogin,onAccountRefresh,values,onChange,onTaskActivity,onConnectionChange,onScoreVideo,remixId,onMediaDraft}) {
+  const [codeMode, setCodeMode] = useState(wantsCodeVideo);
+  const [visited, setVisited] = useState(wantsCodeVideo);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeDraft, setCodeDraft] = useState(false);
+  const switchMode = useCallback(code => {
+    setCodeMode(code);
+    if (code) setVisited(true);
+    const url = new URL(window.location.href);
+    if (code) url.searchParams.set('videoMode', 'code');
+    else url.searchParams.delete('videoMode');
+    window.history.replaceState(window.history.state, '', url);
+  }, []);
+  useEffect(() => {
+    const restore = () => {
+      const code = wantsCodeVideo();
+      setCodeMode(code);
+      if (code) setVisited(true);
+    };
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
   const profile = useProfile(identity, 'video');
   const {mode, key = '', endpoint = '', queryTemplate = ''} = profile;
   const { config } = videoPricing;
@@ -54,11 +80,12 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
   const filesRef=useRef(null),pending=useRef(new Map()),uploads=useRef(new Map()),queryRef=useRef(null),lastQueried=useRef(new Map());
   const submissionDetails=useRef(new Map());
   const hasDraft = Boolean(rawItems.length || url || filename || values.prompt || values.link_url || values.continue_request_id || values.draft_request_id);
-  useEffect(() => { onMediaDraft?.("video", hasDraft); }, [onMediaDraft, hasDraft]);
+  useEffect(() => { onMediaDraft?.("video", hasDraft || codeDraft || codeBusy); }, [onMediaDraft, hasDraft, codeDraft, codeBusy]);
   const lastRemix = useRef(null);
   useEffect(() => {
     if (!remixId || remixId === lastRemix.current) return;
     lastRemix.current = remixId;
+    switchMode(false);
     for (const upload of uploads.current.values()) {
       upload.controller.abort();
       clearTimeout(upload.timer);
@@ -67,14 +94,14 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
     uploads.current.clear();
     previousItems.current = {scope:'',items:[]};
     setItems([]); setFilename(''); setUrl('');
-  }, [remixId]);
+  }, [remixId, switchMode]);
   const scope=`${identity}:${mode}:${key}:${endpoint}:${queryTemplate}`,scopeRef=useRef(scope),jobsRef=useRef(jobs);jobsRef.current=jobs;
   const connection=useMemo(()=>({mode,key,endpoint,queryTemplate,authHeaders}),[mode,key,endpoint,queryTemplate,authHeaders]);
   useEffect(() => {
     onConnectionChange?.({ mode, key, endpoint, queryTemplate, model: values.model });
   }, [mode, key, endpoint, queryTemplate, values.model, onConnectionChange]);
   const options={...connection,model:values.model};
-  const newer=isSeedance25(values.model),flash=values.model===SEEDANCE25_FLASH,flux=values.model===FLUX3;
+  const newer=isSeedanceOmni(values.model),seedance26=isSeedance26(values.model),flash=isSeedanceFlash(values.model),flux=values.model===FLUX3;
   const final=(values.model===SEEDANCE25 || flux) && values.workflow==='final';
   const omni=values.model===OMNI_FLASH,h3=isMinimaxH3(values.model),h3Max=values.model===MINIMAX_H3_MAX,wan=values.model===WAN30;
   const happy=isHappyWan(values.model), supportsMentions=newer || wan || happy;
@@ -141,18 +168,19 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
   const refresh=useCallback(async (rid,model)=>{
     if(!rid || queryRef.current)return '已有任务正在查询，请稍后刷新状态。';
     const c=new AbortController();queryRef.current=c;setQuerying(true);lastQueried.current.set(rid,Date.now());
+    const job=jobsRef.current.find(item=>item.request_id===rid);
+    const checkedDelivery=job?.status==='completed' && ['settled','not_applicable'].includes(job.billing_status);
     try {
-      const job=jobsRef.current.find(item=>item.request_id===rid);
       const d=await videoApi('/tasks/'+encodeURIComponent(rid),{...connection,model:job?.model || model,signal:c.signal});
       if(c.signal.aborted)return;
       captureDeliveredMedia(identity,'video',d,submissionDetails.current.get(rid),isHistoricalMediaQuery(job));
-      setJobs(p=>merge(p,[d.job]));setResults(p=>({...p,[rid]:d}));
+      setJobs(p=>merge(p,[d.job]));setResults(p=>({...p,[rid]:{...d,checkedDelivery}}));
       if(d.warning)setMessage(d.warning);
       if(d.job.operation==='asset_review' && d.job.status==='completed')setAssets(p=>[...new Map([...p,...(d.job.asset_results || [])].map(a=>[a.asset_url,a])).values()]);
       if(d.credit_balance!=null)onAccountRefresh();
     }catch(e){
       if(!c.signal.aborted){
-        setResults(p=>({...p,[rid]:{...p[rid],queryError:e.message}}));
+        setResults(p=>({...p,[rid]:{...p[rid],checkedDelivery,queryError:e.message}}));
         return '视频任务查询未完成，请核对服务设置后重试。';
       }
     }
@@ -161,7 +189,7 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
   const { rememberDraft, outputRef, editorRef } = useMediaTasks({
     remixId, type: "video", active, scope, mode, jobs: liveScope ? jobs : [], errors: results, references: rawItems,
     ready: liveScope && canUse && (mode === "platform" || Boolean(key)), busy: busy || uploading,
-    select: setSelected, query: refresh,
+    select: id => { switchMode(false); setSelected(id); }, query: refresh,
     restore: draft => { onChange(draft); setMessage("已恢复视频参数，请核对后生成。"); },
   });
   useEffect(()=>{
@@ -174,7 +202,9 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
       return true;
     });
   },[identity,hasPending,refresh]);
-  useEffect(()=>{if(active && current?.provider_task_id && !results[selected])refresh(selected);},[active,current?.provider_task_id,selected,results,refresh]);
+  useEffect(()=>{
+    if(active && !querying && needsVideoResult(current, result))refresh(selected);
+  },[active,current,result,querying,selected,refresh]);
 
   function readyToAdd(){
     if(!canUse){setMessage('请先登录并完成邮箱验证后添加素材。');if(!session)onLogin();return false;}
@@ -189,7 +219,7 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
       let kind;try{kind=videoFile(file,values.model);}catch(e){setMessage(e.message);continue;}
       if(muse && imageBytes+file.size>MUSE_IMAGE_BYTES){setMessage('Muse Video 图片合计不能超过 11 MB。');continue;}
       imageBytes+=file.size;
-      if(uploads.current.size>=referenceLimit){setMessage(muse?'最多添加 '+referenceLimit+' 张图片。':kling?'最多添加首帧和尾帧各一张。':happy?'HappyWan 最多 50 张图片、10 段视频、10 段音频。':flash?'Seedance 2.5 Flash 最多 10 张图片、5 段视频、5 段音频。':flux?'FLUX 最多 10 张关键帧或 1 段 MP4。':wan?'Wan 最多保留 21 份素材。':omni?'Omni 最多 10 张图片和 1 段视频。':newer?'本次最多保留 50 份素材。':'本次最多保留 15 份素材。');break;}
+      if(uploads.current.size>=referenceLimit){setMessage(muse?'最多添加 '+referenceLimit+' 张图片。':kling?'最多添加首帧和尾帧各一张。':happy?'HappyWan 最多 50 张图片、10 段视频、10 段音频。':flash?'当前型号最多 10 张图片、5 段视频、5 段音频。':flux?'FLUX 最多 10 张关键帧或 1 段 MP4。':wan?'Wan 最多保留 21 份素材。':omni?'Omni 最多 10 张图片和 1 段视频。':newer?'本次最多保留 50 份素材。':'本次最多保留 15 份素材。');break;}
       const id=crypto.randomUUID(),controller=new AbortController(),localUrl=URL.createObjectURL(file);
       added=true;
       const timer=setTimeout(()=>controller.abort(),180000);uploads.current.set(id,{controller,url:localUrl,timer});
@@ -281,6 +311,19 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
   const rateNote = <>先预留积分，成功后按实际费用结算，向上取到 0.5 积分，多退少补。{muse?'按输出时长预估，固定 720P，自动生成声音。':kling?'按清晰度与输出秒数计费，原生声音无需另选。':happy?(values.model===HAPPYWAN_PRIME?'Prime 按输出和参考视频各自的秒价计费，图片与参考音频不收费。':'Standard 按输出与参考视频的总时长计费，图片与参考音频不收费。'):flux?'普通生成与视频续写使用不同秒价，只按请求生成秒数预估；草稿转正式片再次按正式价格收费，草稿费用不抵扣。':wan?'只按参考视频时长加生成时长计费；图片、参考音频、文档和网页不增加计费时长，关闭声音也不改变单价。':h3Max?'参考视频按独立秒价计费；前 2 张参考图免费，超过部分按张计费；参考音频免费。':h3?'参考视频时长计费；前 5 张参考图免费，超过部分按张计费；参考音频不另计时长。':omni?'图片、视频和提示词的输入用量均可能影响最终费用。':'参考音频与图片不额外计算时长。'}</>;
 
   return <div className="studio-page music-workspace video-workspace" hidden={!active}>
+    <div className="video-mode-bar">
+      <div role="group" aria-label="视频创作方式" className="video-mode-switch">
+        <button type="button" onClick={()=>switchMode(false)} aria-pressed={!codeMode}><Film size={17}/>模型视频</button>
+        <button type="button" onClick={()=>switchMode(true)} aria-pressed={codeMode}><CodeXml size={18}/>代码视频{codeBusy && <LoaderCircle className="music-spin" size={14}/>}</button>
+      </div>
+    </div>
+    {visited && <div hidden={!codeMode}>
+      <React.Suspense fallback={<p role="status">正在打开代码视频…</p>}>
+        <CodeVideo key={identity} active={active && codeMode} identity={identity} session={session} authHeaders={authHeaders}
+          onLogin={onLogin} onAccountRefresh={onAccountRefresh} onBusy={setCodeBusy} onDraft={setCodeDraft} />
+      </React.Suspense>
+    </div>}
+    <div hidden={codeMode}>
     <div className="studio-page-title"><div><p className="studio-eyebrow">{muse?'VIDEO / MUSE':kling?'VIDEO / KLING':happy?'VIDEO / HAPPYWAN':flux?'VIDEO / FLUX 3':wan?'VIDEO / WAN 3.0':h3Max?'VIDEO / MINIMAX H3 MAX':h3?'VIDEO / MINIMAX H3':omni?'VIDEO / GEMINI OMNI':'VIDEO / SEEDANCE'}</p><h1>用分镜，讲属于自己的故事。</h1><p>{muse?'用文字或最多 10 张图片，创作 4–30 秒有声短片。':kling?'用文字或首尾帧创作 3–45 秒短片，自动生成同步声音。':happy?'用文字、首尾帧或多模态素材生成最长 45 秒的视频，也可编辑或延长已有视频。':flux?'文字、有序关键帧或视频续写，创作 5–20 秒 HD / FHD 短片，也可先做草稿再转正式片。':wan?'从文字、首尾帧、音视频、文档或网页开始，创作 2–30 秒有声或静音视频。':h3Max?'文字、首尾帧或多模态参考，快速创作 5–15 秒、最高 1080P 的有声短片。':h3?'文字、首尾帧或多模态参考，创作 4–15 秒、最高 2K 的有声短片。':omni?'从文字、图片或视频开始，创作约 3–10 秒有声短片，也可编辑或续写已有视频。':newer?'文字、多模态参考、视频编辑与延长，最长 30 秒。':'从文字、首尾帧或多种参考素材开始，创作 4–15 秒短片。'}</p></div>
       <div className="flex flex-wrap items-center justify-end gap-3">
         <CommunityPublishButton draft={{kind:"video"}}>发布已有视频</CommunityPublishButton>
@@ -296,7 +339,7 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
         {mode === "own_key" ? <p className="music-config-note">{key ? "由所选视频服务商计费，不扣网站积分。" : "请先在顶部的视频服务配置中保存 API Key。"}</p> : <div className="music-service-note"><span>网站积分<strong>{account?.credits?.balance!=null?userCredits(account.credits.balance, account?.is_admin):'—'}</strong></span><p>{rateNote}</p>{config && !config.platform_configured && <p>平台视频服务尚未配置。</p>}</div>}
         <section className="video-composer" aria-label="视频创作编辑器">
         <section className="video-model-settings video-composer-card" aria-label="模型与创作方式"><h2 className="video-section-title"><Settings2 size={18} aria-hidden="true" />模型与创作方式</h2><div className="video-model-fields"><Field label="视频模型"><ModelPicker billingMode={mode} value={values.model} onChange={model=>{forms.current[values.model]={...values};onChange(forms.current[model] || defaultVideoForModel(model));}} options={VIDEO_MODELS.filter(m=>m.available).map(m=>({value:m.id,label:m.name}))}/></Field>
-        {(newer || happy) && <>{!flash && !happy && <Field label="制作流程"><select value={values.workflow || 'generate'} onChange={e=>update({workflow:e.target.value,resolution:e.target.value==='final'?'1080p':e.target.value==='draft'?'480p':values.resolution,draft_request_id:''})}><option value="generate">直接生成</option><option value="draft">先生成 480P 样片</option><option value="final">用样片生成 1080P 正式片</option></select></Field>}{final?<Field label="选择已完成样片" hint="样片自创建起 3 天内有效；正式片单独计费，并沿用原参考视频输入时长，样片成片本身不计入输入。"><select value={values.draft_request_id || ''} onChange={e=>update({draft_request_id:e.target.value})}><option value="">请选择本人已完成并结算的样片</option>{drafts.map(d=><option key={d.request_id} value={d.request_id}>{new Date(d.created_at).toLocaleString('zh-CN',{hour12:false})} · {d.requested_duration===-1?'自动时长':d.requested_duration+' 秒'}</option>)}</select></Field>:<Field label="视频创作方式" hint="自动判断由模型根据素材与描述决定。参考创作借用动作、运镜或风格生成新片；视频编辑修改原片的人物、字幕或物体，时长跟随原片。"><select value={values.omni_reference_task_type || 'auto'} onChange={e=>update({omni_reference_task_type:e.target.value,...['edit','extend'].includes(e.target.value)?{size:'adaptive'}:{},...e.target.value==='edit'?{duration:-1}:{}})}><option value="auto">自动判断 · 根据素材与描述</option><option value="reference">参考素材创作 · 借用动作、运镜或风格生成新片</option><option value="edit">视频编辑 · 修改原片的人物、字幕或物体</option><option value="extend">视频延长 · 向前或向后续写</option></select></Field>}</>}
+        {(newer || happy) && <>{values.model===SEEDANCE25 && <Field label="制作流程"><select value={values.workflow || 'generate'} onChange={e=>update({workflow:e.target.value,resolution:e.target.value==='final'?'1080p':e.target.value==='draft'?'480p':values.resolution,draft_request_id:''})}><option value="generate">直接生成</option><option value="draft">先生成 480P 样片</option><option value="final">用样片生成 1080P 正式片</option></select></Field>}{final?<Field label="选择已完成样片" hint="样片自创建起 3 天内有效；正式片单独计费，并沿用原参考视频输入时长，样片成片本身不计入输入。"><select value={values.draft_request_id || ''} onChange={e=>update({draft_request_id:e.target.value})}><option value="">请选择本人已完成并结算的样片</option>{drafts.map(d=><option key={d.request_id} value={d.request_id}>{new Date(d.created_at).toLocaleString('zh-CN',{hour12:false})} · {d.requested_duration===-1?'自动时长':d.requested_duration+' 秒'}</option>)}</select></Field>:<Field label="视频创作方式" hint="自动判断由模型根据素材与描述决定。参考创作借用动作、运镜或风格生成新片；视频编辑修改原片的人物、字幕或物体，时长跟随原片。"><select value={values.omni_reference_task_type || 'auto'} onChange={e=>update({omni_reference_task_type:e.target.value,...['edit','extend'].includes(e.target.value)?{size:'adaptive'}:{},...e.target.value==='edit'?{duration:-1}:{}})}><option value="auto">自动判断 · 根据素材与描述</option><option value="reference">参考素材创作 · 借用动作、运镜或风格生成新片</option><option value="edit">视频编辑 · 修改原片的人物、字幕或物体</option><option value="extend">视频延长 · 向前或向后续写</option></select></Field>}</>}
         {muse && <Field label="图片用途"><select value={values.generation_type || 'auto'} onChange={e=>update({generation_type:e.target.value})}>
           {Object.entries(MUSE_MODES).map(([key,label])=><option key={key} value={key}>{label}</option>)}
         </select></Field>}
@@ -308,7 +351,7 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
             onImage={async file=>{if(!await add([file]))throw new Error('请检查当前模型支持的图片格式和素材上限。');}}
             imageDisabled={items.length>=referenceLimit || !canUse || !config?.references_configured || (mode==='platform'?!config.platform_configured:!key)} />
           <section className="video-references video-composer-card" aria-label="视频参考素材">
-            <div className="music-reference-heading"><h2 className="video-section-title"><Paperclip size={18} aria-hidden="true" />参考素材 <small>{items.length} / {referenceLimit}</small></h2><button type="button" className="studio-secondary" onClick={()=>readyToAdd() && filesRef.current?.click()}><Plus size={15} />添加素材</button><input ref={filesRef} hidden type="file" multiple={referenceLimit>1} accept={muse||kling?'.jpg,.jpeg,.png,.webp':flash||happy?'.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.gif,.heic,.heif,.mp4,.mov,.mp3,.wav':flux?'.png,.jpg,.jpeg,.webp,.mp4':wan?".png,.jpg,.jpeg,.bmp,.webp,.mp4,.mov,.mp3,.wav,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.key,.pages,.numbers":h3?".png,.jpg,.jpeg,.webp,.heic,.heif,.mp4,.mov,.mp3,.wav":omni?".png,.jpg,.jpeg,.webp,.mp4,.mov":".png,.jpg,.jpeg,.webp,.mp4,.mov,.mp3,.wav"} onChange={e=>{add(e.target.files);e.target.value='';}} /></div>
+            <div className="music-reference-heading"><h2 className="video-section-title"><Paperclip size={18} aria-hidden="true" />参考素材 <small>{items.length} / {referenceLimit}</small></h2><button type="button" className="studio-secondary" onClick={()=>readyToAdd() && filesRef.current?.click()}><Plus size={15} />添加素材</button><input ref={filesRef} hidden type="file" multiple={referenceLimit>1} accept={muse||kling?'.jpg,.jpeg,.png,.webp':seedance26||flash||happy?'.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff,.gif,.heic,.heif,.mp4,.mov,.mp3,.wav':flux?'.png,.jpg,.jpeg,.webp,.mp4':wan?".png,.jpg,.jpeg,.bmp,.webp,.mp4,.mov,.mp3,.wav,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.key,.pages,.numbers":h3?".png,.jpg,.jpeg,.webp,.heic,.heif,.mp4,.mov,.mp3,.wav":omni?".png,.jpg,.jpeg,.webp,.mp4,.mov":".png,.jpg,.jpeg,.webp,.mp4,.mov,.mp3,.wav"} onChange={e=>{add(e.target.files);e.target.value='';}} /></div>
             {!items.length && <button type="button" className="music-reference-empty" onClick={()=>readyToAdd() && filesRef.current?.click()}><Plus size={24} /><span>{muse?(values.generation_type==='frame'?'添加一张首帧图片':'添加参考图片'):kling?'添加首帧图片，可再添加一张尾帧。':flux?'添加关键帧图片，或一段 MP4 视频用于续写。':omni?'添加图片或视频；图片可指定首帧、尾帧或普通参考。':'添加图片、视频或音频；图片上传后可直接指定首帧、尾帧。'}</span></button>}
             <p className="music-reference-note">{muse?<>{values.generation_type==='frame'?'请上传一张图片作为视频首帧。':values.generation_type==='reference'?'所有图片仅作参考，不指定首帧。':'不加图片时按文字生成。有图时首张作为首帧，其余作为参考。'}自动画幅默认 16:9，有图时跟随首张图片。</>:kling?'不加图片即为文生视频。上传图片后，画幅跟随首帧。':happy?'可单独指定首帧、尾帧或同时使用两帧，请选择自动判断。普通参考图可配合视频、音频；编辑和延长需提供视频，延长时请移除参考音频。':flux?'图片按列表顺序播放：1 张为首帧，2 张为首尾帧，3–10 张的中间帧均匀分布。使用前移、后移调整顺序；续写视频不能混用关键帧。':wan?'Wan 图片宽高 240–8000 像素；视频 240–4096 像素；长短边比例最多 8:1。首帧必选、尾帧可选，首尾帧不能与其他参考素材混用。':h3?'H3 图片与视频宽高 256–5760 像素、比例 0.4–2.5；首尾帧各最多一张，不能混用普通参考图、视频或音频。':omni?'最多 10 张图片和 1 段不超过 10 秒的视频，不支持参考音频。尾帧须搭配首帧；首尾帧建议使用相同比例并与所选画幅一致。':<>参考图片宽高均须为 300–6000 像素，宽高比 0.4–2.5。{newer?'每段视频或音频须为 2–30 秒。':'2.0 系列每段视频或音频须为 2–15 秒。'}不符合要求的素材会在提交生成前拦截。</>}</p>
             {seedanceAssets && <p className="music-reference-note">含真人脸的素材请先点击“审核为可复用素材”，通过后从已审核素材中添加使用；直接上传生成可能被审核拒绝。</p>}
@@ -320,9 +363,9 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
                 {seedanceAssets && !i.reference.asset_url && !customService && <button type="button" className="studio-text-button video-review-button" disabled={busy} onClick={()=>submit(i.reference)}><ShieldCheck size={14} />审核为可复用素材 · 不扣网站积分</button>}
               </>:<p className={i.state==='failed'?'music-reference-error':''}>{i.state==='uploading'?'正在上传并校验素材…':i.error}</p>}
             </article>)}</div>
-            {newer && hasFrames && mixedMedia && <p className="music-config-note">同时参考视频或音频时，首尾帧图片会作为普通参考，不固定开头或结尾。</p>}
+            {newer && !seedance26 && hasFrames && mixedMedia && <p className="music-config-note">同时参考视频或音频时，首尾帧图片会作为普通参考，不固定开头或结尾。</p>}
             <details className="music-advanced"><summary>{!seedanceAssets?'链接导入':<>链接导入与已审核素材（{assets.length}）</>}</summary><div className="music-advanced-body"><Field label="素材链接"><input type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="填写 HTTPS 素材链接" /></Field><Field label="素材文件名" hint={muse||kling?"请带扩展名，例如 scene.jpg。":"请带扩展名，例如 scene.mp4。"}><input value={filename} onChange={e=>setFilename(e.target.value)} /></Field><button type="button" className="studio-secondary" disabled={!url || !filename || uploading} onClick={()=>importUrl()}>读取并校验素材</button>{seedanceAssets && (assets.length?assets.map(a=><button key={a.asset_url} type="button" className="studio-secondary" onClick={()=>addApprovedAsset(a)}>添加已审核{({image:'图片',video:'视频',audio:'音频'})[a.kind]}<Plus size={14} /></button>):<p className="music-reference-note">素材审核通过后，可在这里添加复用。</p>)}</div></details>
-            <p className="music-reference-note">{muse?'支持 JPG、PNG、WebP，图片合计最多 11 MB。':kling?'本站支持 JPG、PNG、WebP，每张最多 16 MB，宽高 300–6000 像素，宽高比 0.4–2.5。':happy?'每次最多 50 张图、10 段视频、10 段音频。图片支持 JPG/PNG/BMP/WebP/HEIC/HEIF/TIFF/GIF，单张 30 MB、宽高 240–8000 px。MP4/MOV 视频单段 200 MB、宽高 240–4096 px、H.264/H.265、24–60 FPS。图片与视频长短边比不超过 8:1。MP3/WAV 音频单段 15 MB。音视频每段 2–45 秒，每类合计最多 45 秒。':flux?'最多 10 张 JPG/PNG/WebP 有序关键帧，或 1 段 MP4；本站暂限图片 16 MB、视频 50 MB / 30 秒和 3200 万像素。不支持独立音频或手动指定关键帧时间。':wan?'最多 10 图 / 5 视频 / 5 音频 / 1 文档。图片 JPG/PNG（无透明通道）/BMP/WebP，20 MB；视频 MP4/MOV，100 MB；音频 MP3/WAV，15 MB。音视频每段 1–15 秒，两类各自合计最多 15 秒；参考视频加生成时长不超过 30 秒。文档最多 100 MB、50 页；复杂格式的最终页数以服务解析为准。':h3?'最多 9 图 / 3 视频 / 3 音频。JPG/PNG/WebP/HEIC/HEIF 图片 30 MB、MP4/MOV 视频 50 MB、MP3/WAV 音频 15 MB。视频为 H.264/H.265、23.976–60 FPS；视频、音频每段 2–15 秒，两类各自合计最多 15 秒。音频须搭配普通参考图片或视频。':omni?'图片 16 MB、视频 50 MB 以内（本站限制），图片最多 3200 万像素；只发送本型号支持的素材参数，不使用 Seedance 审核素材。':flash?'最多 10 张图片、5 段视频和 5 段音频，支持纯音频参考。图片小于 30 MB，视频最多 200 MB，音频最多 15 MB。视频和音频每段 2–30 秒，各自合计最多 30 秒。视频编辑需要 4–30 秒的源视频。':newer?'最多 30 图 / 10 视频 / 10 音频，总计 50 份；支持纯音频参考。视频和音频每段 2–30 秒，各自合计最多 30 秒。视频 480P–1080P、24–60 FPS；图片 16 MB、视频 50 MB、音频 15 MB。':'最多 9 图 / 3 视频 / 3 音频；音频须搭配图片或视频。视频合计大于 1.8 秒、小于 15.2 秒，480P–720P；音频合计最多 15 秒。图片 16 MB、视频 50 MB、音频 20 MB。'}</p>
+            <p className="music-reference-note">{muse?'支持 JPG、PNG、WebP，图片合计最多 11 MB。':kling?'本站支持 JPG、PNG、WebP，每张最多 16 MB，宽高 300–6000 像素，宽高比 0.4–2.5。':happy?'每次最多 50 张图、10 段视频、10 段音频。图片支持 JPG/PNG/BMP/WebP/HEIC/HEIF/TIFF/GIF，单张 30 MB、宽高 240–8000 px。MP4/MOV 视频单段 200 MB、宽高 240–4096 px、H.264/H.265、24–60 FPS。图片与视频长短边比不超过 8:1。MP3/WAV 音频单段 15 MB。音视频每段 2–45 秒，每类合计最多 45 秒。':flux?'最多 10 张 JPG/PNG/WebP 有序关键帧，或 1 段 MP4；本站暂限图片 16 MB、视频 50 MB / 30 秒和 3200 万像素。不支持独立音频或手动指定关键帧时间。':wan?'最多 10 图 / 5 视频 / 5 音频 / 1 文档。图片 JPG/PNG（无透明通道）/BMP/WebP，20 MB；视频 MP4/MOV，100 MB；音频 MP3/WAV，15 MB。音视频每段 1–15 秒，两类各自合计最多 15 秒；参考视频加生成时长不超过 30 秒。文档最多 100 MB、50 页；复杂格式的最终页数以服务解析为准。':h3?'最多 9 图 / 3 视频 / 3 音频。JPG/PNG/WebP/HEIC/HEIF 图片 30 MB、MP4/MOV 视频 50 MB、MP3/WAV 音频 15 MB。视频为 H.264/H.265、23.976–60 FPS；视频、音频每段 2–15 秒，两类各自合计最多 15 秒。音频须搭配普通参考图片或视频。':omni?'图片 16 MB、视频 50 MB 以内（本站限制），图片最多 3200 万像素；只发送本型号支持的素材参数，不使用 Seedance 审核素材。':seedance26?<>{flash?'最多 10 张图、5 段视频和 5 段音频':'最多 30 张图、10 段视频和 10 段音频'}，可单独参考音频。图片须小于 30 MB，MP4/MOV 视频最多 200 MB，MP3/WAV 音频最多 15 MB。视频与音频各自合计最多 30 秒。尾帧须搭配首帧，首尾帧不可与{flash?'普通参考图、':''}视频或音频混用。</>:flash?'最多 10 张图片、5 段视频和 5 段音频，支持纯音频参考。图片小于 30 MB，视频最多 200 MB，音频最多 15 MB。视频和音频每段 2–30 秒，各自合计最多 30 秒。视频编辑需要 4–30 秒的源视频。':newer?'最多 30 图 / 10 视频 / 10 音频，总计 50 份；支持纯音频参考。视频和音频每段 2–30 秒，各自合计最多 30 秒。视频 480P–1080P、24–60 FPS；图片 16 MB、视频 50 MB、音频 15 MB。':'最多 9 图 / 3 视频 / 3 音频；音频须搭配图片或视频。视频合计大于 1.8 秒、小于 15.2 秒，480P–720P；音频合计最多 15 秒。图片 16 MB、视频 50 MB、音频 20 MB。'}</p>
             {validation && <p role="status" className="music-reference-error">{validation}</p>}
           </section>
         </>}
@@ -354,7 +397,9 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
       </div><footer className="music-submit studio-form-footer"><button type="button" className="studio-primary" disabled={paused || busy || uploading || Boolean(validation) || (mode==='platform'?!config?.platform_configured:!key)} onClick={()=>submit()}>{busy?<LoaderCircle size={17} className="music-spin" />:<Film size={17} />}生成视频 · {mode==='own_key'?'0':quote?.text || '—'} 积分</button></footer></section>
       <section ref={outputRef} tabIndex={-1} className="music-output" aria-label="我的视频任务"><header className="studio-panel-heading"><span><Film size={18} />我的视频任务</span><button type="button" onClick={()=>setRevision(p=>p+1)}><RefreshCw size={15} />刷新列表</button></header><p className="music-retention-note">{happy||newer||h3||wan||flux?'视频链接有效期以返回结果为准，请及时下载备份。':'生成视频临时保留约 72 小时，请及时下载。'}提示词保留 7 天；上传参考素材临时保留 12 小时。可同时提交最多 3 个视频任务。</p>
         {jobs.length?<><div className="music-task-tabs">{jobs.map(j=><button key={j.request_id} type="button" aria-pressed={selected===j.request_id} onClick={()=>setSelected(j.request_id)}><strong>{videoJobTitle(j,VIDEO_MODELS)}</strong><span>{videoStatus[j.status] || '状态待确认'}</span><small>{new Date(j.created_at).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false})}</small></button>)}</div>{current && <div className="music-task-detail"><div className="music-task-status"><strong>{videoStatus[current.status] || '状态待确认'}</strong><button type="button" disabled={querying || current.status==='submitting'} className="studio-secondary" onClick={()=>refresh(selected)}><RefreshCw size={15} />刷新状态</button></div><p className="music-task-id">请求编号：{selected}</p>{current.provider_task_id && <p className="music-task-id">服务任务：{current.provider_task_id}</p>}
-          {videoShouldPoll(current) && <><progress max="100" value={result?.progress || 0} aria-label="视频任务进度" /><p className="music-waiting">处理中 {result?.progress || 0}% · 可以继续提交其他任务或切换到音乐、图像创作。</p></>}
+          {current.operation === 'asset_review'
+            ? videoShouldPoll(current) && <progress max="100" value={result?.progress || 0} aria-label="素材审核进度" />
+            : active && !codeMode && <VideoProgress job={current} result={result} timings={config?.video_timings} />}
           {result?.queryError && <p role="alert" className="music-query-error">{result.queryError}</p>}
           {current.status==='submission_unknown' && <p className="music-query-error">{current.failure_reason && <>{current.failure_reason} </>}提交结果待确认，请刷新原请求核对；没有查到记录也不要重复生成，请保留原请求编号联系站主。</p>}
           {current.status==='not_submitted' && <p className="music-query-error">{current.failure_reason} {current.submission_phase==='validation'?'本次在提交校验时被拦截，尚未创建生成任务，也未预留网站积分。':'本次未进入上游生成，请按提示处理。'}</p>}
@@ -364,9 +409,11 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
           {result?.warning && <p className="music-query-error">{result.warning}</p>}
           {current.model===OMNI_FLASH && current.status==='completed' && ['settled','not_applicable'].includes(current.billing_status) && <button type="button" className="studio-primary" onClick={()=>{forms.current[values.model]={...values};onChange({...defaultOmniFlash(),task:'extend',continue_request_id:current.request_id});}}>继续编辑或续写此视频 · 单独计费</button>}
           {current.is_draft && current.status==='completed' && ['settled','not_applicable'].includes(current.billing_status) && <button type="button" className="studio-primary" onClick={()=>onChange({...current.model===FLUX3?defaultFlux3():defaultSeedance25(),workflow:'final',resolution:current.model===FLUX3?'fhd':'1080p',draft_request_id:current.request_id})}>用此样片生成正式片 · 单独计费</button>}
+          {current.model===SEEDANCE26 && /^(1080p|4k)$/i.test(current.resolution) && result?.videos?.length>0 && <p className="music-reference-note">1080P 和 4K 成片采用 10 位 H.265 编码。若浏览器预览黑屏，请下载后用支持此格式的播放器观看。</p>}
           {(result?.videos || []).map((v,i)=><article key={v.url} className="video-result"><video src={v.url} controls playsInline preload="none" aria-label={`生成视频 ${i+1}`} /><div className="music-inline-actions"><button type="button" className="studio-secondary" onClick={()=>onScoreVideo(v, videoJobTitle(current) || `生成视频 ${i+1}`)}><AudioLines size={15} aria-hidden="true"/>为视频配声</button>{canPublishResult && <CommunityPublishButton draft={{kind:"video", source_id:selected, asset_index:i}} />}<a href={v.url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">下载视频<ArrowUpRight size={14} /></a><a href={v.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">备用下载</a></div><p className="music-reference-note">若网络不佳或下载失败，请点击“备用下载”后保存视频。</p>{v.last_frame_url && <div className="video-tail"><img src={v.last_frame_url} alt="生成视频尾帧" loading="lazy" /><div className="music-inline-actions"><a href={v.last_frame_url} download target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">下载尾帧</a><button type="button" className="studio-secondary" onClick={()=>importUrl(v.last_frame_url,'last-frame.png','first_frame')}>用作下一段首帧</button></div></div>}</article>)}
         </div>}</>:<div className="music-empty"><span className="music-empty-icon"><Film size={42} /></span><p className="studio-eyebrow">YOUR NEXT SCENE</p><h2>一段故事，从这里开始。</h2><p>设置镜头与素材，生成后在这里预览与下载。</p></div>}
       </section>
+    </div>
     </div>
   </div>;
 }

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronDown, Clock3, Gauge } from 'lucide-react';
 import { normalizeTavernUsage, summarizeTavernUsage } from '../../lib/tavernUsage.js';
+import { TEXT_MODEL_NAMES } from '../../lib/modelBadgeCatalog.js';
 import { TavernBillingSummary } from './TavernBillingPanel';
 import './tavern-usage.css';
 
@@ -13,7 +14,7 @@ function UsageField({ label, value, note }) {
   return <div><dt>{label}{note && <small>（{note}）</small>}</dt><dd>{tokens(value)}</dd></div>;
 }
 
-export function TavernMessageUsage({ record }) {
+export function TavernMessageUsage({ record, showModel = false }) {
   if (!record) return null;
   if (record.outcome === 'rejected') return <div className="tavern-usage-message"><p className="tavern-usage-note">请求未完成 · 未产生已确认 Token 用量</p><TavernBillingSummary billing={record.billing} /></div>;
   const usage = normalizeTavernUsage(record.usage);
@@ -21,6 +22,8 @@ export function TavernMessageUsage({ record }) {
   const reasoning = known && validCount(usage.reasoning_tokens);
   const cacheMiss = known && validCount(usage.cache_miss_tokens);
   return <div className="tavern-usage-message" aria-label="本次调用 Token 用量">
+    {showModel && <p className="tavern-usage-record-model">{record.billingMode === 'platform'
+      ? TEXT_MODEL_NAMES[record.model] || record.model : `自带 API · ${record.model}`}</p>}
     <span className="tavern-usage-caption">{record.kind === 'assist' ? 'AI 助写 Token' : record.kind === 'summary' ? '剧情摘要 Token' : '本次 Token'}</span>
     {!known && <span className="tavern-usage-badge">用量待确认</span>}
     {known && usage.status === 'partial' && <span className="tavern-usage-badge">部分字段</span>}
@@ -29,6 +32,7 @@ export function TavernMessageUsage({ record }) {
       <UsageField label="输出" value={known ? usage.output_tokens : null} />
       <UsageField label="缓存读取" note="含在输入内" value={known ? usage.cache_read_tokens : null} />
       {known && validCount(usage.cache_write_tokens) && <UsageField label="缓存写入" note="含在输入内" value={usage.cache_write_tokens} />}
+      {known && validCount(usage.cache_write_1h_tokens) && <UsageField label="其中 1 小时写入" note="含在写入内" value={usage.cache_write_1h_tokens} />}
     </dl>
     {(reasoning || cacheMiss) && <details className="tavern-usage-extra"><summary>更多用量明细<ChevronDown size={13} aria-hidden="true" /></summary><dl className="tavern-usage-inline">
       {reasoning && <UsageField label="推理" note="含在输出内" value={usage.reasoning_tokens} />}
@@ -58,6 +62,8 @@ export function TavernSessionUsage({ session, pendingRequestId }) {
   const messageIds = new Set((session.messages || []).map(message => message.id));
   const fields = [
     ...totalFields,
+    ...(validCount(summary.cacheWriteTokens) || summary.overflowFields.includes('cacheWriteTokens') ? [{ key: 'cacheWriteTokens', label: '缓存写入', note: '含在输入内' }] : []),
+    ...(validCount(summary.cacheWrite1hTokens) || summary.overflowFields.includes('cacheWrite1hTokens') ? [{ key: 'cacheWrite1hTokens', label: '其中 1 小时写入', note: '含在写入内' }] : []),
     ...(validCount(summary.cacheMissTokens) || summary.overflowFields.includes('cacheMissTokens') ? [{ key: 'cacheMissTokens', label: '未命中缓存', note: '含在输入内' }] : []),
     ...(validCount(summary.reasoningTokens) || summary.overflowFields.includes('reasoningTokens') ? [{ key: 'reasoningTokens', label: '推理', note: '含在输出内' }] : []),
   ];
@@ -72,7 +78,7 @@ export function TavernSessionUsage({ session, pendingRequestId }) {
       <ChevronDown size={14} aria-hidden="true" />
     </summary>
     <div className="tavern-usage-body" tabIndex={0} aria-label="会话用量明细">
-      <p className="tavern-usage-note">回复完成后更新服务商返回的实际 Token；累计包含重新生成。缓存读取属于输入，推理属于输出，不重复相加。</p>
+      <p className="tavern-usage-note">回复完成后更新服务商返回的实际 Token，累计包含重新生成。缓存读写属于输入，推理属于输出，不重复相加。</p>
       <dl className="tavern-usage-totals">{fields.map(({ key, label, note }) => <div key={key}><dt>{label}{note && <small>{note}</small>}</dt><dd>{summary.overflowFields.includes(key) ? '统计超限' : tokens(summary[key])}{validCount(summary[key]) && <small>Token</small>}</dd></div>)}</dl>
       {summary.completed > 0 && <p className="tavern-usage-note">总量已覆盖 {summary.reportedCounts.confirmedTotalTokens} / {summary.completed} 次已完成调用；各字段仅累计已返回的数值，未返回字段不按 0 计算。</p>}
       {pendingRequestId && <p className="tavern-usage-note">当前调用正在等待回复，用量尚未确认。</p>}

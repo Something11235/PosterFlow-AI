@@ -26,7 +26,7 @@
 
 账号、积分和持久化生成功能需要配置自己的 Supabase 与上游服务。未配置时不具备真实生成能力。数据库迁移须先核对目标环境和已执行记录，再按依赖准备，避免重复应用。
 
-一键 PPT 使用服务端的 `PLATFORM_PPT_API_KEY`，画布的 AI 拆镜和提示词助写也使用这把 Key。自行部署时，请在 BuyToken 后台为它开通 `gpt-6.3-astra`、`gpt-6.2-sol` 和 `deepseek-v4.1-flash`。酒馆的平台对话只使用 DeepSeek 4.1 Flash，沿用 `PLATFORM_TAVERN_API_KEY`。升级前请依次应用 [Astra 6.3 迁移](../supabase/migrations/20261212151941_upgrade_astra_63.sql) 和 [酒馆模型调整](../supabase/migrations/20261212161623_tavern_deepseek_only.sql)。
+AI 对话、代码视频、游戏、3D、PPT 和画布文本功能共用服务端的 `PLATFORM_PPT_API_KEY`。在 BuyToken 后台开通 `gpt-6.3-astra`、`gpt-6.2-sol`、`claude-opus-5-6` 和 `deepseek-v4.1-flash`。平台 Claude 使用 [Anthropic Messages 协议](claude-opus-5-6.md)，沿用同一把 Key。共享地址仍配到 `/v1/chat/completions`，后端仅为 Claude 切换请求路径和鉴权头。
 
 `--local-own-key` 使用同一套完整工作台界面，隔离真实环境文件和 Supabase 配置，供手动填写 BuyToken Key 验收 GPT2.6。任务、参考素材和结果只保存到本机忽略目录 `artifacts/local-own-key/`。不扣网站积分，上游按实际调用计费。参考图、局部编辑和画布可通过实际上游验证，尚未实测的能力不作保证。该开发入口只允许本机访问，不作为正式部署入口。
 
@@ -55,17 +55,17 @@ git diff --check
 | 变量 | 值 |
 | --- | --- |
 | `PLATFORM_TAVERN_ENABLED` | `true` 开启。默认 `false` |
-| `PLATFORM_TAVERN_API_KEY` | 平台专用对话 Key |
+| `PLATFORM_TAVERN_API_KEY` | 酒馆默认 DeepSeek 的专用 Key。切换到 GPT 或 Claude 后使用服务端 `PLATFORM_PPT_API_KEY` |
 | `PLATFORM_TAVERN_API_ENDPOINT` | 默认 `https://api.buytoken.work/v1/chat/completions` |
-| `PLATFORM_TAVERN_MODEL` | 当前支持 `deepseek-v4.1-flash` |
+| `PLATFORM_TAVERN_MODEL` | 保持默认 `deepseek-v4.1-flash`。用户在酒馆界面切换模型 |
 
 这些变量不能使用 `VITE_` 前缀，不覆盖现有图片、音乐或视频配置。自带 Key 模式无需上述变量，也不扣平台积分。平台开关、密钥或账务迁移尚未就绪时，网站不会开放平台对话。
 
 在 Vercel 项目「Settings → Environment Variables」中按环境配置，API Key 设为敏感变量。Production 与 Preview 分别管理，保存后重新构建、部署对应版本才会生效。本地隔离构建产物不能用于正式发布。
 
-平台每次先根据请求大小和最大回复长度估算预留积分。这不是实际 Token 用量或最终费用。返回可信输入、输出用量后自动扣分。未返回缓存明细按普通输入价，确认缓存命中才享优惠。每百万 Token，酒馆 DeepSeek 未缓存输入 6、输出 24、缓存读取 0.12 积分。合计后向上取四位小数，退还预留差额。缓存属于输入，推理属于输出，不重复收费。自动剧情摘要与普通聊天分别计费。
+角色回复、剧情摘要、代写和字段助写均沿用发起时选择的酒馆模型。多模型升级和收藏同步需按[迁移说明](claude-opus-5-6.md#数据库升级)执行。每笔请求按模型锁定[费率快照](supplier-pricing.md)，按生成进度申请额度，最后根据确认的实际用量结算。
 
-确定未提交或被拒绝的请求退款。只有超时、输入输出缺失或实际费用超过预留才保留异常账单，不自动重发、不额外补扣。不会仅因缓存字段缺失挂起，也不以一条异常账单阻断其他对话。用户可在酒馆的「平台账单」查询，管理员可核对供应商记录后填写原因结算或退款。仍在处理的请求暂不允许人工退款。管理员只能按已核实且不超过预留的费用结算，不能通过该功能追加扣款。
+明确未提交、服务商拒绝，或识别到网关无响应且没有已交付片段和用量凭据时，释放相应预留。已确认的用量走原账单结算。无法判断的部分回复保留待核对状态，系统不会重发付费请求。管理员可按服务商记录核对并说明处理原因。
 
 服务端保存请求编号、用量和账单，不保存用户自带 Key。部署新版 API 前须应用 [`20261116161207_tavern_input_retention_72h.sql`](../supabase/migrations/20261116161207_tavern_input_retention_72h.sql)：新增 `input_text` 保存请求最后一条 `user` 消息，`input_expires_at` 固定为该请求创建后 72 小时。聊天保存本轮发言，摘要和助写保存各自的本轮输入。重复请求不覆盖正文、不延长到期时间，旧请求不补写。AI 回复仍单独按保存时刻保留 72 小时，期限内支持本人查询恢复。
 

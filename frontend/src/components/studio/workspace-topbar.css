@@ -18,16 +18,16 @@
   width: 32px;
   height: 32px;
   margin-inline-end: 12px;
-  border: 1px solid #35485e;
+  border: 1px solid var(--day-border-default, #35485e);
   border-radius: 7px;
-  background: #141e2d;
-  color: #bbcee5;
+  background: var(--day-bg-tertiary, #141e2d);
+  color: var(--day-text-secondary, #bbcee5);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
-.workspace-topbar-toggle:hover { background: #1c2b40; color: #edf5ff; }
-.workspace-topbar-toggle:focus-visible { outline: 2px solid #91baff; outline-offset: -2px; }
+.workspace-topbar-toggle:hover { background: var(--day-bg-hover, #1c2b40); color: var(--day-text-primary, #edf5ff); }
+.workspace-topbar-toggle:focus-visible { outline: 2px solid var(--day-accent, #91baff); outline-offset: -2px; }
 .workspace-topbar[data-folded="true"] .workspace-topbar-toggle {
   flex: 1 1 auto;
   min-width: 0;

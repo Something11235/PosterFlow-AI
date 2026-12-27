@@ -8,7 +8,7 @@ import {
   setLastCanvasProject, storeCanvasOutput, updateCanvasProject,
 } from "../lib/creationCanvasProject";
 import {
-  canvasEffectiveControls, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, queryCanvasGeneration, submitCanvasGeneration, validateCanvasInputs,
+  canvasEffectiveControls, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, canvasVideoProgress, queryCanvasGeneration, submitCanvasGeneration, validateCanvasInputs,
 } from "../lib/creationCanvasGeneration";
 import { canvasAudioOutput, canvasInputInfo, prepareCanvasReference, readCanvasReference, readCanvasVideoDuration } from "../lib/creationCanvasMedia";
 import { canvasDownloadName, canvasNodeDownloads, readCanvasDownload } from "../lib/creationCanvasDownloads";
@@ -63,7 +63,8 @@ export default function CreationCanvasWorkspace({
   active = true, ownerId = "guest", user, generationContext: connection = {}, onOpenAccount, onBalanceChange,
 }) {
   const { badges, health } = useModelBadges();
-  const generationContext = { ...connection, modelBadges: badges, modelHealth: health };
+  const [canvasVideoJobs, setCanvasVideoJobs] = useState({});
+  const generationContext = { ...connection, modelBadges: badges, modelHealth: health, canvasVideoJobs };
   const owner = ownerId || "guest";
   const [project, setProject] = useState(null);
   const [taskFocus, setTaskFocus] = useState(null);
@@ -113,6 +114,7 @@ export default function CreationCanvasWorkspace({
 
   const select = useCallback(next => {
     if (!alive.current || !next) return;
+    if (projectRef.current?.id !== next.id) setCanvasVideoJobs({});
     projectRef.current = next;
     setProject(next);
   }, []);
@@ -198,6 +200,19 @@ export default function CreationCanvasWorkspace({
     }
   }, [owner, receive, archiveNode]);
 
+  // Keep provider updates out of project saves. Only VideoProgress owns the clock.
+  const showVideoStatus = useCallback((projectId, requestId, snapshot) => {
+    if (!alive.current || projectRef.current?.id !== projectId) return;
+    setCanvasVideoJobs(previous => {
+      const last = previous[requestId];
+      if (last?.job.status === snapshot?.job.status && last?.result.progress === snapshot?.result.progress) return previous;
+      const next = { ...previous };
+      if (snapshot) next[requestId] = snapshot;
+      else delete next[requestId];
+      return next;
+    });
+  }, []);
+
   const recover = useCallback(async (p, node) => {
     const run = node.run;
     if (run?.status !== "pending" || run.phase === "preparing" || activeRuns.current.has(run.requestId)) return;
@@ -206,12 +221,13 @@ export default function CreationCanvasWorkspace({
       const result = isCanvasAudioNode(node)
         ? await queryCanvasAudio(run, { ...loadSeedAudioConnection(owner), authHeaders: contextRef.current.authHeaders })
         : await queryCanvasGeneration({ ...run, kind: node.type, context: contextRef.current });
+      if (node.type === "video") showVideoStatus(p.id, run.requestId, result.videoProgress);
       if (!result.connectionMismatch && (result.status !== run.status || result.message !== run.message)) {
         await commitResult(p.id, node.id, run.requestId, result);
       }
     } catch (error) { report(error); }
     finally { activeRuns.current.delete(run.requestId); }
-  }, [commitResult, report, owner]);
+  }, [commitResult, report, owner, showVideoStatus]);
 
   useEffect(() => {
     if (!project?.id) return;
@@ -242,6 +258,7 @@ export default function CreationCanvasWorkspace({
     const chosen = pendingRun?.model || node.model;
     const billingMode = node.type === "video" ? context.videoConnection?.mode : context.billingMode;
     let result = { model: chosen, billingMode, options };
+    if (pendingRun && node.type === "video") result.videoProgress = canvasVideoProgress(node, context);
     try {
       const settings = canvasGenerationSettings({ kind: node.type, context, params: node.params, ...(pendingRun || {}), model: chosen });
       const capabilities = canvasModelCapabilities(node.type, settings.model, settings.params, settings);
@@ -364,6 +381,7 @@ export default function CreationCanvasWorkspace({
           recordModelUse(owner, settings.billingMode, settings.model);
         },
       });
+      if (node.type === "video") showVideoStatus(source.id, requestId, result.videoProgress);
       await commitResult(source.id, nodeId, requestId, result);
       return result.status;
     } catch (error) { report(error); }

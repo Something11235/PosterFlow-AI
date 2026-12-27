@@ -55,11 +55,16 @@ class TokenMeter:
         self.ids = dict(p_scope=scope, p_user_id=user_id, p_request_id=request_id)
         self.grant = grant
         self.held = self.available = Decimal(0)
+        self.run_budget = None
         self.limited = False
         self.units = 0
         if grant is not None:
             try:
                 self._update(grant)
+                if "run_budget" in grant:
+                    self.run_budget = _number(grant["run_budget"])
+                    if not Decimal(".01") <= self.run_budget <= 100:
+                        raise ValueError("Invalid run budget")
             except (KeyError, TypeError, ValueError, InvalidOperation) as error:
                 raise BudgetUnavailable("Invalid initial budget") from error
 
@@ -101,7 +106,8 @@ class TokenMeter:
         maximum = body[key]
         self.request_bound = self.input_cost + maximum * self.output_rate
         self._cover(self.input_cost + self.output_rate)
-        affordable = int((self.available - self.input_cost) / self.output_rate)
+        available = min(self.available, self.run_budget) if self.run_budget is not None else self.available
+        affordable = int((available - self.input_cost) / self.output_rate)
         if affordable < 1:
             raise BudgetExhausted()
         self.limited = affordable < maximum
@@ -113,12 +119,15 @@ class TokenMeter:
         return {**body, key: min(maximum, affordable)}
 
     def _cover(self, needed):
+        if self.run_budget is not None and needed > self.run_budget:
+            raise BudgetExhausted()
         if needed <= self.held:
             return
         # Absolute targets make retries idempotent. Don't lock another
         # request's balance or depend on a stale balance from begin().
         step = min(Decimal("0.25"), 2048 * self.output_rate)
-        self._extend(min(needed + step, self.request_bound))
+        target = min(needed + step, self.request_bound)
+        self._extend(min(target, self.run_budget) if self.run_budget is not None else target)
         if self.held < needed:
             raise BudgetExhausted()
 

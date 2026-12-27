@@ -1,5 +1,6 @@
 """Wire framing for incremental tavern replies; never forward raw provider events."""
 import codecs
+import http.client
 import io
 import json
 
@@ -51,7 +52,7 @@ def sse_data(chunks, *, max_event_bytes=None):
 
 
 def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, structured=False,
-                      max_event_bytes=None, meter=None, max_content_bytes=None):
+                      max_event_bytes=None, meter=None, max_content_bytes=None, metered_tavern=False):
     text, size = [], 0
     limit = max_chars if max_content_bytes is None else max_content_bytes
     final_usage = None
@@ -59,7 +60,17 @@ def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, st
     finish_reason = None
     refused = False
     preserve_length = structured or meter is not None
-    for event in sse_data(chunks, max_event_bytes=max_event_bytes):
+
+    def records():
+        try:
+            yield from sse_data(chunks, max_event_bytes=max_event_bytes)
+        except (OSError, http.client.HTTPException):
+            # A relay may reset the connection instead of sending [DONE].
+            # Only a finished choice with verified counts qualifies as EOF.
+            if not (metered_tavern and finished_choice and normalize_usage(final_usage)["status"] == "confirmed"):
+                raise
+
+    for event in records():
         if event is None:
             yield None
             continue
@@ -69,6 +80,13 @@ def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, st
         if not isinstance(frame, dict) or frame.get("error") is not None:
             raise IncompleteStream()
         choices = frame.get("choices")
+        # Compatible relays sometimes omit the empty choices array from the
+        # trailing usage record. Never accept a mixed or interim event here.
+        if (metered_tavern and finished_choice and "usage" in frame
+                and frame.keys() <= {"usage", "id", "object", "created", "model", "system_fingerprint", "service_tier"}
+                and normalize_usage(frame["usage"])["status"] == "confirmed"):
+            final_usage = frame["usage"]
+            break
         if not isinstance(choices, list):
             raise IncompleteStream()
         for choice in choices:
@@ -111,7 +129,7 @@ def completion_deltas(chunks, normalize_usage, max_chars, invalid_content, *, st
                 if frame.get("usage") is not None:
                     final_usage = frame["usage"]
         # include_usage sends the aggregate after the last choice, before DONE.
-        if not choices and frame.get("usage") is not None:
+        if not choices and frame.get("usage") is not None and (finished_choice or not metered_tavern):
             final_usage = frame["usage"]
             # This is the protocol's final accounting record, sent after the
             # assistant choice has finished. Losing the following DONE marker

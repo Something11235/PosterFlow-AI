@@ -1,4 +1,5 @@
 import AccountEntry from "./AccountEntry";
+import ThemeButton from "./ThemeButton";
 import { PROMPT_GROUPS } from "../lib/promptResources";
 import React from "react";
 import { BarChart3, BookOpen, CodeXml, CreditCard, ExternalLink, Gift, FolderHeart, History, KeyRound, Settings2, Sparkles, Users } from "lucide-react";
@@ -33,6 +34,7 @@ export default function Sidebar({
             <p className="text-sm font-semibold text-text-primary">PosterFlow AI</p>
             <p className="truncate text-xs text-text-muted">多类型图片生成工作台</p>
           </div>
+          <ThemeButton />
         </div>
 
         <div className="flex items-center gap-2 lg:hidden">

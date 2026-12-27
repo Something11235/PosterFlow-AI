@@ -306,3 +306,32 @@ html:has(.usage-notice-dialog[open]) { overflow: hidden; }
   align-content: center;
   text-decoration: underline;
 }
+
+:root[data-theme="light"] {
+  :is(.usage-notice-dialog, .usage-notice-page) {
+    --notice-border: var(--color-border-subtle);
+    --notice-muted: var(--color-text-muted);
+    --notice-link: var(--color-accent);
+    color: var(--color-text-primary);
+    color-scheme: light;
+  }
+  :is(.usage-notice-dialog, .usage-notice-retry) {
+    background: var(--color-bg-secondary); color: var(--color-text-primary);
+    border-color: var(--color-border-subtle); box-shadow: var(--pf-shadow);
+  }
+  .usage-notice-dialog::backdrop { background: var(--pf-overlay); }
+  :is(.usage-notice-brand, .usage-notice-section p) { color: var(--color-text-secondary); }
+  .usage-notice-cards li { background: var(--color-bg-tertiary); }
+  .usage-notice-cards h2::before { background: var(--notice-link); }
+  .usage-notice-agreement input { accent-color: var(--notice-link); }
+  .usage-notice-accept { background: var(--notice-link); color: white; }
+  .usage-notice-accept:hover:enabled { background: var(--color-accent-hover); }
+  .usage-notice-accept:disabled {
+    background: var(--color-bg-elevated); color: var(--notice-muted); border-color: var(--notice-border);
+  }
+  .usage-notice-page { background: var(--color-bg-tertiary); }
+  .usage-notice-section h2 { color: var(--color-text-primary); }
+  :is(.usage-notice-link, .usage-notice-page-nav a, .usage-notice-choices > a):hover { color: var(--color-accent-hover); }
+  .usage-notice-error { color: var(--color-error); }
+  .usage-notice-retry :is(button, a) { color: var(--color-accent); }
+}

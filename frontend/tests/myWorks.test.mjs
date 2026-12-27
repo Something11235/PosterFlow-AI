@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { collectWorks, downloadFiles, downloadable, favoriteKey, filterWorks, headingFor, imageFavoriteId, readStars, statusFor, toggleFavorite, workDay } from "../src/lib/myWorks.js";
+import { collectWorks, downloadCount, downloadFiles, downloadable, favoriteChanges, favoriteKey, filterWorks, headingFor, imageFavoriteId, readStars, statusFor, toggleFavorite, withAccountFavorites, workDay } from "../src/lib/myWorks.js";
 import { cleanPromptHistory, HISTORY_PREVIEW_WINDOW_MS } from "../src/lib/promptHistory.js";
 
 const now = Date.parse("2026-12-17T16:03:00Z");
@@ -80,6 +80,55 @@ test("multi-image history favorites stay separate from individual outputs and ol
   }
   assert.equal(works({entries:[{...base,request_id:undefined}]})[0].id,"history:image:"+base.id);
   assert.equal(works({entries:[{...base,kind:"video"}]})[0].id,"history:video:"+base.id);
+});
+
+test("account favorites match media archive and server aliases in both directions and remove both once", () => {
+  for (const [type, kind] of [["image","image"], ["music","audio"], ["video","video"]]) {
+    const entries = [{...base, kind:type}];
+    const origin = "file:"+kind+":"+request+":1";
+    const history = "history:"+type+":"+base.id;
+    for (const files of [[], [{...file, kind, id:origin.slice(5)}]]) {
+      const rows = works({entries, files});
+      for (const stars of [new Set([origin]), new Set([history]), new Set([origin,history])]) {
+        const found = filter(withAccountFavorites(rows, stars), {scope:"starred"}, stars);
+        assert.deepEqual(found, rows);
+        assert.deepEqual(new Map(favoriteChanges(stars, found[0])), new Map([...stars].map(id => [id,false])));
+      }
+    }
+  }
+});
+
+test("a single synced output can be previewed and downloaded without starring or downloading the whole group", () => {
+  const entries = [{...preview,preview_count:4,parameters:{count:4}}];
+  const ids = new Set(["file:image:"+request+":3"]);
+  const rows = works({entries});
+  const matches = filter(withAccountFavorites(rows, ids), {scope:"starred"}, ids);
+  assert.equal(matches.length,1);
+  assert.equal(matches[0].outputIndex,2);
+  assert.equal(downloadCount(matches[0]),1);
+  assert.deepEqual(downloadFiles(matches,now), [{id:base.id,count:4,index:2,temporary:true,gif:false}]);
+  assert.equal(downloadable(matches[0],now+60000),false);
+  assert.equal(downloadFiles(rows,now).length,4);
+  assert.equal(withAccountFavorites(works({entries, files:[{...file,id:"image:"+request+":3"}]}), ids).length,2);
+  const expired = withAccountFavorites(works({entries:[{...base,parameters:{count:4}}]}),ids);
+  assert.ok(expired.find(item=>item.unavailable));
+  assert.ok(expired.every(item=>!downloadable(item,now)));
+});
+
+test("missing synced works keep removable identifiers only and disappear when the real record loads", () => {
+  const ids = new Set(["3d:"+request,"game:"+request,"canvas:"+request,"ppt:"+request,"audio:"+request,
+    "file:audio:"+request+":2","history:image:"+request,"file:video:"+request+":1"]);
+  const missing = withAccountFavorites([], ids);
+  assert.equal(missing.length,ids.size);
+  assert.deepEqual(new Set(missing.map(item=>item.type)), new Set(["3d","game","canvas","ppt","audio","music","image","video"]));
+  for (const item of missing) {
+    assert.ok(item.unavailable && !item.history && !item.draft && !item.audio && !item.prompt && !item.local);
+    assert.equal(downloadable(item,now),false);
+    assert.deepEqual(favoriteChanges(ids,item), [[item.id,false]]);
+  }
+  const rows = works({entries:[], drafts:[{type:"game", id:request, title:"归航", updatedAt:now}]});
+  const hydrated = filter(withAccountFavorites(rows, ids), {scope:"starred", type:"game"}, ids);
+  assert.deepEqual(hydrated,rows);
 });
 
 test("an expiring preview cannot be downloaded after its deadline or mistaken for a local file", () => {

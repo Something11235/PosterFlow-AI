@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { musicFromProfile } from '../src/lib/music.js';
+import { tavernSettings, tavernServiceProfile } from '../src/lib/tavernModels.js';
 
 // Import fresh module state like a page reload. Keep the same simulated device and tab storage.
 let instance = 0;
@@ -44,14 +45,40 @@ function browser(t) {
 }
 const config = {mode:'own_key', endpoint:'https://fixture.invalid/v1', model:'fixture-model', key:'test-only-secret', apiKey:'test-only-secret', prompt:'private prompt', authHeaders:{Authorization:'private token'}};
 
-test('all six modules are tab-only by default, scoped by identity and do not store creative inputs',async t => {
+test('tavern platform settings preserve the separate relay model, temperature, key and output cap after reload', async t => {
+  const {localStorage} = browser(t);
+  const api = await reload();
+  const prior = {...config, temperature:1.2, maxTokens:1024, remember:true};
+  const model = 'gpt-6.2-sol';
+  const next = tavernServiceProfile(tavernSettings(prior, model), { billingMode:'platform', maxTokens:380000, temperature:0.6 });
+  await api.writeProfile('user', 'tavern', next);
+  const restored = await reload();
+  await restored.prepareProfiles('user');
+  const profile = restored.readProfile('user','tavern');
+  const settings = tavernSettings(profile, model);
+  assert.equal(settings.model, model);
+  assert.equal(settings.maxTokens,128000);
+  assert.equal(settings.temperature,0.6);
+  assert.equal(settings.ownModel,config.model);
+  const own = tavernSettings({...profile,mode:'own_key'},model);
+  assert.equal(own.model,config.model);
+  assert.equal(own.apiKey,config.apiKey);
+  assert.equal(own.maxTokens,1024);
+  assert.equal(own.temperature,1.2);
+  assert.equal(own.platformMaxTokens,380000);
+  assert.equal(own.supportsTemperature,true);
+  assert.doesNotMatch([...localStorage.data.values()].join(''), /fixture-model|test-only-secret/);
+});
+
+test('service modules are tab-only by default, scoped by identity and do not store creative inputs',async t => {
   const {sessionStorage, localStorage} = browser(t);
   const api = await reload();
-  for (const area of ['image','video','music','tavern','audio','chat']) await api.writeProfile('a',area,config);
+  const areas = ['image','video','music','tavern','audio','chat','codeVideo'];
+  for (const area of areas) await api.writeProfile('a',area,config);
   assert.equal(localStorage.data.size,0);
-  assert.equal(sessionStorage.data.size,6);
+  assert.equal(sessionStorage.data.size,areas.length);
   const refreshed = await reload();
-  for (const area of ['image','video','music','tavern','audio','chat']) {
+  for (const area of areas) {
     const value = refreshed.readProfile('a',area);
     assert.equal(value.apiKey || value.key,config.key);
     assert.equal(value.mode,'own_key');
@@ -62,6 +89,18 @@ test('all six modules are tab-only by default, scoped by identity and do not sto
   }
   sessionStorage.data.clear();
   assert.equal((await reload()).readProfile('a','music').key,undefined);
+});
+
+test('a remembered code video key is encrypted and isolated from chat and regular video',async t=>{
+  const {localStorage}=browser(t);
+  const api=await reload();
+  await api.writeProfile('user','codeVideo',{...config,remember:true});
+  assert.equal(localStorage.data.size,1);
+  assert(![...localStorage.data.values()][0].includes(config.apiKey));
+  const restored=await reload();
+  await restored.prepareProfiles('user');
+  assert.equal(restored.readProfile('user','codeVideo').apiKey,config.apiKey);
+  for(const area of ['chat','video'])assert.equal(restored.readProfile('user',area).mode,'platform');
 });
 
 test('image profiles remember the opt-in only for the same endpoint and model, never the text', async t => {

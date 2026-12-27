@@ -1,10 +1,13 @@
 import {checkpointLimit,entryName,isFree,maxGameFiles,sourceOf,validFileName} from './source.js';
 import {continuationTail,sourceReads} from './sourceReads.js';
 import {countTokens,REQUEST_BODY_LIMIT,SEARCH_TOKENS,TEXT_BODY_LIMIT} from '../contextTokens.js';
+import {ASTRA, CLAUDE_OPUS} from '../textModels.js';
 
 const utf8 = text => new TextEncoder().encode(text).length;
 const editPrefix = /^\s*\{\s*"edits"\s*:\s*\[/;
 
+export const studioModels=[ASTRA,CLAUDE_OPUS];
+export const studioModel=draft=>studioModels.includes(draft?.model)?draft.model:ASTRA;
 export const studioEfforts=['low','medium','high','xhigh','max'];
 export function studioEffort(draft) {
   return draft.effort==='auto'||studioEfforts.includes(draft.effort)?draft.effort:'high';
@@ -127,7 +130,7 @@ function inputParts(rates,studio,content,imageCount,{view,tail}={}) {
   if (base) texts.push('\n当前作品数据：\n'+JSON.stringify(view || base));
   if (continuation) texts.push('\n续写前缀：\n'+(tail?.text || continuation));
   return {texts,overhead:overhead+(target?settings.target_overhead||0:0)+imageCount*rates.image_bound+
-    (view?rates.read_overhead||0:0)+(tail?rates.tail_overhead||0:0)};
+    (studio.review?rates.review_overhead||0:0)+(view?rates.read_overhead||0:0)+(tail?rates.tail_overhead||0:0)};
 }
 
 // Older API configurations publish byte bounds rather than tokenizer counts.
@@ -141,16 +144,18 @@ export function studioInputBytes(rates,draft,content,imageCount,search) {
 
 // Preview, submission and each continuation share one preflight. Keep the
 // independent transport limits even when the text compresses into few tokens.
-export async function prepareStudioRequest({kind,model,content,images,search,demo,rates},draft,rid='0'.repeat(36)) {
+export async function prepareStudioRequest({kind,model,content,images,search,demo,rates,run,readPrompt,review},draft,rid='0'.repeat(36)) {
+  if (rates?.input_limits?.[model]) rates={...rates,input_limit:rates.input_limits[model]};
   const textLimit=rates?.body_limit ?? TEXT_BODY_LIMIT;
   if (content.length>textLimit) return {pause:'transport'};
   const studio=studioOptions(kind,draft,images,demo);
+  if(run && review && studio.base && !studio.continuation)studio.review=true;
   const selection=rates?.token_budget && rates.scoped_reads && studio.format?
-    selectSource(studio,(studio.repair?draft.repairPrompt:draft.prompt) || content):{};
+    selectSource(studio,readPrompt || (studio.repair?draft.repairPrompt:draft.prompt) || content):{};
   // A manual resume uses the same protocol as the next automatic segment.
   // Only the original generation initiates a search.
   if(studio.continuation)search=undefined;
-  const body={model,...(search?{web_search:search}:{}),reasoning_effort:studioEffort(draft),
+  const body={model,...(search?{web_search:search}:{}),...(run?{allow_stop:true}:{}),reasoning_effort:studioEffort(draft),
     messages:[{role:'user',content}],studio};
   const imageBytes=images.reduce((sum,image)=>sum+image.length,0);
   const fitsTransport=()=>{

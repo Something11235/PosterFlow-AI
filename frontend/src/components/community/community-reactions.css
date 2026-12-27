@@ -61,3 +61,14 @@
 }
 .community-detail-actions button[aria-busy=true],
 .community-card-reaction[aria-busy=true] { cursor: progress; }
+
+:root[data-theme="light"] {
+  .community-like[aria-pressed=true] { color: #bb2451; }
+  .community-save[aria-pressed=true] { color: var(--color-gold); }
+  .community-detail-actions .community-like[aria-pressed=true] { background: #fff0f4; border-color: #f3b2c8; }
+  .community-detail-actions .community-save[aria-pressed=true] { background: #fff6dd; border-color: #eacf89; }
+  :is(.community-like, .community-save)[aria-pressed=true] svg { color: inherit; }
+  @media (hover: hover) {
+    .community-card .community-counts .community-card-reaction:hover { background: var(--color-bg-elevated); }
+  }
+}

@@ -236,4 +236,4 @@ class HappyWanRouteTests(unittest.TestCase):
 
     def test_config_lists_prime_and_standard_after_newer_releases(self):
         response = self.client.get('/api/video/config')
-        self.assertEqual(response.json['models'][:4], ['muse-video-2-ext', 'kling-v4.5-preview', 'happywan-prime', 'happywan'])
+        self.assertEqual(response.json['models'][:6], ['seedance-2-6', 'seedance-2-6-flash', 'muse-video-2-ext', 'kling-v4.5-preview', 'happywan-prime', 'happywan'])

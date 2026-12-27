@@ -4,7 +4,7 @@ import { imageRefundError } from './imageRefund.js';
 import { APIMART_IMAGE_MODELS, apimartImageModel, DEFAULT_PLATFORM_MODEL, IMAGE_MODEL_OPTIONS, imageCreditCost, imageResolutionSpec, isMidjourney, isRetiredImageModel, providerOrigin } from './provider.js';
 import { midjourneyFields } from './midjourney.js';
 import { cleanupReferencePaths, uploadReferenceBlobs } from './referenceUpload.js';
-import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25, seedance25AutoVideo } from './seedance25.js';
+import { SEEDANCE26, SEEDANCE26_FLASH, SEEDANCE25_FLASH, isSeedance26, isSeedanceDirect, isSeedanceOmni, seedance25AutoVideo } from './seedance25.js';
 import { FLUX3 } from './flux3.js';
 import { isHappyWan } from './happywan.js';
 import { acceptPauseResponse, DEFAULT_MODEL_BADGES, pausedModelMessage, visibleModelBadge } from './modelBadges.js';
@@ -18,6 +18,7 @@ import { buildVideoParameters, uploadVideoReference, validateVideoReferenceDurat
 import { videoMentionError } from './videoMentions.js';
 import { canvasModelCapabilities, canvasParameters } from './creationCanvasCapabilities.js';
 import { videoSubmissionFailure } from './videoJobs.js';
+import { videoProgressPhase } from './videoProgress.js';
 
 export { canvasModelCapabilities };
 
@@ -79,7 +80,7 @@ export function canvasGenerationSettings({ kind, context = {}, model, params = {
   if (!['platform', 'own_key'].includes(billingMode)) throw new Error('请选择有效的积分或自带 Key 模式。');
   const scope = kind === 'video' ? { ...context, videoConnection: { ...context.videoConnection, mode: billingMode } } : { ...context, billingMode };
   const options = canvasModelOptions(kind, scope);
-  const preferred = kind === 'video' ? context.videoConnection?.model || SEEDANCE25
+  const preferred = kind === 'video' ? context.videoConnection?.model || SEEDANCE26
     : context.imageModel || DEFAULT_PLATFORM_MODEL;
   model ||= options.find(item => item.value === preferred)?.value || options[0]?.value;
   if (!options.some(item => item.value === model)) throw new Error('请在当前服务中选择或配置可用模型。');
@@ -143,7 +144,8 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
   const frames = roles.filter(role => role === 'first_frame' || role === 'last_frame');
   const mixFrames = frames.length && frames.length !== refs.length;
   if (new Set(frames).size !== frames.length || params.imageMode === 'frames' && (counts.image > 2 || refs.length !== counts.image)) throw new Error('首尾帧模式只支持首帧、尾帧各一张。');
-  if (mixFrames && !isSeedance25(model) && model !== OMNI_FLASH) throw new Error('当前模型的首尾帧不能与其他参考素材混用。');
+  if (model === SEEDANCE26 && frames.length && (counts.video || counts.audio)) throw new Error('首尾帧不能与视频或音频同时使用，请将图片改为参考素材。');
+  if (mixFrames && (model === SEEDANCE26_FLASH || !isSeedanceOmni(model) && model !== OMNI_FLASH)) throw new Error('当前模型的首尾帧不能与其他参考素材混用。');
   if (model === FLUX3 && counts.video && counts.image) throw new Error('FLUX 的视频续写与有序图片关键帧不能混用。');
   if (model === WAN30 && (counts.document || frames.length) && params.link_url) throw new Error('Wan 网页不能与首尾帧或参考文档混用。');
   if (model === OMNI_FLASH && params.task === 'text_to_video' && refs.length) throw new Error('文生视频只需提示词，请断开参考素材。');
@@ -151,9 +153,9 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
   if (isHappyWan(model)) {
     if (frames.length && params.omni_reference_task_type !== 'auto') throw new Error('使用首帧或尾帧时请选择自动创作方式。');
     if (durationOf('video') > 45000 || durationOf('audio') > 45000) throw new Error('参考视频和参考音频各自合计最多 45 秒。');
-  } else if (isSeedance25(model)) {
+  } else if (isSeedanceOmni(model)) {
     if (durationOf('video') > 30000 || durationOf('audio') > 30000) throw new Error('参考视频或音频各自合计最多 30 秒。');
-    if ((params.omni_reference_task_type === 'edit' || model === SEEDANCE25 && params.omni_reference_task_type === 'auto')
+    if ((params.omni_reference_task_type === 'edit' || model !== SEEDANCE25_FLASH && params.omni_reference_task_type === 'auto')
       && refs.some(ref => inputKind(ref) === 'video' && ref.duration_ms != null && ref.duration_ms < 4000)) {
       throw new Error('自动编辑的视频素材至少需要 4 秒，请切换为参考素材创作或续写。');
     }
@@ -167,11 +169,11 @@ export function validateCanvasInputs(settings, refs = [], { partial = false } = 
   if (partial) return;
   if (params.imageMode === 'frames' && !counts.image) throw new Error('请连接一张首帧图片。');
   if (params.imageMode === 'last_frame' && !counts.image) throw new Error('请连接一张尾帧图片。');
-  if (frames.includes('last_frame') && !frames.includes('first_frame') && (model === KLING45 || model === OMNI_FLASH || model === WAN30 || model === SEEDANCE25_FLASH)) throw new Error('尾帧须搭配首帧使用。');
+  if (frames.includes('last_frame') && !frames.includes('first_frame') && (model === KLING45 || model === OMNI_FLASH || model === WAN30 || isSeedanceDirect(model))) throw new Error('尾帧须搭配首帧使用。');
   if (['edit','extend'].includes(params.task || params.omni_reference_task_type) && !counts.video) throw new Error('此创作方式至少需要一段视频。');
   if (['reference_to_video','image_to_video'].includes(params.task) && !counts.image) throw new Error('此创作方式至少需要一张图片。');
-  if ((model === SEEDANCE25_FLASH || isHappyWan(model)) && params.omni_reference_task_type === 'reference' && !refs.length) throw new Error('参考素材创作至少需要一份素材。');
-  if (!isSeedance25(model) && !isHappyWan(model) && model !== WAN30 && counts.audio && !counts.video && !counts.image) throw new Error('参考音频须与视频或普通参考图搭配。');
+  if ((isSeedanceDirect(model) || isHappyWan(model)) && params.omni_reference_task_type === 'reference' && !refs.length) throw new Error('参考素材创作至少需要一份素材。');
+  if (!isSeedanceOmni(model) && !isHappyWan(model) && model !== WAN30 && counts.audio && !counts.video && !counts.image) throw new Error('参考音频须与视频或普通参考图搭配。');
 }
 
 function videoSettingsForInputs(settings, refs) {
@@ -180,7 +182,8 @@ function videoSettingsForInputs(settings, refs) {
   const locked = new Set();
   const roles = imageRoles(settings, refs);
   const framesOnly = roles.length > 0 && roles.every(role => ['first_frame','last_frame'].includes(role));
-  if (framesOnly && (isSeedance25(model) || isMinimaxH3(model) || model === WAN30)) {
+  const hasSeedanceFrame = isSeedance26(model) && roles.some(role => role === 'first_frame' || role === 'last_frame');
+  if (hasSeedanceFrame || framesOnly && (isSeedanceOmni(model) || isMinimaxH3(model) || model === WAN30)) {
     values.size = 'adaptive'; locked.add('size');
   }
   if (seedance25AutoVideo(values, refs.some(ref => inputKind(ref) === 'video'))) {
@@ -301,9 +304,32 @@ async function cacheMedia(url, kind, signal) {
   finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); controller.abort(); }
 }
 
+// Only an acknowledged generation may animate. The canvas also uses "pending"
+// for local preparation, ambiguous submissions, and jobs awaiting settlement.
+export function canvasVideoProgress(node, context) {
+  const run = node?.run;
+  if (node?.type !== 'video' || run?.status !== 'pending' || run.phase === 'preparing' || !run.requestId) return null;
+  const snapshot = context?.canvasVideoJobs?.[run.requestId];
+  if (!snapshot || snapshot.job.request_id !== run.requestId) return null;
+  return {
+    job: { ...snapshot.job, created_at: snapshot.job.created_at || run.startedAt,
+      model: snapshot.job.model || run.model, resolution: snapshot.job.resolution || run.resolution,
+      requested_duration: snapshot.job.requested_duration ?? run.duration },
+    result: snapshot.result, timings: context.videoPricing?.config?.video_timings,
+  };
+}
+
 async function videoResult(data, signal) {
   const job = data?.job;
   if (job?.status === 'failed' || job?.status === 'not_submitted') return { ...failed(data.failure_reason || job.failure_reason), ...(job.billing_status && { billingStatus: job.billing_status }) };
+  if (job?.request_id && job.operation === 'generate' && job.status !== 'completed' && !data.warning
+      && ['running', 'retrieving'].includes(videoProgressPhase(job, data))) {
+    const { request_id, provider_task_id, operation, created_at, model, resolution, requested_duration, status, billing_status } = job;
+    return { ...pending('正在等待原视频任务的结果。'), videoProgress: {
+      job: { request_id, provider_task_id, operation, created_at, model, resolution, requested_duration, status, billing_status },
+      result: { progress: data.progress },
+    } };
+  }
   const media = data?.videos?.[0];
   const url = mediaUrl(media?.url);
   if (job?.status !== 'completed' || !['settled', 'not_applicable'].includes(job.billing_status) || !url) {
@@ -393,7 +419,7 @@ async function submitVideo({ context, settings, prompt, requestId, references, s
   const fallback = !isHappyWan(settings.model) && references.length && references.every(ref => inputKind(ref) === 'image')
     ? '延续参考图的画面内容和风格，生成自然连贯的镜头。' : '';
   const parameters = videoParameters(settings, prompt || fallback, references);
-  if (isSeedance25(settings.model) || settings.model === WAN30 || isHappyWan(settings.model)) {
+  if (isSeedanceOmni(settings.model) || settings.model === WAN30 || isHappyWan(settings.model)) {
     const issue = videoMentionError(parameters.prompt,references.map(ref => ({kind:inputKind(ref)})));
     if (issue) return failed(issue);
   }
@@ -466,7 +492,7 @@ export async function queryCanvasGeneration(options) {
   try {
     // Older snapshots may reference retired models or a different billing mode
     // than today's picker. Read them using their original model and billing mode.
-    const settings = { model: options.model || (kind === 'video' ? SEEDANCE25 : DEFAULT_PLATFORM_MODEL),
+    const settings = { model: options.model || (kind === 'video' ? SEEDANCE26 : DEFAULT_PLATFORM_MODEL),
       billingMode: options.billingMode || 'platform', providerOrigin: options.providerOrigin };
     if (kind === 'video') {
       const data = await videoApi('/tasks/' + encodeURIComponent(requestId), videoOptions(context, settings, signal));

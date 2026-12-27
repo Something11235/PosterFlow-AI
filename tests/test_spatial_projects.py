@@ -14,6 +14,35 @@ from tests.spatial_samples import GAME, HTML, PART, SCENE, SCENE_PAGE, THREE, jp
 
 
 class FreeFormDocuments(unittest.TestCase):
+    def test_approval_only_keeps_a_valid_reviewed_base_and_does_not_copy_source_into_the_receipt(self):
+        from tests.test_game_files import GAME as multi
+        for kind, sample in (("game", GAME), ("3d", SCENE), ("game", HTML), ("3d", THREE),
+                             ("3d", SCENE_PAGE), ("game", multi)):
+            doc = {"kind": kind, "base": sample}
+            if sample.get("mode") in ("html", "three"):
+                doc["format"] = sample["mode"]
+            if "files" in sample:
+                doc["multifile"] = True
+            reviewed = {**doc, "review": True}
+            with self.subTest(kind=kind, fmt=sample.get("mode")):
+                self.assertIn("PF_STUDIO_PASS", studio.brief(reviewed))
+                self.assertNotIn("PF_STUDIO_PASS", studio.brief(doc))
+                self.assertEqual(json.loads(studio.result(" PF_STUDIO_PASS\n", reviewed)), {"approved": True})
+                with self.assertRaises(ValueError):
+                    studio.result("PF_STUDIO_PASS", doc)
+                with self.assertRaises(ValueError):
+                    studio.result("PF_STUDIO_PASS please", reviewed)
+                for bad in ({**reviewed, "review": 1}, {**reviewed, "continuation": "<html>"},
+                            {k: v for k, v in reviewed.items() if k != "base"}):
+                    with self.assertRaises(ValueError):
+                        studio.brief(bad)
+        broken = {"kind": "game", "format": "html", "base": {**HTML, "html": "<html>"}, "review": True}
+        with self.assertRaises(ValueError):
+            studio.result("PF_STUDIO_PASS", broken)
+        revised = studio.result(studio.dumps({"edits": [{"before": "score=0", "after": "score=1"}]}),
+                                 {"kind": "game", "format": "html", "base": HTML, "review": True})
+        self.assertIn("score=1", json.loads(revised)["project"]["html"])
+
     def test_3d_html_document_uses_its_own_runtime_and_requires_complete_inline_scripts(self):
         doc = {"kind": "3d", "format": "html"}
         prompt = studio.brief(doc)
@@ -360,6 +389,8 @@ class StudioChat(unittest.TestCase):
             self.assertEqual(model_body["max_completion_tokens"],config[key]["output_bound"])
             self.assertEqual(model_body["messages"][1]["content"][1]["type"],"image_url")
             self.assert_project_tokens(model_body, bound, base, config[key], "input_overhead")
+            _, reviewed_bound = chat.prepare({**self.body, "studio": {**doc, "review": True}})
+            self.assertAlmostEqual(reviewed_bound - bound, config[key]["review_overhead"], delta=2)
         self.assertEqual(chat.prepare({k:v for k,v in self.body.items() if k!="studio"})[0]["max_completion_tokens"],chat.OUTPUT_LIMIT)
 
     def test_3d_html_context_costs_match_distinct_prompts(self):

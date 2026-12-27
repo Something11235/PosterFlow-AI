@@ -6,7 +6,7 @@ import { isMinimaxH3, MINIMAX_H3_MAX } from './minimaxH3.js';
 import { OMNI_FLASH } from './omniFlash.js';
 import { IMAGE_RATIOS, imageRatioKeys, imageResolutionSpec, isMidjourney, MAX_REFERENCE_IMAGES, usesApimartImageRatios } from './provider.js';
 import { SEEDANCE20, SEEDANCE20_FAST } from './seedance20.js';
-import { SEEDANCE25, SEEDANCE25_FLASH, isSeedance25 } from './seedance25.js';
+import { SEEDANCE25, isSeedanceFlash, isSeedanceOmni, seedanceOmniResolutions } from './seedance25.js';
 import { defaultVideoForModel, VIDEO_SIZES } from './video.js';
 import { WAN30 } from './wan30.js';
 
@@ -45,7 +45,7 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   }
   if (kind !== 'video') throw new Error('请选择生图或视频节点。');
   const flux = model === FLUX3, omni = model === OMNI_FLASH, wan = model === WAN30;
-  const newer = isSeedance25(model), flash = model === SEEDANCE25_FLASH, h3 = isMinimaxH3(model), h3Max = model === MINIMAX_H3_MAX;
+  const newer = isSeedanceOmni(model), flash = isSeedanceFlash(model), h3 = isMinimaxH3(model), h3Max = model === MINIMAX_H3_MAX;
   const happy = isHappyWan(model);
   const source = defaultVideoForModel(model);
   const defaults = { ...source, imageMode: flux ? 'keyframes' : 'auto' };
@@ -78,7 +78,8 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
   else if (h3) resolutions = h3Max ? ['480p', '768p', '1080p'] : ['768p', '2k'];
   else if (draft) resolutions = ['480p'];
   else if (model === SEEDANCE20) resolutions = ['480p', '720p', '1080p', '4k'];
-  else if (flash || model === SEEDANCE20_FAST || !wan && !newer && !happy) resolutions = ['480p', '720p'];
+  else if (newer) resolutions = seedanceOmniResolutions(model);
+  else if (model === SEEDANCE20_FAST || !wan && !happy) resolutions = ['480p', '720p'];
   else resolutions = ['480p', '720p', '1080p'];
   controls.push(select('resolution', '清晰度', resolutions));
   if (omni) controls.push(select('task', '创作方式', ['auto','text_to_video','image_to_video','reference_to_video','edit','extend']));

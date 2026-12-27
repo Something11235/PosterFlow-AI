@@ -90,7 +90,7 @@ function CodeLine({line}) {
     .map((text,i)=>i%2?<b key={i} className={/^["'#]/.test(text)?'literal':''}>{text}</b>:text);
 }
 
-export default function LiveStage({kind,source='',draft,receiving,phase='generating'}) {
+export default function LiveStage({kind,source='',draft,receiving,phase='generating',trial}) {
   const is3d=kind==='3d',Icon=is3d?Box:Gamepad2;
   const {parts,board,lines,fileCount,name,title}=useMemo(()=>readSketch(kind,source,draft?.project),[kind,source,draft?.project]);
   const last=parts.at(-1),visible=!!(last || board),hasCode=lines.length>0;
@@ -98,12 +98,14 @@ export default function LiveStage({kind,source='',draft,receiving,phase='generat
   // source chunks that only update the code pane.
   const key=JSON.stringify({parts,board});
   const frame=useMemo(()=>JSON.parse(key),[key]);
-  const status=phase==='stopping'?'当前段结束后停止续写':phase==='query'||phase==='checking'?'正在自动查询原任务':
+  const status=trial && phase==='stopping'?'正在停止持续模式':trial?.testing?'正在隔离试跑':
+    phase==='stopping'?'当前段结束后停止续写':phase==='query'||phase==='checking'?'正在自动查询原任务':
     phase==='processing'?'原任务生成中，完成后自动保存':phase==='retrying'?'正在重新获取进度':
     receiving?'正在接收代码':hasCode?'正在生成':'等待首段代码';
   return <section className={'pfsp-view pfsp-live'+(is3d?' is-3d':'')+(visible?' has-drawing':'')} aria-label="实时构建草图">
     <div className="pfsp-live-heading">
       <Icon size={18}/><strong>构建草图</strong>
+      {trial && <span>第 {trial.round} 轮</span>}
       {last && <span>{parts.length} 个{is3d?'部件':'元素'}</span>}
       {board && <span>地图已绘制 {board.map.length} 行</span>}
       {last && <span className="pfsp-live-part"><i style={{backgroundColor:last.color}}/>{last.name}</span>}
@@ -115,7 +117,7 @@ export default function LiveStage({kind,source='',draft,receiving,phase='generat
       </div>:<div className="pfsp-live-wait">
         <DraftIcon is3d={is3d}/>
         {title && <strong>{title}</strong>}
-        <span role="status">{hasCode && phase==='generating'?(is3d?'等待首个部件':'等待首个场景元素'):status}</span>
+        <span role="status">{hasCode && phase==='generating' && !trial?.testing?(is3d?'等待首个部件':'等待首个场景元素'):status}</span>
       </div>}
     </div>
     {hasCode && <div className="pfsp-live-feed">

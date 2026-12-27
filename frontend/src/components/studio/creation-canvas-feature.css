@@ -7,7 +7,7 @@
 
 .studio-home .studio-intro-with-canvas {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(210px, 272px);
+  grid-template-columns: minmax(0, 1fr) clamp(396px, 41vw, 548px);
   gap: 22px 28px;
 }
 
@@ -47,7 +47,6 @@
 }
 @media (max-width: 760px) {
   .studio-home .studio-intro-with-canvas { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .studio-intro-with-canvas .studio-promo-video { grid-row: 3; }
   .studio-workspace[data-studio-area="home"] .studio-topbar.has-github-support { row-gap: 5px; padding-block: 7px; }
   .studio-workspace[data-studio-area="home"] .studio-github-support { min-height: 30px; padding-block: 3px; font-size: 11px; }
   .studio-home .studio-intro-with-canvas .studio-eyebrow { margin-bottom: 8px; }

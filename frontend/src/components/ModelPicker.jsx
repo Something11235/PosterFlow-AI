@@ -2,6 +2,7 @@ import {useContext, useEffect, useId, useLayoutEffect, useRef, useState} from 'r
 import {createPortal} from 'react-dom';
 import {Check, ChevronDown, Clock3, Columns2, Search, Star, X} from 'lucide-react';
 import ModelBadge from './ModelBadge';
+import {useAccountFavorites} from '../lib/accountFavorites';
 import {orderModels} from '../lib/modelOrder';
 import {checkModelBadges, MODEL_WARNINGS, useModelBadges} from '../lib/modelBadges';
 import {canRememberModel, ModelOwnerContext, modelMatches, readModelChoices, recordModelUse, toggleModelStar} from '../lib/modelChoices';
@@ -29,7 +30,9 @@ function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onS
   const popup = useRef(null), input = useRef(null), list = useRef(null);
   const [query, setQuery] = useState(initial.query);
   const [scope, setScope] = useState('all');
-  const [prefs, setPrefs] = useState(() => readModelChoices(owner, mode));
+  const [localPrefs, setPrefs] = useState(() => readModelChoices(owner, mode));
+  const account = useAccountFavorites(owner, 'models-' + mode, () => localPrefs.stars, mode !== 'preview');
+  const prefs = owner === 'guest' ? localPrefs : {...localPrefs, stars: [...account.ids]};
   const [error, setError] = useState('');
   const {health, order} = useModelBadges();
   const rows = (mode === 'preview' ? options : orderModels(options, order)).map(option => ({
@@ -68,6 +71,11 @@ function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onS
     if (!item.disabled) onSelect(item.value);
   }
   function star(row) {
+    if (owner !== 'guest') {
+      account.change(row.value, !account.ids.has(row.value));
+      if (scope === 'stars') popup.current.querySelector('[aria-pressed=true].mp-tab')?.focus();
+      return;
+    }
     const next = toggleModelStar(owner, mode, row.value);
     if (!next) { setError('无法保存收藏，请检查浏览器存储权限。'); return; }
     setError('');
@@ -122,7 +130,7 @@ function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onS
           {Icon && <Icon size={14} aria-hidden="true"/>}{text}
         </button>)}
       </div>}
-      {error && <p role="alert" className="mp-error">{error}</p>}
+      {(error || account.error) && <p role="alert" className="mp-error">{error || account.error}</p>}
       <div className="mp-list" ref={list}>
         {filtered.map(row => {
           const selected = value === row.value;

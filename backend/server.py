@@ -3161,6 +3161,11 @@ except ModuleNotFoundError:
     from model_badges import create_model_badge_blueprint
 app.register_blueprint(create_model_badge_blueprint(sys.modules[__name__]))
 try:
+    from backend.favorite_routes import create_favorites_blueprint
+except ModuleNotFoundError:
+    from favorite_routes import create_favorites_blueprint
+app.register_blueprint(create_favorites_blueprint(sys.modules[__name__]))
+try:
     from backend.model_health import create_health_blueprint
 except ModuleNotFoundError:
     from model_health import create_health_blueprint

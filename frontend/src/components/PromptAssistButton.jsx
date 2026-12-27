@@ -4,7 +4,7 @@ import { Sparkles, X } from "lucide-react";
 import WebReference from "./WebReference";
 import { tokenBillingHint } from "../lib/textBilling";
 import { ASSIST_MODEL_NAME, canvasTextFailure, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
-import { PromptAssistSession, promptSkillNames } from "../lib/promptAssistSession";
+import { PromptAssistSession, TavernPromptAssist, promptSkillNames } from "../lib/promptAssistSession";
 import "./promptAssist.css";
 
 const modes = { draft: "助写", polish: "润色", complete: "补全" };
@@ -27,7 +27,7 @@ function AssistDialog({ close, children, title }) {
   </dialog>, document.body);
 }
 
-function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fieldLabel, disabled, session }) {
+function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fieldLabel, disabled, session, tavern, tavernSessionId }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState("draft");
   const [context, setContext] = useState("");
@@ -43,19 +43,22 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
   const capacity = Math.min(6000, (maxLength || Infinity) - (source.length - part.length));
   const valid = part.length <= 6000 && capacity > 0 && (mode !== "complete" || part.length + 1 < capacity)
     && (part.trim() || (mode === "draft" && context.trim()));
-  const skills = promptSkillNames(purpose);
+  const skills = tavern ? [] : promptSkillNames(purpose);
+  const modelLabel = tavern ? session.label : ASSIST_MODEL_NAME;
+  const connected = session.owner || (tavern && session.billingMode === "own_key");
   const stale = task && (source !== task.source || disabled);
 
   async function run(previous = null, submit = true) {
-    if (lock.current || (!previous && (!valid || disabled)) || !session.owner) return;
+    if (lock.current || (!previous && (!valid || disabled)) || !connected) return;
     lock.current = true;
     setBusy(true); setMessage("");
     try {
       const active = previous || { id: crypto.randomUUID(), source, start: selected?.start ?? 0,
+        ...(tavern && {model:session.model, billingMode:session.billingMode, label:modelLabel, sessionId:tavernSessionId}),
         end: selected?.end ?? source.length, input: { action: mode, kind: purpose, text: part,
           context, fieldLabel, maxLength: capacity } };
       setTask(active);
-      const response = await fetchCanvasText(session.authHeaders, active, submit);
+      const response = tavern ? await session.run(active, submit) : await fetchCanvasText(session.authHeaders, active, submit);
       if (response.status === "processing") {setMessage("任务处理中，可稍后查询。"); return;}
       Promise.resolve(session.refresh?.()).catch(() => {});
       if (response.status === "succeeded" && response.prompt?.trim()) {
@@ -65,7 +68,11 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
         setMessage(canvasTextFailure(response, "未获得可用建议。"));
       }
     } catch (error) {
-      if (error.code === "CANVAS_AI_NOT_FOUND" && previous) {
+      if (tavern) {
+        if (!previous && (session.billingMode === "own_key" || error.submission_unknown === false
+            || ["settled","refunded"].includes(error.billing?.status))) setTask(null);
+        setMessage(error.message || "助写结果暂未确认，请核对服务记录。");
+      } else if (error.code === "CANVAS_AI_NOT_FOUND" && previous) {
         setTask({ ...previous, retryOriginal: true });
         setMessage("尚未查到记录，可以用原任务编号重试。");
       } else if (error.notSubmitted || [400,401,403,429].includes(error.status) || error.code === "INSUFFICIENT_CREDITS") {
@@ -80,15 +87,15 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
   const tooLong = maxLength && replacement.length > maxLength;
   function reset() {setTask(null); setResult(null); setMessage(""); setSelection(null);}
   return <>
-    <button type="button" className="pf-assist-trigger" disabled={disabled} title={[ASSIST_MODEL_NAME, ...skills].join(" · ")}
-      aria-label={`${fieldLabel || "提示词"}：AI 助写、润色、补全 · ${ASSIST_MODEL_NAME}`} onClick={event => {
+    <button type="button" className="pf-assist-trigger" disabled={disabled} title={[modelLabel, ...skills].join(" · ")}
+      aria-label={`${fieldLabel || "提示词"}：AI 助写、润色、补全 · ${modelLabel}`} onClick={event => {
         event.preventDefault(); event.stopPropagation();
         if (!task) {setMode(source.trim() ? "polish" : "draft"); setSelection(null); setMessage("");}
         setOpen(true);
-      }}><Sparkles size={13}/>AI 助写 <small>{ASSIST_MODEL_NAME}</small></button>
+      }}><Sparkles size={13}/>AI 助写 <small>{modelLabel}</small></button>
     {open && <AssistDialog close={() => setOpen(false)} title={fieldLabel ? fieldLabel + " · 提示词助手" : "提示词助手"}>
-      <small className="pf-skill-line" title={skills.join(" · ")}>{result ? canvasTextReceipt(result) : ASSIST_MODEL_NAME}</small>
-      {!session.owner ? <p>请先登录账户后使用提示词助手。{!document.querySelector('dialog[open]:not(.pf-prompt-dialog)') && session.login && <button type="button" onClick={() => {setOpen(false); session.login();}}>登录</button>}</p> : result ? <>
+      <small className="pf-skill-line" title={skills.join(" · ")}>{result ? result.receipt || canvasTextReceipt(result) : task?.label || modelLabel}</small>
+      {!connected ? <p>请先登录账户后使用提示词助手。{!document.querySelector('dialog[open]:not(.pf-prompt-dialog)') && session.login && <button type="button" onClick={() => {setOpen(false); session.login();}}>登录</button>}</p> : result ? <>
         <label>AI 建议<textarea rows={6} readOnly value={result.prompt}/></label>
         {(stale || tooLong) && <p role="status">{stale ? "原字段已变化，可以复制建议。" : "建议超过当前字段字数，可以复制后调整。"}</p>}
         <footer><button type="button" onClick={reset}>放弃建议</button><button type="button" className="pf-primary" disabled={stale || tooLong}
@@ -104,7 +111,9 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
         <label>创作要求<textarea rows={2} maxLength={6000} disabled={Boolean(task)} value={context} onChange={e=>setContext(e.target.value)} placeholder="希望保留或完善哪些内容？"/></label>
         <WebReference value={context} onChange={setContext} maxLength={6000} disabled={Boolean(task)}/>
         {message && <p role="status">{message}</p>}
-        <footer><small>{tokenBillingHint}</small><button type="button" className="pf-primary" disabled={busy || (!task && !valid)}
+        <footer><small>{tavern && (task?.billingMode || session.billingMode) === "own_key" ? "由自带 API 服务商计费，不扣平台积分" : tokenBillingHint}</small>
+          {tavern && task && !busy && <button type="button" onClick={reset} title="仅结束查询，原任务可能仍在计费">结束查询</button>}
+          <button type="button" className="pf-primary" disabled={busy || (!task && (!valid || disabled))}
           onClick={() => run(task, !task || Boolean(task.retryOriginal))}>{busy ? "处理中…" : task ? task.retryOriginal ? "重试原任务" : "查询结果" : "生成建议"}</button></footer>
       </>}
     </AssistDialog>}
@@ -112,9 +121,12 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
 }
 
 export default function PromptAssistButton({hideReference, onImage, imageDisabled, ...props}) {
-  const session = useContext(PromptAssistSession);
+  const common = useContext(PromptAssistSession);
+  const tavern = useContext(TavernPromptAssist);
+  const session = tavern || common;
+  if (props.purpose === "tavern" && !tavern) return null;
   return <>
-    <FieldAssistant key={[session.owner, props.purpose, props.fieldLabel].join("/")} {...props} session={session}/>
+    <FieldAssistant key={[session.owner, props.purpose, props.fieldLabel].join("/")} {...props} session={session} tavern={Boolean(tavern)}/>
     {!hideReference && <WebReference value={props.value} onChange={props.onApply} maxLength={props.maxLength}
       plain={['music','image','video'].includes(props.purpose)} disabled={props.disabled}
       onImage={onImage} imageDisabled={imageDisabled}/>}

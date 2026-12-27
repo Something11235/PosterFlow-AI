@@ -17,18 +17,18 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 try:
     from backend.music_provider import safe_media_url
-    from backend.tavern_pricing import get_tavern_pricing
+    from backend.tavern_pricing import CLAUDE_CONTEXT_LIMIT, CLAUDE_MODEL, get_tavern_pricing, TAVERN_MODELS
     from backend import chat_search
     from backend.tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, sse_data, stream_response, tavern_json
-    from backend.tavern_platform import (MAX_REPLY_BYTES, TavernPlatformError, clean_usage, platform_available, platform_chat,
+    from backend.tavern_platform import (MAX_REPLY_BYTES, TavernPlatformError, clean_usage, platform_available, platform_chat, platform_settings,
                                          register_platform_routes)
     from backend.supabase_service import SupabaseError
 except ModuleNotFoundError:
     from music_provider import safe_media_url
-    from tavern_pricing import get_tavern_pricing
+    from tavern_pricing import CLAUDE_CONTEXT_LIMIT, CLAUDE_MODEL, get_tavern_pricing, TAVERN_MODELS
     import chat_search
     from tavern_stream import StreamEventTooLarge, completion_deltas, run_without_deltas, sse_data, stream_response, tavern_json
-    from tavern_platform import (MAX_REPLY_BYTES, TavernPlatformError, clean_usage, platform_available, platform_chat,
+    from tavern_platform import (MAX_REPLY_BYTES, TavernPlatformError, clean_usage, platform_available, platform_chat, platform_settings,
                                  register_platform_routes)
     from supabase_service import SupabaseError
 
@@ -163,7 +163,7 @@ def build_chat_request(data):
     temperature = data.get("temperature", 0.8)
     if type(temperature) not in (int, float) or not 0 <= temperature <= 2 or not math.isfinite(temperature):
         raise TavernError("TAVERN_INVALID_INPUT", "温度须在 0–2 之间。")
-    limit = 128000 if model in {"gpt-6.3-astra", "gpt-6.2-sol"} else OUTPUT_LIMIT
+    limit = TAVERN_MODELS[model][1] if model in TAVERN_MODELS else OUTPUT_LIMIT
     maximum = data.get("max_tokens", 1024 if data.get("billing_mode") == "own_key" else limit)
     if type(maximum) is not int or not 64 <= maximum <= limit:
         raise TavernError("TAVERN_INVALID_INPUT", f"回复上限须为 64–{limit} 的整数。")
@@ -283,8 +283,19 @@ def invalid_reply(usage):
     return TavernError("TAVERN_RESPONSE_INVALID", "对话服务未返回有效文字，请核对服务记录，不要重复发送。", 502, True, usage=usage)
 
 
-def submit_chat(endpoint, key, body):
-    return run_without_deltas(provider_reply(endpoint, key, body, time.monotonic() + REQUEST_SECONDS, **TAVERN_LIMITS))
+def _transport_limits(body, platform):
+    if platform and body.get("model") != DEFAULT_MODEL:
+        try:
+            from backend.ppt_routes import ppt_usage
+        except ModuleNotFoundError:
+            from ppt_routes import ppt_usage
+        return {**TAVERN_LIMITS, "usage_reader": ppt_usage, "platform": True}
+    return TAVERN_LIMITS
+
+
+def submit_chat(endpoint, key, body, *, platform=False):
+    limits = _transport_limits(body, platform)
+    return run_without_deltas(provider_reply(endpoint, key, body, time.monotonic() + REQUEST_SECONDS, **limits))
 
 
 def stream_with_fallback(invoke, body, *, responses=False):
@@ -301,15 +312,29 @@ def stream_with_fallback(invoke, body, *, responses=False):
     return (yield from invoke(body))
 
 
-def stream_chat(endpoint, key, body, *, meter=None):
+def stream_chat(endpoint, key, body, *, meter=None, platform=False):
     deadline = time.monotonic() + REQUEST_SECONDS
-    return stream_with_fallback(lambda options: provider_reply(endpoint, key, options, deadline, meter=meter, **TAVERN_LIMITS), body)
+    limits = _transport_limits(body, platform or meter is not None)
+    return stream_with_fallback(lambda options: provider_reply(endpoint, key, options, deadline, meter=meter, **limits), body)
 
 
 def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fallback=False, structured=False,
                    incremental_chat=False, responses_reader=None, max_chars=65536, meter=None,
-                   max_response_bytes=MAX_RESPONSE_BYTES, max_content_bytes=None):
+                   max_response_bytes=MAX_RESPONSE_BYTES, max_content_bytes=None, stop_monitor=None, platform=False):
+    # Never reinterpret an arbitrary user endpoint just because its model
+    # label happens to match the platform catalog.
+    if platform and body.get("model") == CLAUDE_MODEL:
+        try:
+            from backend.anthropic_messages import anthropic_reply
+        except ModuleNotFoundError:
+            from anthropic_messages import anthropic_reply
+        return (yield from anthropic_reply(
+            endpoint, key, body, deadline, model_fallback=model_fallback, structured=structured,
+            responses_reader=responses_reader, max_chars=max_chars, meter=meter,
+            max_response_bytes=max_response_bytes, max_content_bytes=max_content_bytes, stop_monitor=stop_monitor))
     read_usage = usage_reader or normalize_usage
+    metered_tavern = getattr(meter, "ids", {}).get("p_scope") == "tavern"
+    sse = False
     parsed = validate_endpoint(endpoint)
     if responses_reader:
         parsed = parsed._replace(path=parsed.path.removesuffix("/chat/completions") + "/responses")
@@ -318,6 +343,37 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
         if seconds <= 0:
             raise TimeoutError()
         return seconds
+
+    def gateway_error(response, transport):
+        # Never log/forward the body. Unknown or incomplete envelopes can
+        # contain a result or billing data, so keep them pending for review.
+        error = TavernError(f"TAVERN_UPSTREAM_HTTP_{response.status}", "上游服务暂时不可用。", 502, True)
+        limit = 16 * 1024
+        try:
+            transport.settimeout(min(5, remaining()))
+            raw = response.read(limit + 1)
+            unread = getattr(response, "length", None)
+            if len(raw) > limit or (isinstance(unread, int) and unread > 0):
+                return error
+            if raw.strip().lower() in (b"", b"bad gateway", b"service unavailable", b"gateway timeout"):
+                error.no_delivery = True
+                return error
+            envelope = json.loads(raw)
+        except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError):
+            return error
+        if not isinstance(envelope, dict):
+            return error
+        detail = envelope.get("error")
+        if "usage" in envelope:
+            error.usage = read_usage(envelope["usage"])
+        elif isinstance(detail, dict) and "usage" in detail:
+            error.usage = read_usage(detail["usage"])
+        elif detail and envelope.keys() <= {"error", "request_id"} and isinstance(envelope.get("request_id", ""), str):
+            fields = {"code", "type", "status", "param", "message", "request_id"}
+            if isinstance(detail, str) or (isinstance(detail, dict) and detail.keys() <= fields
+                                           and all(v is None or isinstance(v, (str, int)) for v in detail.values())):
+                error.no_delivery = True
+        return error
 
     try:
         host = parsed.hostname.encode("idna").decode("ascii")
@@ -342,6 +398,10 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
         watchdog = threading.Timer(remaining(), close_at_deadline)
         watchdog.daemon = True
         watchdog.start()
+        if stop_monitor:
+            stop_monitor.bind(close_at_deadline)
+            if stop_monitor.requested:
+                raise TavernError("TAVERN_CANCELLED", "已停止生成。", 409)
         transport.settimeout(remaining())
         started = True
         connection.request("POST", parsed.path, body=json.dumps(body, ensure_ascii=False).encode("utf-8"),
@@ -349,11 +409,22 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
                                     "Accept": "text/event-stream, application/json" if body["stream"] else "application/json",
                                     "Accept-Encoding": "identity"})
         transport.settimeout(remaining())
-        response = connection.getresponse()
+        try:
+            response = connection.getresponse()
+        except (TimeoutError, ConnectionResetError):
+            if not metered_tavern:
+                raise
+            # No response headers reached us. This does not prove that the
+            # provider never received the POST; never retry the model here.
+            error = TavernError("TAVERN_UPSTREAM_NO_RESPONSE", "上游服务未返回响应。", 502, True)
+            error.no_delivery = True
+            raise error from None
         # This client never follows redirects or retries a paid request.
         if 300 <= response.status < 400:
             raise TavernError("TAVERN_REDIRECT_BLOCKED", "对话服务返回了跳转，已停止本次请求；请核对服务记录后再操作。", 502, True)
         if response.status >= 400:
+            if metered_tavern and response.status in (502, 503, 504):
+                raise gateway_error(response, transport)
             reason = None
             if model_fallback or response.status in (400, 413, 422):
                 reason = provider_rejection(response, model_fallback=model_fallback)
@@ -379,7 +450,7 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
 
         def chunks():
             length = 0
-            while not response.isclosed():
+            while not response.isclosed() and not (stop_monitor and stop_monitor.requested):
                 transport.settimeout(remaining())
                 chunk = response.read1(65536 if per_event else min(65536, max_response_bytes + 1 - length))
                 if not chunk:
@@ -399,7 +470,7 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
             return (yield from completion_deltas(
                 chunks(), read_usage, max_chars, invalid_reply, structured=structured,
                 max_event_bytes=max_response_bytes if per_event else None, meter=meter,
-                max_content_bytes=max_content_bytes,
+                max_content_bytes=max_content_bytes, metered_tavern=metered_tavern,
             ))
         payload = json.loads(b"".join(chunks()))
         if responses_reader:
@@ -440,6 +511,14 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
     except StreamEventTooLarge:
         raise TavernError("TAVERN_EVENT_TOO_LARGE", "服务返回的单个数据包过大，请核对服务记录。", 502, True) from None
     except (OSError, http.client.HTTPException, ValueError, TypeError, RecursionError) as exc:
+        if metered_tavern and started:
+            if isinstance(exc, TimeoutError) or time.monotonic() >= deadline:
+                code = "TAVERN_UPSTREAM_TIMEOUT"
+            elif isinstance(exc, (OSError, http.client.HTTPException)):
+                code = "TAVERN_UPSTREAM_INTERRUPTED"
+            else:
+                code = "TAVERN_UPSTREAM_STREAM_INVALID" if sse else "TAVERN_UPSTREAM_INVALID_RESPONSE"
+            raise TavernError(code, "上游响应中断或格式异常，结果待核对，请勿重复发送。", 502, True) from None
         if model_fallback and (isinstance(exc, TimeoutError) or (
             isinstance(exc, (OSError, http.client.HTTPException)) and time.monotonic() >= deadline
         )):
@@ -448,6 +527,8 @@ def provider_reply(endpoint, key, body, deadline, *, usage_reader=None, model_fa
                           "连接中断或响应无效，结果暂未确认；请核对服务记录，不要重复发送。" if started else "暂时无法连接对话服务，本次尚未提交。",
                           502, started) from None
     finally:
+        if stop_monitor:
+            stop_monitor.bind(None)
         if watchdog:
             watchdog.cancel()
         if connection:
@@ -649,8 +730,16 @@ def create_tavern_blueprint(server):
     @bp.get("/config")
     def config():
         enabled = platform_available(validate_endpoint)
+        models = [
+            dict(id=model, label=label, output_limit=limit, supports_temperature=model == DEFAULT_MODEL,
+                 pricing=get_tavern_pricing(enabled, model),
+                 **({"input_token_limit": CLAUDE_CONTEXT_LIMIT} if model == CLAUDE_MODEL else {}))
+            for model, (label, limit) in TAVERN_MODELS.items()
+            if model == DEFAULT_MODEL or (enabled and platform_settings(validate_endpoint, model))
+        ]
+        default = next(item for item in models if item["id"] == DEFAULT_MODEL)
         return jsonify(platform_configured=enabled, own_key_supported=True, model=DEFAULT_MODEL, output_limit=OUTPUT_LIMIT,
-                       streaming=True, pricing=get_tavern_pricing(enabled))
+                       streaming=True, pricing=default["pricing"], models=models)
 
     @bp.post("/import")
     def import_resource():

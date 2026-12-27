@@ -40,3 +40,39 @@
 .tv-background-delete { margin-top: 16px; padding: 14px; border: 1px solid #f0646450; border-radius: 9px; background: #f0646408; }
 .tv-background-delete p { font-size: 13px; line-height: 1.8; margin: 0 0 12px; }.tv-background-delete button { margin: 0 8px 8px 0; }
 @media (max-width: 540px) { .tv-background-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; } .tv-background-library-tools > * { flex: 1 1 100%; } }
+
+:root[data-theme="light"] {
+  .tv-appearance-options legend, .tv-background-upload, .tv-dim-control { color: var(--color-text-secondary); }
+  .tv-appearance-options label, .tv-appearance-preview { border-color: var(--color-border-default); }
+  .tv-appearance-options label:has(input:checked) { background: var(--color-accent-dim); border-color: var(--color-accent); }
+  .tv-dim-control input, .tv-appearance-options input { accent-color: var(--color-accent); }
+  .tv-background-card button:hover { color: var(--color-error); }
+
+  /* Apply the same background, dim control and message styles in preview and chat. */
+  :is(.tv-appearance-preview, .tv-chat-background)[data-background=none] {
+    --tv-blank-bg: var(--color-bg-secondary);
+    --tv-blank-mask: 223 232 245;
+    color: var(--color-text-primary);
+    scrollbar-color: var(--color-border-default) transparent;
+    & > span, .tavern-story-heading > span, .tavern-message-byline small, .tavern-message-actions > button,
+    .tavern-reply-variants, .tavern-reply-variants > span, .tavern-status-panel dt { color: var(--color-text-muted); }
+    .tavern-story-prologue { border-color: var(--color-border-subtle); }
+    .tavern-story-edit, .tavern-message-avatar { background: var(--color-bg-secondary); border-color: var(--color-border-default); color: var(--color-accent); }
+    .tavern-story-edit:hover:not(:disabled), .tavern-reply-variants > button:hover:not(:disabled) { background: var(--color-bg-hover); border-color: var(--color-accent); }
+    .tavern-message-avatar > span, .tavern-message-actions > button:hover:not(:disabled), .tavern-message-statistics > summary,
+    .tavern-status-panel h4, .tavern-reply-variants > button { color: var(--color-accent); }
+    .tavern-message-byline strong, .tavern-reply-variants > output, .tavern-status-panel dd, .tavern-thinking { color: var(--color-text-secondary); }
+    .tavern-status-panel { background: var(--color-bg-tertiary); border-color: var(--color-border-subtle); }
+    .tv-appearance-sample, .tavern-message .tavern-message-content > :is(p,.tavern-message-rich) { color: var(--color-text-primary); }
+    &.tv-surface-solid :is(.tv-appearance-sample, .tavern-message-content > p, .tavern-message-rich) {
+      background: var(--color-bg-secondary);
+      border-color: var(--color-border-subtle);
+    }
+    &.tv-surface-solid .tavern-message.is-user .tavern-message-content > p { background: var(--color-accent-dim); }
+    &.tv-surface-glass :is(.tv-appearance-sample, .tavern-message-content > p, .tavern-message-rich) {
+      background: linear-gradient(130deg, #ffffffde, #eaf3ff80);
+      border-color: #ffffffd4;
+      box-shadow: inset 0 1px white, 0 6px 20px #193e7310;
+    }
+  }
+}

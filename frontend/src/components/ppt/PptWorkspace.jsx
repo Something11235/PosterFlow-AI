@@ -9,6 +9,7 @@ import { pptTaskRows } from "../../lib/localCenter";
 import { accessPptProject, continueGuestOriginal, createPptPresentation, deletePptPresentation, finishPptRequest, getPptChat, isPptPreflightError, LEGACY_PPT_PROJECT_ID, newPptChatSession, newPptProject, openPptLibrary, pptChatContext, PPT_MODEL_NAMES, requestPpt, selectPptPresentation, setPptChatDraft } from "../../lib/pptProject";
 import PptChat from "./PptChat";
 import {chatRequest} from "../../lib/aiChat";
+import {isPlatformClaude, TEXT_BODY_LIMIT} from "../../lib/contextTokens";
 import {needsResearch, researchContext} from "../../lib/webSearch";
 import PptSlide from "./PptSlide";
 import PptPresentationBar from "./PptPresentationBar";
@@ -26,9 +27,7 @@ import ModelBadge from "../ModelBadge";
 import { recordModelUse } from "../../lib/modelChoices";
 import { MODEL_WARNINGS, usePlatformStatus } from "../../lib/modelBadges";
 
-const high = "gpt-6.3-astra";
-const middle = "gpt-6.2-sol";
-const economy = "deepseek-v4.1-flash";
+import { ASTRA as high, DEEPSEEK_FLASH as economy, premiumTextModels } from "../../lib/textModels";
 
 function draftKey(owner, projectId, chatId) {
   const prefix = "ppt-chat-draft:" + owner;
@@ -286,7 +285,7 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
       const parsed = [];
       if (kind === "reference" && project.references.length + files.length > 8) throw new Error("最多可添加 8 份参考资料。");
       for (const file of files) {
-        const data = await importPptFile(file, kind);
+        const data = await importPptFile(file, kind, isPlatformClaude(project) ? {limit:TEXT_BODY_LIMIT, pages:Infinity} : undefined);
         parsed.push(data);
       }
       await patch(current => {
@@ -556,7 +555,7 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
           {project.model === economy ? <p>{PPT_MODEL_NAMES[economy]}<ModelBadge model={economy}/>
             {status && <small className="block pt-1 text-text-secondary">{MODEL_WARNINGS[status].detail}</small>}</p> :
             <ModelPicker aria-label="高级模型" value={project.model} disabled={locked} onChange={model => update({model})}
-              options={[high, middle].map(id => ({value:id, label:PPT_MODEL_NAMES[id]}))}/>}
+              options={premiumTextModels.map(id => ({value:id, label:PPT_MODEL_NAMES[id]}))}/>}
         </fieldset>
         <fieldset className="ppt-attachments" disabled={locked}><legend>{original ? "补充资料" : "模板与参考资料"}</legend>
           <label className="ppt-upload"><FileUp size={16}/>{project.template ? "更换 PPT 模板" : "添加 PPT 模板"}<input type="file" accept=".pptx" aria-label="上传 PPT 模板" onChange={event => { const files = [...event.target.files]; event.target.value = ""; importFiles(files, "template"); }}/><small>.pptx</small></label>
@@ -564,7 +563,9 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
           {project.template && <div className="ppt-file"><Check size={14}/><span>{project.template.source?.name || project.template.file?.name}</span><button aria-label="移除模板" onClick={() => update({ template: null })}><X size={14}/></button></div>}
           <label className="ppt-upload"><Paperclip size={16}/>添加参考资料<input type="file" multiple accept=".pptx,.docx,.xlsx,.pdf,.txt,.md,.csv" aria-label="上传参考资料" onChange={event => { const files = [...event.target.files]; event.target.value = ""; importFiles(files, "reference"); }}/><small>{project.references.length}/8</small></label>
           {project.references.map((source, i) => <div className="ppt-file" key={i}><FileText size={14}/><span>{source.name}</span><button aria-label={"移除 " + source.name} onClick={() => patch(current => current.pending ? current : { ...current, references: current.references.filter((_, n) => n !== i) }).catch(error => setAlert(error.message))}><X size={14}/></button></div>)}
-          <details className="ppt-format-help"><summary>支持的格式与大小<ChevronDown size={14} aria-hidden="true"/></summary><p>支持 PPTX、DOCX、XLSX、PDF、TXT、MD 和 CSV，单个文件最多 24 MB。每份参考资料读取前 12,000 字，PDF 最多读取前 100 页。</p></details>
+          <details className="ppt-format-help"><summary>支持的格式与大小<ChevronDown size={14} aria-hidden="true"/></summary><p>支持 PPTX、DOCX、XLSX、PDF、TXT、MD 和 CSV，单个文件最多 24 MB。{isPlatformClaude(project)
+            ? "每份参考资料最多读取 300 万字。超出本轮容量时会发送节选。"
+            : "每份参考资料读取前 12,000 字，PDF 最多读取前 100 页。"}</p></details>
         </fieldset>
         {!original && <button className="ppt-primary" disabled={paused || locked || !topic.trim()} onClick={async () => { await switchView("preview"); await submit("generate"); }}><Sparkles size={17}/>{producing ? (planningMotion ? (run.status === "paused" ? "动效编排已暂停" : "正在编排动效") : run.status === "paused" ? "生成已暂停" : regenerating ? "正在重做指定页" : "正在生成演示稿") : project.deck ? "重新生成演示稿" : "生成演示稿"}</button>}
         {!original && <small className="ppt-format-help">技能 · PPT Master{!producing && "　大纲和每页按实际 Token 分别结算，余额不足时自动暂停。"}</small>}

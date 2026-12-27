@@ -3,12 +3,12 @@
 .studio-phone-sheet:not([open]) { display: none; }
 
 .studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen) {
-  border-color: #365887;
-  background: #192c48;
-  color: #c4daff;
+  border-color: var(--day-border-default, #365887);
+  background: var(--day-accent-dim, #192c48);
+  color: var(--day-accent, #c4daff);
   white-space: nowrap;
 }
-.studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen):hover { background: #20395e; }
+.studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen):hover { background: var(--day-bg-hover, #20395e); }
 @media (max-width: 767px) {
   .studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen) { display: none; }
 }
@@ -27,7 +27,7 @@
     padding: max(6px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
   }
   .studio-app .studio-nav.studio-with-mobile-dock > :is(.studio-primary-nav, .studio-secondary-nav) { display: none; }
-  .studio-app .studio-nav .studio-mobile-account > :not(.pf-account-entry) { display: none; }
+  .studio-app .studio-nav .studio-mobile-account > :not(.pf-account-entry, .pf-theme-button) { display: none; }
   .studio-app .studio-phone-home-install { margin-left:auto; }
   .studio-app .studio-mobile-account { margin-left:6px; }
   .studio-app .studio-with-mobile-dock.showing-resource-guide { flex-wrap: wrap; }
@@ -41,7 +41,7 @@
     gap: 7px;
     min-height: 44px;
     padding-inline: 10px;
-    color: #a8c7ff;
+    color: var(--day-accent, #a8c7ff);
     font-size: 13px;
     font-weight: 600;
   }
@@ -62,13 +62,13 @@
     align-items: center;
     justify-content: center;
     gap: 1px;
-    color: #94a3b8;
+    color: var(--day-text-muted, #94a3b8);
     font-size: 11px;
     line-height: 16px;
   }
   .studio-phone-dock button > span { display: grid; width: 42px; height: 27px; place-items: center; border-radius: 9px; }
-  .studio-phone-dock button.is-active { color: #a8c7ff; font-weight: 650; }
-  .studio-phone-dock button.is-active > span { background: #1b2b46; }
+  .studio-phone-dock button.is-active { color: var(--day-accent, #a8c7ff); font-weight: 650; }
+  .studio-phone-dock button.is-active > span { background: var(--day-accent-dim, #1b2b46); }
 
   .studio-phone-sheet[open] {
     position: fixed;
@@ -81,7 +81,7 @@
     overscroll-behavior: contain;
     margin: 0;
     padding: 0;
-    border: 1px solid #334155;
+    border: 1px solid var(--color-border-default);
     border-bottom: 0;
     border-radius: 20px 20px 0 0;
     background: var(--studio-panel);
@@ -106,8 +106,8 @@
     font-size: 14px;
     text-align: left;
   }
-  .studio-phone-links svg, .studio-phone-profile > svg { flex-shrink: 0; color: #91b9ff; }
-  .studio-phone-links button:active, .studio-phone-profile:active { background: #21334e; }
+  .studio-phone-links svg, .studio-phone-profile > svg { flex-shrink: 0; color: var(--day-accent, #91b9ff); }
+  .studio-phone-links button:active, .studio-phone-profile:active { background: var(--day-bg-hover, #21334e); }
   .studio-phone-profile { width: 100%; margin-bottom: 12px; }
   .studio-phone-profile > span:not(.pf-avatar) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .studio-phone-profile small { display: block; color: var(--studio-muted); font-size: 12px; }

@@ -2,9 +2,8 @@ import {IMAGE_MODEL_OPTIONS} from './provider.js';
 import {AUDIO_MODELS} from './audioModels.js';
 import {MUSIC_MODELS,VIDEO_MODELS} from './studioCatalog.js';
 
-export const TEXT_MODEL_NAMES = {
-  "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol", "deepseek-v4.1-flash": "DeepSeek 4.1 Flash",
-};
+import { TEXT_MODEL_NAMES } from './textModels.js';
+export { TEXT_MODEL_NAMES };
 
 export const MODEL_BADGE_GROUPS=[
   {value:'image',label:'图片模型',options:IMAGE_MODEL_OPTIONS},

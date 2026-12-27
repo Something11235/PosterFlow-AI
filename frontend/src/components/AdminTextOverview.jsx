@@ -61,7 +61,8 @@ function Records({ jobs, kind, chat }) {
                 <p className="mt-1 whitespace-nowrap">{TEXT_MODEL_NAMES[job.model] || job.model}</p>
                 <details className="mt-1 text-text-muted"><summary className="cursor-pointer">{chat ? '请求详情' : '请求编号'}</summary>
                   <p className="mt-1 break-all">{job.request_id}</p>
-                  {chat && <p className="mt-1">缓存读取 {count(job.cache_read_tokens)} · 写入 {count(job.cache_write_tokens)} Token</p>}
+                  {chat && <p className="mt-1">缓存读取 {count(job.cache_read_tokens)} · 写入 {count(job.cache_write_tokens)} Token
+                    {job.cache_write_1h_tokens != null && `（其中 1 小时写入 ${count(job.cache_write_1h_tokens)}）`}</p>}
                 </details>
               </td>
               <td className={cell}>

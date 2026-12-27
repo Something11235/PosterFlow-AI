@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { normalizeCharacter, createTavernSession, buildTavernMessages, TAVERN_REPLY_LANGUAGE_INSTRUCTION } from '../src/lib/tavern.js';
-import { planTavernSummary, applyTavernSummary, restoreTavernSummary, TAVERN_SUMMARY_INSTRUCTION } from '../src/lib/tavernMemory.js';
+import { planAutomaticTavernSummary, planTavernSummary, applyTavernSummary, restoreTavernSummary, TAVERN_SUMMARY_INSTRUCTION } from '../src/lib/tavernMemory.js';
+import { tavernModelOptions, tavernSettings } from '../src/lib/tavernModels.js';
+import { requestTavernReply } from '../src/lib/tavernClient.js';
+import { tavernContextPressure } from '../src/lib/tavernContext.js';
 
 const character = normalizeCharacter({ id: 'memory-role', name: '星灯', description: '一位虚构角色。', firstMessage: '', alternateGreetings: ['', ' {{char}}向{{USER}}问好。 '] });
 const messages = (count, size = 20, offset = 0) => Array.from({ length: count }, (_, index) => ({
@@ -35,6 +38,49 @@ test('automatic summary requires opt-in and 32 unsummarized messages regardless 
   assert.equal(planTavernSummary(character, session(13, { autoMemory: true, contextChars: 12000, messages: messages(13, 900) })), null);
   assert.equal(planTavernSummary(character, session(5), { force: true }), null);
   assert.equal(planTavernSummary(character, session(6), { force: true }).sourceCount, 2);
+});
+
+test('only platform Claude opts into a larger token-based memory window and retains manual controls', async () => {
+  const model='claude-opus-5-6';
+  const [option]=tavernModelOptions({models:[{id:model,input_token_limit:1000000,output_limit:128000}]});
+  const settings=tavernSettings({mode:'platform'},model,option);
+  assert.equal(settings.inputTokenLimit,1000000);
+  assert.equal(settings.maxTokens,128000);
+  const story=session(48,{autoMemory:true});
+  const plan=(source,config)=>planAutomaticTavernSummary(character,source,'再说一件事',config);
+  assert.equal(await plan(story,settings),null);
+  assert.equal((await plan(story,{...settings,billingMode:'own_key'})).sourceCount,36);
+  assert.equal((await plan(story,{...settings,model:'deepseek-v4.1-flash'})).sourceCount,36);
+  assert.equal(planTavernSummary(character,story,{force:true}).sourceCount,44);
+  const small={...settings,inputTokenLimit:10000,maxTokens:1024};
+  const long=session(10,{messages:messages(10,1800),autoMemory:true});
+  assert.equal(await plan({...long,autoMemory:false},small),null);
+  const summary=await plan(long,small);
+  assert.ok(summary.sourceCount>=2 && summary.sourceCount<=6);
+  assert.equal(applyTavernSummary(long,summary,'雨停了').summary.throughMessageId,summary.throughMessageId);
+  assert.equal(long.messages.length,10);
+});
+
+test('Claude reserves 128 framing tokens plus eight per message even for very short content', async () => {
+  const check = inputTokenLimit => {
+    const messages = [{role:'system',content:'A'}, {role:'user',content:'B'}];
+    return tavernContextPressure({model:'claude-opus-5-6',billingMode:'platform',inputTokenLimit}, messages, JSON.stringify(messages));
+  };
+  assert.equal(await check(145),true);
+  assert.equal(await check(146),false);
+});
+
+test('Claude checks full UTF-8 body and estimated input before starting a paid request', async t => {
+  const fetch=t.mock.method(globalThis,'fetch',async()=>Response.json({success:true,content:'ok'}));
+  const send=(content,inputTokenLimit)=>requestTavernReply({
+    requestId:crypto.randomUUID(),messages:[{role:'user',content}],
+    settings:{billingMode:'platform',model:'claude-opus-5-6',inputTokenLimit},
+  });
+  await assert.rejects(send('水'.repeat(1500000),1000000),{code:'TAVERN_NOT_SUBMITTED',submission_unknown:false});
+  await assert.rejects(send('乘风破浪'.repeat(1024),512),{code:'TAVERN_NOT_SUBMITTED'});
+  assert.equal(fetch.mock.calls.length,0);
+  await send('乘风破浪'.repeat(1024),1000000);
+  assert.equal(fetch.mock.calls.length,1);
 });
 
 test('summary requests contain neutral Chinese instructions and role-marked full source data only', () => {

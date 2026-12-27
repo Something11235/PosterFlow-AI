@@ -1,8 +1,16 @@
 import { chargeNotice, settledGeneration, totalCharge } from '../../lib/spatial/records';
-import { checkpointOf, clearCheckpoint, isSceneDraft, prepareStudioRequest, studioEffort, studioEfforts, targetFile } from '../../lib/spatial/generation';
+import { checkpointOf, clearCheckpoint, isSceneDraft, prepareStudioRequest, studioEffort, studioEfforts, studioModel, studioModels, targetFile } from '../../lib/spatial/generation';
+import { TEXT_MODEL_NAMES } from '../../lib/textModels';
+import { MODEL_WARNINGS, publishModelStatus, usePlatformStatus } from '../../lib/modelBadges';
+import { recordModelUse } from '../../lib/modelChoices';
+import ModelPicker from '../ModelPicker';
 import {effortHint,effortLabels,effortOptions} from '../../lib/reasoningEffort';
 import { TEXT_BODY_LIMIT } from '../../lib/contextTokens';
-import { generateSegments, maxSegments } from '../../lib/spatial/continuation';
+import { maxSegments } from '../../lib/spatial/continuation';
+import { generateStudio } from '../../lib/spatial/persistent';
+import { createPersistentRun } from '../../lib/persistent';
+import { stopChatRequest } from '../../lib/chatControls';
+import PersistentMode from '../PersistentMode';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import { ExternalLink, Maximize2, ChevronDown, FileText, Paperclip, LoaderCircle, RefreshCw, Sparkles, X } from 'lucide-react';
 import { userCredits } from '../../lib/credits';
@@ -16,10 +24,16 @@ import {gameSources} from '../../lib/spatial/gameFiles';
 import { exampleProject, examples, inFreeWorkspace } from '../../lib/spatial/demos';
 import { studioAccept, studioAttachment, studioContent } from '../../lib/spatial/projects';
 
-const model='gpt-6.3-astra';
 const staleMessage='项目已在其他页面更新，自动续写已停止。请刷新后查看进度。';
 const utf8=text=>new TextEncoder().encode(text).length;
-const ratesFor=(config,mode)=>config?.studio[mode] && {...config.studio[mode],...config.prices};
+const modelInfo=(config,model)=>config?.models?.find(m=>m.id===model);
+const ratesFor=(config,mode,model)=>{
+  const row=modelInfo(config,model);
+  const modeLimits=config?.studio?.[mode];
+  return row?.credits_per_million && modeLimits && {...modeLimits,...row.credits_per_million,
+    input_limit:row.input_token_limit ?? modeLimits.input_limits?.[model] ?? config.studio.input_limits?.[model] ?? modeLimits.input_limit,
+    output_bound:row.output_limit ?? modeLimits.output_bound};
+};
 
 function useStudioPricing(kind,draft,content,images,search,demo) {
   const [config,setConfig]=useState(null);
@@ -28,19 +42,18 @@ function useStudioPricing(kind,draft,content,images,search,demo) {
   useEffect(()=>{
     const controller=new AbortController();
     loading.current=fetch('/api/chat/config',{signal:controller.signal}).then(r=>r.json()).then(data=>{
-      const selected=data.models?.find(m=>m.id===model);
-      const prices=selected?.credits_per_million;
       if(!data.studio || controller.signal.aborted)return;
-      const next={studio:data.studio,prices,efforts:selected?.efforts};
-      setConfig(next);
-      return next;
+      setConfig(data);
+      return data;
     }).catch(()=>{});
     return ()=>controller.abort();
   },[]);
   const mode=isFree(draft.project)?draft.project.mode:kind;
-  const rates=useMemo(()=>ratesFor(config,mode),[config,mode]);
-  const readyRates=async()=>rates || ratesFor(await loading.current,mode);
-  const request=useMemo(()=>({kind,model,content,images,search,demo,rates,draft,id:Symbol()}),[kind,content,images,search,demo,rates,draft]);
+  const model=studioModel(draft);
+  const options=studioModels.map(value=>({value,label:TEXT_MODEL_NAMES[value],disabled:!!config&&!modelInfo(config,value)?.credits_per_million}));
+  const rates=useMemo(()=>ratesFor(config,mode,model),[config,mode,model]);
+  const readyRates=async()=>rates || ratesFor(await loading.current,mode,model);
+  const request=useMemo(()=>({kind,model,content,images,search,demo,rates,draft,id:Symbol()}),[kind,model,content,images,search,demo,rates,draft]);
   useEffect(()=>{
     if(!request.rates || !request.content || request.draft.pending)return;
     let live=true;
@@ -52,9 +65,9 @@ function useStudioPricing(kind,draft,content,images,search,demo) {
   },[request]);
   // Never disable a changed project or price it using a stale worker result.
   const {size,pause,scope}=reading?.id===request.id?reading:{};
-  const estimate=size!=null && config?.prices && Math.ceil((size*Math.max(rates.input,rates.cache_read,rates.cache_write||0)+
+  const estimate=size!=null && rates && Math.ceil((size*Math.max(rates.input,rates.cache_read,rates.cache_write||0,rates.cache_write_1h||0)+
     rates.output_bound*rates.output)/100)/10000;
-  return {rates,readyRates,estimate,pause,scope,efforts:config?.efforts,tooLarge:pause==='capacity' || pause==='transport'};
+  return {model,options,unavailable:!!config&&!rates,rates,readyRates,estimate,pause,scope,efforts:modelInfo(config,model)?.efforts,tooLarge:pause==='capacity' || pause==='transport'};
 }
 
 function SourceScope({scope}) {
@@ -110,11 +123,12 @@ function Attachments({items,limit,disabled,attaching,attach,remove,characters,to
 
 function Pricing({rates,estimate,admin,source}) {
   return <details className="pfsp-price">
-    <summary>GPT-6.3 Astra<span>按实际用量计费<ChevronDown size={13}/></span></summary>
+    <summary>费用估算<span>按实际用量计费<ChevronDown size={13}/></span></summary>
     <p>{estimate>0 && '首段按输出上限 '+rates.output_bound.toLocaleString()+' Token 估算约 '+userCredits(estimate,admin)+' 积分。'}
       开始时只占用少量积分，按实际 Token 用量结算。余额不足时停止生成。{source && '超时后如有可恢复的阶段草稿，可能按已用 Token 计费。'}
-      {rates?.token_budget && '上下文包含系统说明、描述、附件、随请求发送的工程和草稿，以及参考图和联网搜索的预留量。'}
-      {rates && '每百万 Token 输入 '+rates.input+'、输出 '+rates.output+'、缓存读取 '+rates.cache_read+'、写入 '+rates.cache_write+' 积分。'}</p>
+      {rates?.token_budget && '上下文估算包含系统说明、描述、附件、随请求发送的工程和草稿，以及参考图和联网搜索的预留量。'}
+      {rates && '每百万 Token 输入 '+rates.input+'、输出 '+rates.output+'、缓存读取 '+rates.cache_read+
+        (rates.cache_write_1h!=null?'、5 分钟写入 '+rates.cache_write+'、1 小时写入 '+rates.cache_write_1h:'、写入 '+rates.cache_write)+' 积分。'}</p>
   </details>;
 }
 
@@ -163,12 +177,16 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
   const [references,setReferences]=useState(null);
   const checkpoint=checkpointOf(draft);
   const search=checkpoint?undefined:searchIntent(draft.prompt);
-  const {rates,readyRates,estimate,tooLarge,scope,efforts,pause:previewPause}=useStudioPricing(kind,draft,content,images,search,showExamples);
+  const {model,options,unavailable,rates,readyRates,estimate,tooLarge,scope,efforts,pause:previewPause}=useStudioPricing(kind,draft,content,images,search,showExamples);
+  const paused=usePlatformStatus(model)==='paused';
+  const blocked=paused||unavailable||tooLarge;
   const imageLimit=rates?.max_references ?? 10;
   const transportWarning='请求超过传输上限，请减少附件或精简描述。原文已保留。';
   const capacityWarning=previewPause==='transport'?transportWarning:checkpoint?'输入超出容量，请减少附件，或放弃草稿后精简描述。':'总输入超出容量，请减少附件、精简描述或分步修改。原文已保留。';
   const [attaching,setAttaching]=useState(false);
   const [error,setError]=useState('');
+  const [plan,setPlan]=useState(null);
+  const [summary,setSummary]=useState(null);
   const busy=!!job;
   const {receiving,phase}=job || {};
   useEffect(()=>{
@@ -179,6 +197,7 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
       setAttachments([]);
     }
     setError(report.error || '');
+    setSummary(report.info?{info:report.info,id:draft.id,project:draft.project}:null);
     acknowledge(draft.id);
   },[report,acknowledge,draft.id,draft.project]);
   const active=useRef(true);
@@ -250,20 +269,30 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
     void attach(files);
   }
   async function generate() {
-    if (locked.current || busy || watching || attaching || draft.gameEdit || (!pending && tooLarge)) return;
+    if (locked.current || busy || watching || attaching || draft.gameEdit || (!pending && blocked)) return;
     if(owner==='guest'){onLogin({...book.draft,attachments});return;}
     if(!pending && !draft.prompt.trim()) {text.current.focus();return;}
+    const run=pending?null:createPersistentRun(plan,{custom:false});
+    const controller=run?new AbortController():null;
+    let inFlight=null;
     const launch=book.forGeneration();
-    const task=startJob(launch,attachments);
+    const task=startJob(launch,attachments,run && {plan,stop(){
+      run.stop();
+      controller.abort();
+      if(inFlight)void stopChatRequest(authHeaders,inFlight);
+    }});
     if(!task)return;
     locked.current=true;
     setError('');
-    const fail=error=>task.report({error});
+    setSummary(null);
+    const tally=()=>run?'第 '+run.round+' 轮 · 累计已结算 '+userCredits(run.spent,admin)+' 积分。':'';
+    const fail=error=>task.report({error,info:tally()});
     let submitted=false;
     try {
-      const {draft:requestDraft,result,pause,sources}=await generateSegments({
+      if(!pending)recordModelUse(owner,'platform',model);
+      const {draft:requestDraft,result,pause,sources,output:tested,info,verified}=await generateStudio({
         ...task,book:{...book,draft:launch},kind,model,content,images,search,demo:showExamples,rates:pending?rates:await readyRates(),headers:authHeaders,
-        hasAttachments:attachments.length>0
+        hasAttachments:attachments.length>0,run,signal:controller?.signal,onRequest:id=>{inFlight=id;}
       });
       submitted=!!requestDraft;
       if(!task.active()) return;
@@ -271,7 +300,7 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
         if(requestDraft && pause==='unknown')return;
         fail({capacity:capacityWarning,transport:transportWarning,tokenizer:'暂时无法计算 Token，本次未提交，请重试。',
           start:'浏览器无法保存恢复编号。请允许本地存储或释放磁盘空间后再试，本次未发起生成。',
-          stale:staleMessage}[pause] ||
+          stale:staleMessage,stopped:'已停止持续模式。'}[pause] ||
           '暂时无法确认结果。请查询原任务，不会再次发起生成。');
         return;
       }
@@ -279,21 +308,26 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
       const charged=result.billing?.charged_credits;
       if(result.status==='succeeded' && result.reply) {
         const data=JSON.parse(result.reply);
-        const output=await finishGeneration(data,rid,requestDraft,charged);
+        const output=tested || await finishGeneration(data,rid,requestDraft,charged);
         if(!task.active())return;
         if(!output){fail(staleMessage);return;}
-        task.report({completed:true,sources:data.sources?.length?data.sources:sources},output.id);
-        const amount=totalCharge(requestDraft,charged);
+        task.report({completed:true,sources:data.sources?.length?data.sources:sources,info:run?tally()+info:''},output.id);
+        const amount=run?run.spent:totalCharge(requestDraft,charged);
         const segments=requestDraft.segments?.number;
         notify((!task.foreground()?'「'+output.title+'」已生成，可在我的项目中查看':target?'已修改 '+target+'，可撤销':draft.modify?'已修改当前作品，可撤销':'已生成新作品')+
-          (segments>1?' · '+segments+' 段合计':'')+(amount!=null?' '+userCredits(amount,admin)+' 积分':''));
-        if(task.foreground())onCreated(data.project);
+          (run?' · '+run.round+' 轮合计':segments>1?' · '+segments+' 段合计':'')+(amount!=null?' '+userCredits(amount,admin)+' 积分':''));
+        if(task.foreground() && (!run || verified))onCreated(output.project);
       } else if (result.status==='failed') {
+        if(result.error_code==='MODEL_PAUSED')publishModelStatus(model,'paused');
         const refund=result.billing?.status==='refunded'?'refunded':undefined;
         const failed=settledGeneration(requestDraft,rid,'failed',refund,result.error_code,charged);
         const saved=await book.failGeneration(requestDraft,failed);
         if (!task.active()) return;
         if (!saved) {fail(staleMessage);return;}
+        if(run && (task.stopped() || run.reason)){
+          fail([result.message,run.reason || '已停止持续模式。'].filter(Boolean).join(' '));
+          return;
+        }
         if(pause) {
           fail({capacity:'续写内容超出容量，已保留草稿。请减少附件或分步修改。',
             transport:'续写请求超过传输上限，已保留草稿。请减少附件后继续。',
@@ -324,7 +358,7 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
     } finally {
       locked.current=false;
       task.end();
-      if(submitted)Promise.resolve(onAccountRefresh?.()).catch(()=>{});
+      if(submitted || run?.spent)Promise.resolve(onAccountRefresh?.()).catch(()=>{});
     }
   }
   useEffect(()=>{
@@ -392,26 +426,36 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
       renderTrial={GameTrial && (idea=><GameTrial demo game={idea} notify={notify}/>)}
       undo={previous!==null || book.restoreExample ? undoFill : null} undoLabel={previous!==null?'撤回填充':'返回原项目'}/>}
     <div className="pfsp-submit">
-      {!pending && !busy && !checkpoint && draft.tasks?.length>0 && <p role="status" className="pfsp-hint">
+      {!pending && !busy && summary?.id===draft.id && summary.project===draft.project?<p role="status" className="pfsp-hint">{summary.info}</p>:
+      !pending && !busy && !checkpoint && draft.tasks?.length>0 && <p role="status" className="pfsp-hint">
         {draft.tasks[0].status==='completed'?'上次生成已完成。':'上次生成未完成。'}{chargeNotice(draft.tasks[0],admin)}
       </p>}
+      <ModelPicker className="pfsp-model" aria-label="生成模型" value={model} options={options} disabled={frozen}
+        onChange={next=>{patch({model:next,effort:'high'});setError('');}}/>
+      {!pending && (paused||unavailable) && <p className="pfsp-error" role="alert">{paused?MODEL_WARNINGS.paused.detail:'当前模型暂不可用，请切换模型或稍后再试。'}</p>}
       <label className="pfsp-field pfsp-effort" title={effortHint}>
         思考强度
         <select aria-label="思考强度" value={studioEffort(draft)} disabled={frozen} onChange={e=>patch({effort:e.target.value})}>
           {effortOptions(efforts?.length?efforts:studioEfforts).map(id=><option key={id} value={id}>{effortLabels[id]}</option>)}
         </select>
       </label>
+      {(!pending || job?.plan) && <PersistentMode value={job?.plan || plan} onChange={setPlan} disabled={busy || attaching} custom={false}/>}
+      {!busy && !pending && plan && <p className="pfsp-hint">AI 会试跑工程并修正问题，复核通过后自动结束。</p>}
       {!pending && !tooLarge && <Pricing rates={rates} estimate={estimate} admin={admin} source={free}/>}
       {busy && <p className="pfsp-hint">可在「我的项目」中新建或切换项目，请保持此页面打开。</p>}
-      {busy && phase!=='query' && <div className="pfsp-segment-note">
+      {busy && job.plan ? <div className="pfsp-segment-note">
+        <span role="status">第 {job.round || 1} 轮 · {phase==='stopping'?'正在停止':job.testing?'隔离试跑中':job.round>1?'复核改进中':'生成中'}
+          <br/>累计已结算 {userCredits(job.spent ?? 0,admin)} 积分</span>
+        <button type="button" disabled={phase==='stopping'} onClick={job.stop}>停止持续模式</button>
+      </div> : busy && phase!=='query' && <div className="pfsp-segment-note">
         <span role="status">{phase==='stopping'?'当前段结束后停止。':'第 '+(draft.segments?.number || 1)+' / '+maxSegments+' 段'}
           {draft.segments?.charged!=null && ' · 已结算 '+userCredits(draft.segments.charged,admin)+' 积分'}
           <br/>每段按实际 Token 计费</span>
         {phase==='generating' && !(draft.segments?.number>=maxSegments) &&
           <button type="button" onClick={job.stop}>停止自动续写</button>}
       </div>}
-      <button type="button" className="pfsp-main" disabled={!!draft.gameEdit||busy||watching||attaching||(!pending&&(tooLarge||(!draft.prompt.trim()&&owner!=='guest')))} onClick={generate}>
-        {busy?<><LoaderCircle className="pfsp-spin" size={18}/>{phase==='query'?'正在查询原任务…':draft.segments?.number>1?'正在自动续写…':receiving?'正在构建作品…':search==='answer' && !pending?'正在联网并构建作品…':'正在等待模型…'}</>:
+      <button type="button" className="pfsp-main" disabled={!!draft.gameEdit||busy||watching||attaching||(!pending&&(blocked||(!draft.prompt.trim()&&owner!=='guest')))} onClick={generate}>
+        {busy?<><LoaderCircle className="pfsp-spin" size={18}/>{job.plan && phase==='stopping'?'正在停止…':job.testing?'正在试跑工程…':phase==='query'?'正在查询原任务…':draft.segments?.number>1?'正在自动续写…':receiving?'正在构建作品…':search==='answer' && !pending?'正在联网并构建作品…':'正在等待模型…'}</>:
           watching?<><LoaderCircle className="pfsp-spin" size={18}/>{recovery==='processing'?'原任务生成中 · 自动更新':recovery==='retrying'?'正在重新获取进度…':'正在自动查询原任务…'}</>:
           pending?<><RefreshCw size={17}/>查询原任务</>:
           checkpoint?<><Sparkles size={17}/>{scope?.fullScene?'修复并继续生成':'继续生成'}</>:

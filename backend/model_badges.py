@@ -5,19 +5,20 @@ try:
     from backend.seed_tts import MODEL as SEED_TTS_MODEL
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from backend.ppt_routes import MODELS as TEXT_MODELS
-    from backend.video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
+    from backend.video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL, SEEDANCE26_MODELS
 except ModuleNotFoundError:
     from apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS
     from seed_tts import MODEL as SEED_TTS_MODEL
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from ppt_routes import MODELS as TEXT_MODELS
-    from video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL
+    from video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL, SEEDANCE26_MODELS
 
+SEEDANCE26_MODEL, SEEDANCE26_FLASH_MODEL = SEEDANCE26_MODELS
 MIDJOURNEY_IDS = tuple(MIDJOURNEY_MODELS)
 IMAGE_MODEL_IDS = ("gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
                    *(model for model in MODELS if not model.startswith("gpt-image-2.6-")))
 MUSIC_MODEL_IDS = ("suno", "flowmusic")
-VIDEO_MODEL_IDS = (MUSE_VIDEO, KLING45, *HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
+VIDEO_MODEL_IDS = (*SEEDANCE26_MODELS, MUSE_VIDEO, KLING45, *HAPPYWAN_MODELS, "seedance-2.5", SEEDANCE25_FLASH_MODEL, "seedance-2.0", "seedance-2.0-fast", "seedance-2.0-mini", "gemini-omni-1.1-flash", "MiniMax-H3", "MiniMax-H3-Max", "wan3.0-video", "flux-3-video")
 AUDIO_MODEL_IDS = (SEED_TTS_MODEL, "seed-audio-1.5")
 MODEL_GROUPS = {"image": IMAGE_MODEL_IDS, "music": MUSIC_MODEL_IDS, "video": VIDEO_MODEL_IDS,
                 "audio": AUDIO_MODEL_IDS, "text": tuple(TEXT_MODELS)}
@@ -26,6 +27,7 @@ MODEL_IDS = (*MEDIA_MODEL_IDS, *TEXT_MODELS)
 HEALTH_MODEL_IDS = MODEL_IDS
 BADGE_VALUES = {"", "new", "hot", "healthy", "down", "unavailable"}
 DEFAULTS = {model: "hot" if model.startswith("gpt-image-2.6-") else "new" if model.startswith("seedream-") else "" for model in MODEL_IDS}
+DEFAULTS.update(dict.fromkeys(SEEDANCE26_MODELS, "new"))
 DEFAULTS[MUSE_VIDEO] = "new"
 DEFAULTS[KLING45] = "new"
 DEFAULTS[SEEDANCE25_FLASH_MODEL] = "hot"
@@ -34,6 +36,7 @@ DEFAULTS.update(dict.fromkeys(MIDJOURNEY_IDS, "new"))
 NANO_BANANA_3 = "gemini-nano-banana-3"
 DEFAULTS[NANO_BANANA_3] = "new"
 DEFAULTS.update(dict.fromkeys(AUDIO_MODEL_IDS, "new"))
+DEFAULTS["claude-opus-5-6"] = "new"
 PRE_MUSE_IDS = set(MEDIA_MODEL_IDS) - {MUSE_VIDEO}
 PRE_KLING_IDS = PRE_MUSE_IDS - {KLING45}
 PRE_AUDIO_IDS = PRE_KLING_IDS - set(AUDIO_MODEL_IDS)
@@ -44,11 +47,14 @@ SUPPORTED_KEY_SETS = (set(MODEL_IDS), set(MEDIA_MODEL_IDS), set(MODEL_IDS) - {MU
                       set(IMAGE_MODEL_IDS), set(IMAGE_MODEL_IDS) - {NANO_BANANA_3})
 # Older admin pages still send their original complete badge lists.
 SUPPORTED_KEY_SETS += tuple(keys.difference(missing) for keys in SUPPORTED_KEY_SETS
+                            for missing in (SEEDANCE26_MODELS, (SEEDANCE26_FLASH_MODEL,)))
+SUPPORTED_KEY_SETS += tuple(keys.difference(missing) for keys in SUPPORTED_KEY_SETS
                             for missing in (MIDJOURNEY_IDS, (SEED_TTS_MODEL,), (*MIDJOURNEY_IDS, SEED_TTS_MODEL)))
+SUPPORTED_KEY_SETS += tuple(keys - {"claude-opus-5-6"} for keys in SUPPORTED_KEY_SETS if "claude-opus-5-6" in keys)
 
 
 def model_order(stored, *, strict=False):
-    """Validate writes. On reads, keep surviving IDs and append newly available models."""
+    """Validate writes. On reads, keep surviving IDs in their saved order."""
     if not isinstance(stored, dict) or not stored.keys() <= MODEL_GROUPS.keys():
         if strict:
             raise ValueError()
@@ -66,7 +72,16 @@ def model_order(stored, *, strict=False):
         known = dict.fromkeys(model for model in values if isinstance(model, str) and model in defaults)
         if strict and (len(known) != len(values) or len(known) != len(defaults)):
             raise ValueError()
-        arranged = [*known, *(model for model in defaults if model not in known)]
+        arranged = list(known)
+        if group == "text" and "claude-opus-5-6" not in known and "deepseek-v4.1-flash" in known:
+            arranged.insert(arranged.index("deepseek-v4.1-flash"), "claude-opus-5-6")
+        if group == "video":
+            # Only fill missing entries. A manual order containing both wins.
+            if SEEDANCE26_MODEL not in known:
+                arranged.insert(0, SEEDANCE26_MODEL)
+            if SEEDANCE26_FLASH_MODEL not in known:
+                arranged.insert(arranged.index(SEEDANCE26_MODEL) + 1, SEEDANCE26_FLASH_MODEL)
+        arranged.extend(model for model in defaults if model not in arranged)
         if arranged != list(defaults):
             order[group] = arranged
     return order

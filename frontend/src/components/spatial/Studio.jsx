@@ -30,7 +30,7 @@ function Building({job,kind,draft}) {
   const source=useSyncExternalStore(job.feed.subscribe,job.feed.read);
   const saved=draft.checkpoint || '';
   return <LiveStage kind={kind} draft={draft} source={saved.length>source.length?saved:source}
-    receiving={job.receiving} phase={job.phase}/>;
+    receiving={job.receiving} phase={job.phase} trial={job.plan && {round:job.round || 1,testing:job.testing}}/>;
 }
 
 function DemoAlert({storageKey,active}) {

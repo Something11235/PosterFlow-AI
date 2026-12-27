@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, AudioLines, Box, Gamepad2, Check, Copy, Download, PencilLine, Presentation, Workflow } from "lucide-react";
+import { ArrowLeft, AudioLines, Box, Gamepad2, Check, Copy, Download, FolderHeart, PencilLine, Presentation, Workflow } from "lucide-react";
 import { categories, statusFor } from "../lib/myWorks";
 import HistoryImagePreviews from "./HistoryImagePreviews";
 import { WorkPreview, sizeLabel } from "./LocalWorksPanel";
@@ -53,7 +53,12 @@ export default function WorkDetails({ row, now, owner, modalRoot, authHeaders, o
       <div className="mw-kind"><span>{categories[type]}</span><span data-tone={state.tone}>{state.text}</span>
         {time > 0 && <time dateTime={new Date(time).toISOString()}>{clock.format(time)}</time>}</div>
       <h3 title={title}>{title}</h3>
-      {row.audio ? <div className="mw-draft">
+      {row.unavailable ? <div className="mw-draft">
+        <FolderHeart size={46} strokeWidth={1.4}/>
+        <strong>已同步收藏标记</strong>
+        <p>当前设备没有找到对应作品。请在原设备上查看原件或草稿，也可以加载更早的历史记录。</p>
+        <p>取消收藏不会删除原文件。</p>
+      </div> : row.audio ? <div className="mw-draft">
         <Icon size={50} strokeWidth={1.4}/>
         <strong>{row.model || title}</strong>
         <p>打开音频创作可试听和下载。链接过期后，可在原任务中刷新。</p>
@@ -73,7 +78,7 @@ export default function WorkDetails({ row, now, owner, modalRoot, authHeaders, o
         {expires > now ? <>
           <p className="mw-hint">预览于 {clock.format(expires)} 到期，请及时下载原图。收藏不会延长保留时间。</p>
           <HistoryImagePreviews modalRoot={modalRoot} entryId={history.id} authHeaders={authHeaders}
-            count={history.preview_count} expiresAt={history.preview_expires_at}/>
+            count={history.preview_count} outputIndex={row.outputIndex} expiresAt={history.preview_expires_at}/>
         </> : <p className="mw-hint">{row.expired ? "图片预览已过期。" : "这条记录仅包含创作信息。"}提示词保留 7 天，收藏不延长保留时间。</p>}
         <WorkFields row={row}/>
       </>}

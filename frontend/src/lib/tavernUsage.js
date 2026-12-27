@@ -1,8 +1,19 @@
 import { creditUnits } from './credits.js';
+import { CLAUDE_OPUS } from './textModels.js';
+
+export function tavernCacheWriteFields(model) {
+  if (model === CLAUDE_OPUS) return [
+    ['cache_write_tokens', '缓存写入总量（含在输入内）'],
+    ['cache_write_1h_tokens', '其中 1 小时写入（含在写入总量内）'],
+  ];
+  return model?.startsWith('gpt-') ? [['cache_write_tokens', '缓存写入（含在输入内）']] : [];
+}
 const USAGE_FIELDS = ['input_tokens', 'output_tokens', 'total_tokens', 'cache_read_tokens', 'cache_miss_tokens', 'reasoning_tokens'];
 const SUMMARY_FIELDS = {
   confirmedTotalTokens: 'total_tokens', inputTokens: 'input_tokens', outputTokens: 'output_tokens',
-  cacheReadTokens: 'cache_read_tokens', cacheMissTokens: 'cache_miss_tokens', reasoningTokens: 'reasoning_tokens',
+  cacheReadTokens: 'cache_read_tokens', cacheWriteTokens: 'cache_write_tokens',
+  cacheWrite1hTokens: 'cache_write_1h_tokens',
+  cacheMissTokens: 'cache_miss_tokens', reasoningTokens: 'reasoning_tokens',
 };
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const count = value => Number.isSafeInteger(value) && value >= 0;
@@ -39,6 +50,11 @@ export function normalizeTavernUsage(value) {
     if (count(value.cache_write_tokens) && usage.input_tokens !== null
         && value.cache_write_tokens <= (usage.cache_miss_tokens ?? usage.input_tokens - (usage.cache_read_tokens ?? 0))) {
       usage.cache_write_tokens = value.cache_write_tokens;
+    } else invalid = true;
+  }
+  if (value.cache_write_1h_tokens != null) {
+    if (count(value.cache_write_1h_tokens) && value.cache_write_1h_tokens <= usage.cache_write_tokens) {
+      usage.cache_write_1h_tokens = value.cache_write_1h_tokens;
     } else invalid = true;
   }
   const clear = (...fields) => { invalid = true; for (const field of fields) usage[field] = null; };
@@ -131,7 +147,7 @@ export function summarizeTavernUsage(session = {}) {
     if (record.usage.status !== 'confirmed') summary[record.usage.status]++;
     for (const [field, source] of Object.entries(SUMMARY_FIELDS)) {
       const amount = record.usage[source];
-      if (amount === null) continue;
+      if (amount == null) continue;
       totals[field] += BigInt(amount);
       summary.reportedCounts[field]++;
     }

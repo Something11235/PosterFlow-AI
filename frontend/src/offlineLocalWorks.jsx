@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import LocalWorksPanel from "./components/LocalWorksPanel";
 import { offlineLocalWorksOwner, onOfflineOwnerChange } from "./lib/localWorksCapture.js";
 import "./index.css";
+import "./lib/theme";
 
 export default function OfflineLibrary() {
   const [owner, setOwner] = useState(offlineLocalWorksOwner);

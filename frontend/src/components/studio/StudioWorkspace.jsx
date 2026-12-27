@@ -1,6 +1,7 @@
 import HomeWorkbench from "./HomeWorkbench";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUpRight, ChevronRight, Download, FileText, Image, Layers3, Music2, Play, Presentation, Search, Video } from "lucide-react";
+import { AudioLines, ArrowUpRight, ChevronRight, Download, FileText, Image, Layers3, Music2, Presentation, Search, Video } from "lucide-react";
+import StudioPromo from "./StudioPromo";
 import StudioArt from "./StudioArt";
 import "./studio-home.css";
 import harborCover from "../../lib/spatial/covers/beacon.webp";
@@ -16,19 +17,18 @@ import CreativeMaterials from "./CreativeMaterials";
 import VideoWorkspace from "./VideoWorkspace";
 import { useVideoConfig } from "./useVideoConfig";
 import { readProfile } from "../../lib/serviceProfiles";
-import { defaultVideoForModel, restoreCommunityVideo } from "../../lib/video";
-import { defaultSeedance25 } from "../../lib/seedance25";
+import { initialVideoValues, restoreCommunityVideo } from "../../lib/video";
 import MusicWorkspace from "./MusicWorkspace";
 import { defaultSuno, musicFromProfile } from "../../lib/music";
 import { restoreCommunityMusic } from "../../lib/musicHistory";
 import { useModelBadges } from "../../lib/modelBadges";
 import { orderModels } from "../../lib/modelOrder";
-import { VIDEO_MODELS, MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
+import { MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
 import { requestPpt } from "../../lib/pptProject";
 
 const ICONS = { image: Image, video: Video, music: Music2, audio: AudioLines };
 const MODEL_FILTERS = [{ id: "all", short: "全部" }, ...STUDIO_AREAS, { id: "ppt", short: "PPT" }];
-const PPT_RATE_LABELS = { input: "普通输入", output: "输出", cache_read: "缓存读取", cache_write: "缓存写入" };
+const PPT_RATE_LABELS = { input: "普通输入", output: "输出", cache_read: "缓存读取", cache_write: "缓存写入", cache_write_1h: "1 小时缓存写入" };
 
 function HomeFeatureEntry({ area, onOpen, title, description, illustration, back, children }) {
   const id = `studio-${area}-entry`;
@@ -56,7 +56,7 @@ function PptModelCard({ model }) {
     <footer><div className="w-full">
       {rates.length ? <><strong className="text-xs font-medium text-text-secondary">每百万 Token 所需积分</strong>
         <dl className="mt-2 grid gap-1 text-xs">{rates.map(([key, label]) => <div key={key} className="flex items-baseline justify-between gap-3">
-          <dt>{label}</dt><dd className="tabular-nums text-text-primary">{model.credits_per_million[key]}</dd>
+          <dt>{key === "cache_write" && model.credits_per_million.cache_write_1h != null ? "5 分钟缓存写入" : label}</dt><dd className="tabular-nums text-text-primary">{model.credits_per_million[key]}</dd>
         </div>)}</dl></> : <span>暂无公开费率</span>}
     </div></footer>
   </article>;
@@ -90,11 +90,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
   useEffect(() => { if (area === "tavern") setTavernVisited(true); }, [area]);
   const [ideaArea, setIdeaArea] = useState("image");
   const [music, setMusic] = useState(() => musicFromProfile(readProfile(identity, 'music')));
-  const [video, setVideo] = useState(() => {
-    const saved = readProfile(identity, 'video');
-    return VIDEO_MODELS.some(item => item.available && item.id === saved.model)
-      ? defaultVideoForModel(saved.model) : defaultSeedance25();
-  });
+  const [video, setVideo] = useState(() => initialVideoValues(readProfile(identity, 'video')));
   const [audioDraft, setAudioDraft] = useState(null);
   const [audioVisited, setAudioVisited] = useState(area === "audio");
   useEffect(() => { if (area === "audio") setAudioVisited(true); }, [area]);
@@ -153,7 +149,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
   function start(kind, text) {
     if (kind === "audio" && text.trim()) setAudioDraft({identity, id: crypto.randomUUID(), mode: "text", prompt: text});
     if (kind === "image") { onStartImage(text); return; }
-    if (kind === "video" && text) setVideo({ ...defaultSeedance25(), prompt: text });
+    if (kind === "video" && text) setVideo({ ...initialVideoValues(readProfile(identity, 'video')), prompt: text });
     if (kind === "music" && text) setMusic({ ...defaultSuno(), prompt: text });
     onAreaChange(kind);
   }
@@ -177,11 +173,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
             <h1>让想象，<span>拥有更多表达。</span></h1>
             <p className="studio-intro-copy">{username ? `${username}，欢迎回来。` : "欢迎来到你的创作空间。"}从一段文字出发，探索图像、音乐、视频、音频与角色故事。</p>
           </div>
-          <a className="studio-promo-video" href="https://www.bilibili.com/video/BV1iDWk6rE3d/" target="_blank" rel="noopener noreferrer" aria-label="观看宣传视频：前往哔哩哔哩，在新标签页打开">
-            <span className="studio-promo-kicker">BILIBILI <span>官方宣传片</span></span>
-            <span className="studio-promo-main"><span className="studio-promo-play" aria-hidden="true"><Play size={19} fill="currentColor" strokeWidth={1.5} /></span><span><strong>观看宣传视频</strong><small>认识你的 AI 创作工作台</small></span></span>
-            <span className="studio-promo-footer"><span>图像 · 音乐 · 视频 · AI 酒馆</span><ArrowUpRight size={17} aria-hidden="true" /></span>
-          </a>
+          <StudioPromo />
           <CreationCanvasFeature onOpen={() => navigate("canvas")} />
         </section>
         <section className="studio-media-grid studio-creation-grid" aria-label="选择创作类型">

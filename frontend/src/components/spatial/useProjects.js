@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { settledGeneration } from '../../lib/spatial/records';
 import { blankProject, checkProject, fetchProjects, newProject, projectTitle, removeProject, saveCheckpoint, saveProject, updatePending } from '../../lib/spatial/projects';
-import { advanceCheckpoint, clearCheckpoint } from '../../lib/spatial/generation';
+import { advanceCheckpoint, clearCheckpoint, studioModel } from '../../lib/spatial/generation';
 import { blenderHistoryKey } from '../../lib/spatial/blender';
 import { editDraft, exampleProject, examples, inFreeWorkspace, inspirationDemo, isSiteDemo, restoreDemos } from '../../lib/spatial/demos';
 import { sharedProjectPrompt } from '../../lib/spatial/sharedPrompts';
@@ -18,6 +18,7 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
   // Forking a demo changes the saved ID, but must not remount the editor.
   const [editorKey,setEditorKey]=useState(0);
   const received=useRef('');
+  const committed=useRef(new WeakSet());
   const draft=state?.draft;
   const ready=!!draft;
 
@@ -55,7 +56,7 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
         notify(prompt?'已复刻工程并填入公开提示词。':'已复刻工程，原作未公开提示词。');
       } else if (incoming.guest) {
         const {title,project,source,prompt,modify,demo,repair,repairPrompt,targetFile,effort}=incoming.guest;
-        const entry={...newProject(kind,title,project,source),prompt,modify,demo,repair,repairPrompt,targetFile,effort};
+        const entry={...newProject(kind,title,project,source),prompt,modify,demo,repair,repairPrompt,targetFile,effort,model:studioModel(incoming.guest)};
         // Keep guest attachments in memory through login, never in IndexedDB.
         open(entry,incoming.guest.attachments);
         if (kind==='3d' && incoming.guest.blender) showBlender(entry.id,incoming.guest.blender);
@@ -71,7 +72,9 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
     setList(previous=>[draft,...previous.filter(p=>p.id!==draft.id)]);
     // Pending rows are saved explicitly. Reopening a project must not write
     // an older cached copy over a checkpoint received outside this workspace.
-    if(draft.pending){setSave('saved');return;}
+    // A completed round is already committed by updatePending. Re-saving it
+    // from this passive effect can erase the next round's request ID.
+    if(draft.pending || committed.current.has(draft)){setSave('saved');return;}
     setSave('saving');
     saveProject(owner,kind,draft).then(()=>{if (live) setSave('saved');})
       .catch(()=>{if(live)setSave('error');});
@@ -82,7 +85,7 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
     setState(current=>({...current,draft:editDraft(kind,current.draft,values)}));
   }
   function viewExample(entry) {
-    setState(current=>({...reset(entry),prior:current.prior || current}));
+    setState(current=>({...reset({...entry,model:studioModel(current.draft),effort:current.draft.effort}),prior:current.prior || current}));
     setFitKey(n=>n+1);
   }
   function restoreExample() {
@@ -114,9 +117,14 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
       return {...current,draft:next,prior:null,unsavedCheckpoint};
     });
   }
-  async function prepareGeneration(rid,hasAttachments,previous) {
+  async function prepareGeneration(rid,hasAttachments,previous,automatic=false) {
     const next=editDraft(kind,previous,{pending:rid,pendingSince:Date.now(),checkpointAttachments:hasAttachments,segments:{number:1}});
-    await saveProject(owner,kind,next);
+    if(automatic){
+      // A second tab may have changed the project while its preview ran.
+      const saved=await updatePending(owner,kind,previous.id,previous.pending,row=>
+        row.updated===previous.updated ? {...row,...next} : row);
+      if(saved?.pending!==rid)return null;
+    }else await saveProject(owner,kind,next);
     publish(previous,next);
     return next;
   }
@@ -217,14 +225,17 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
     if (state.prior?.draft.id===id)setState(current=>({...current,prior:null}));
     if(draft.id===id)open(rest.find(row=>inFreeWorkspace(row)===inFreeWorkspace(draft))||rest[0]||blankProject(kind,inFreeWorkspace(draft)));
   }
-  async function finishGeneration({title,project},rid,requestDraft,charged) {
-    checkProject(kind,project);
+  async function finishGeneration({title,project:generated,approved},rid,requestDraft,charged) {
     const previous=requestDraft.project;
+    // Approval settles the pending request without creating a duplicate
+    // project or undo step. Recovery uses this same path after a refresh.
+    const project=approved===true?previous:generated;
+    checkProject(kind,project);
     if (isFree(project)!==isFree(previous))throw new Error('返回的工程与当前创作模式不匹配。');
     const completed=settledGeneration(requestDraft,rid,'completed',undefined,undefined,charged);
     const blank=isFree(previous) && !sourceOf(previous);
     const copy=!blank && !requestDraft.modify ?
-      {...newProject(kind,title,project),id:rid,tasks:completed.tasks.slice(0,1),prompt:requestDraft.prompt,modify:true,demo:requestDraft.demo,effort:requestDraft.effort}:null;
+      {...newProject(kind,title,project),id:rid,tasks:completed.tasks.slice(0,1),prompt:requestDraft.prompt,modify:true,demo:requestDraft.demo,effort:requestDraft.effort,model:studioModel(requestDraft)}:null;
     const next=await updatePending(owner,kind,requestDraft.id,rid,row=>{
       if(copy)return {...row,pending:null,pendingSince:null,...clearCheckpoint};
       const untitled=row.title===(kind==='game'?'未命名游戏':'未命名场景');
@@ -232,7 +243,8 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
         title:blank && untitled?title:row.title});
     },copy);
     if(!next)return null;
-    publish(requestDraft,next,{copy,undo:!copy});
+    committed.current.add(copy || next);
+    publish(requestDraft,next,{copy,undo:!copy && !approved});
     return copy || next;
   }
   return {draft,list,open,remove,change,patch,step,save:draft?.pending && state.unsavedCheckpoint?'error':save,fitKey,editorKey,forGeneration,finishGeneration,switchMode,

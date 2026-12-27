@@ -45,7 +45,10 @@ export function collectWorks({ entries, files, drafts, audio = [], imageTasks = 
     // Retain the previous history key as an alias for existing stars. Groups
     // must keep a separate key from their first image, even after expiry.
     const single = type === "image" && !multiple && (item.request_id || guest || task);
-    rows.push({ ...(single ? {id:imageFavoriteId(request), alias:id} : {id}), type, time, history:entry, model:entry.model || entry.parameters?.model, parameters:entry.parameters,
+    // The first archived video/track and the corresponding server history
+    // row must also agree on devices that don't have an original file.
+    const alias = type !== "image" && item.request_id ? "file:" + kind + ":" + request + ":1" : undefined;
+    rows.push({ ...(single ? {id:imageFavoriteId(request), alias:id} : {id, alias}), type, time, history:entry, model:entry.model || entry.parameters?.model, parameters:entry.parameters,
       title:entry.parameters?.title || entry.prompt, prompt:entry.prompt, expires,
       expired:!guest && type === "image" && time + HISTORY_PREVIEW_WINDOW_MS <= now });
   }
@@ -60,7 +63,41 @@ export function collectWorks({ entries, files, drafts, audio = [], imageTasks = 
   return rows.sort((a,b) => b.time - a.time || a.id.localeCompare(b.id));
 }
 
+// Only include missing records in the account's Favorites tab. A matching
+// request ID can recover a specific frame of a temporary group, never the
+// whole group or another device's original. Do not persist any metadata.
+export function withAccountFavorites(rows, ids) {
+  const missing = new Set(ids);
+  const images = new Map();
+  for (const row of rows) {
+    missing.delete(row.id);
+    missing.delete(row.alias);
+    if (row.type === "image" && row.history?.request_id && !row.local) {
+      images.set(row.history.request_id, row);
+    }
+  }
+  if (!missing.size) return rows;
+  const result = [...rows];
+  for (const id of missing) {
+    const [prefix, kind, request, number] = id.split(":");
+    const file = prefix === "file";
+    const type = file && kind === "audio" ? "music" : (file || prefix === "history" ? kind : prefix);
+    if (!kind || !Object.hasOwn(categories, type)) continue;
+    const group = file && type === "image" && images.get(request);
+    const outputIndex = Number(number) - 1;
+    if (group && outputIndex >= 0 && outputIndex < group.history.preview_count) {
+      result.push({ ...group, id, alias:undefined, outputIndex, title:"第 " + number + " 张 · " + group.title });
+      continue;
+    }
+    const code = (request || kind).replace(/^guest-original-/, "").slice(0, 8);
+    const title = categories[type] + " · " + code + (file ? " #" + number : "");
+    result.push({ id, type, title, time:0, unavailable:true });
+  }
+  return result.sort((a,b) => b.time - a.time || a.id.localeCompare(b.id));
+}
+
 export function statusFor(row, now) {
+  if (row.unavailable) return { text:"仅收藏标记", tone:"text" };
   if (row.local) return { text:"本机原件", tone:"saved" };
   if (row.audio) return { text:"已完成", tone:"saved" };
   if (row.draft) return { text:"项目草稿", tone:"draft" };
@@ -98,13 +135,17 @@ export function downloadable(row, now) {
   return Boolean(row.local || (row.expires > now && row.history?.preview_count > 0));
 }
 
+export function downloadCount(row) {
+  return row.local || row.outputIndex != null ? 1 : row.history?.preview_count || 0;
+}
+
 export function downloadFiles(items, now) {
   return items.flatMap(row => {
     if (!downloadable(row, now)) throw new Error("所选文件已变更或过期，请重新选择。");
     if (row.local) return [row.local];
     const { id, preview_count:count } = row.history;
-    return Array.from({ length:count }, (_, index) => ({
-      id, index, count, temporary:true, gif:row.parameters?.output_format === "gif",
+    return Array.from({ length:downloadCount(row) }, (_, index) => ({
+      id, index:row.outputIndex ?? index, count, temporary:true, gif:row.parameters?.output_format === "gif",
     }));
   });
 }
@@ -117,12 +158,17 @@ export function readStars(owner) {
     return new Set(ids.filter(id => typeof id === "string"));
   } catch { return new Set(); }
 }
+export function favoriteChanges(stars, row) {
+  const saved = [row.id, row.alias].filter(id => id && stars.has(id));
+  return saved.length ? saved.map(id => [id, false]) : [[row.id, true]];
+}
+
 export function toggleFavorite(owner, stars, row) {
   const next = new Set(stars);
-  if (stars.has(row.id) || stars.has(row.alias)) {
-    next.delete(row.id);
-    if (row.alias) next.delete(row.alias);
-  } else next.add(row.id);
+  for (const [id, save] of favoriteChanges(stars, row)) {
+    if (save) next.add(id);
+    else next.delete(id);
+  }
   localStorage.setItem(favoriteKey(owner), JSON.stringify([...next]));
   return next;
 }

@@ -10,6 +10,8 @@ import {
 import { SHORT_FILM, applyShortFilmShots, shortFilmStage, shortFilmTextInput } from "../lib/canvasShortFilm.js";
 import CanvasNodeParameters from "./CanvasNodeParameters";
 import CanvasImageChoices from "./CanvasImageChoices";
+import VideoProgress from "./studio/VideoProgress";
+import { canvasVideoProgress } from "../lib/creationCanvasGeneration";
 import ModelPicker from "./ModelPicker";
 import PromptAssistButton from "./PromptAssistButton";
 import WebReference from "./WebReference";
@@ -168,6 +170,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
   const durationControl = quote.controls.find(control => control.key === "duration");
   const duration = durationControl?.effectiveValue ?? quote.params?.duration;
   const pending = node?.run?.status === "pending";
+  const videoProgress = canvasVideoProgress(node, context);
   const connected = new Set(project.edges.filter(edge => edge.to === node?.id).map(edge => edge.from));
   const needsRepair = !node || !promptNode || !connected.has(promptNode.id);
   const referenceOptions = project.nodes.filter(item => item.id !== node?.id && item.type !== "prompt" &&
@@ -217,7 +220,8 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
         </details>
         <div className="cs-shot-quote"><span>本镜预计{quote.imageCount > 1 && ` · ${quote.imageCount} 张`}</span><b>{quote.error ? "待核价" : price(quote)}</b>
           {!quote.error && quote.reservedCredits > quote.credits && <small>预留 {displayCredits(quote.reservedCredits)} 积分</small>}</div>
-        {(quote.error || node.run?.message) && <p className="cs-note" role="status">{quote.error || node.run.message}</p>}
+        {videoProgress && <VideoProgress key={node.run.requestId} {...videoProgress} compact />}
+        {(quote.error || (!videoProgress && node.run?.message)) && <p className="cs-note" role="status">{quote.error || node.run.message}</p>}
         <ShotMedia owner={owner} projectId={project.id} node={node} kind={kind}/>
         <CanvasImageChoices node={node} onEdit={onEdit}/>
       </div> : null}

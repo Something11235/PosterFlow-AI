@@ -158,7 +158,7 @@ export default function CreationCanvasAudio({ project, node, scope, user, authHe
         })}</div>}
       {speech ? <>
         {inputs.values.prompt !== (values.prompt || "").trim() && <p>合成时先朗读上方连接的提示词，再朗读下方文本。</p>}
-        <SeedTtsForm values={values} onChange={changeValues} voices={config?.tts_voices} disabled={pending || working}/>
+        <SeedTtsForm identity={scope.owner} authHeaders={authHeaders} values={values} onChange={changeValues} voices={config?.tts_voices} disabled={pending || working}/>
       </> : <SeedAudioForm key={connectionScope} allowTts={false} values={values} onChange={changeValues} references={inputs.references} onReferencesChange={changeReferences}
         mediaSlot={<SeedAudioMedia key={values.mode} kinds={mediaKinds} references={direct} onChange={changeReferences}
           connection={service} onBusyChange={uploadChanged} connected={inputs.connected} voiceCount={values.voices?.length || 0}/>}

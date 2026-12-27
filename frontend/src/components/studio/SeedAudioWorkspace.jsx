@@ -13,6 +13,7 @@ import { startVisibleTaskPolling } from '../../lib/taskPolling.js';
 import AudioTrackPlayer from './AudioTrackPlayer.jsx';
 import AudioTaskDetails from './AudioTaskDetails.jsx';
 import SeedAudioConnection from './SeedAudioConnection.jsx';
+import SeedVoiceClone from './SeedVoiceClone.jsx';
 import SeedAudioForm from './SeedAudioForm.jsx';
 import { canvasOwnsTask } from '../../lib/localCenter.js';
 import { audioTaskLabel as label } from '../../lib/mediaCenter.js';
@@ -59,6 +60,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
   const saved=drafts.current.get(scope);
   const [values,setValues]=useState(()=>saved?.values || (options.mode==='own_key' ? defaultSeedAudio('reference',DEFAULT_AUDIO_MODEL) : defaultSeedAudio('tts',SEED_TTS_MODEL))),[refs,setRefs]=useState(()=>saved?.refs||[]),[busy,setBusy]=useState(false),[mediaCount,setMediaCount]=useState(0);
   const mediaBusy=mediaCount>0;
+  const [cloning,setCloning]=useState(false);
   const setMediaBusy=useCallback(started=>setMediaCount(n=>Math.max(0,n+(started?1:-1))),[]);
   const center=useContext(TaskCenterContext);
   const [listReady,setListReady]=useState(false);
@@ -83,11 +85,13 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
   useEffect(()=>{
     if(!initialDraft?.id||initialId.current===initialDraft.id||(initialDraft.identity && initialDraft.identity!==identity))return;
     initialId.current=initialDraft.id;
+    setCloning(false);
     const id=initialDraft.model??DEFAULT_AUDIO_MODEL,model=getAudioModel(id);
     const mode=model?.modes.includes(initialDraft.mode)?initialDraft.mode:model?.defaultMode||'reference';
     setValues({...defaultSeedAudio(mode,id),prompt:String(initialDraft.prompt||'')});setRefs(initialDraft.references||[]);setNotice('');
   },[initialDraft,identity,initialId]);
   function selectMode(mode,model=values.model??DEFAULT_AUDIO_MODEL) {
+    setCloning(false);
     if (model!==SEED_TTS_MODEL && options.mode==='own_key' && options.key) patchProfile(identity,'audio',{model});
     const previous=JSON.stringify([values.model??DEFAULT_AUDIO_MODEL,values.mode]);
     const lastMode=lastModes.current[model];
@@ -150,7 +154,7 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
     type: "audio", active, scope, mode: options.mode, jobs, references: refs,
     ready: canRead, sourceReady: !canRead || listReady || options.mode === "platform", busy: busy || mediaBusy,
     select: id => { setSelected(id); setNotice(""); }, query: id => query(id, true),
-    restore: draft => { setValues(draft); if(draft.model===SEED_TTS_MODEL)setRefs([]); setNotice("已恢复音频参数，请核对后生成。"); },
+    restore: draft => { setCloning(false); setValues(draft); if(draft.model===SEED_TTS_MODEL)setRefs([]); setNotice("已恢复音频参数，请核对后生成。"); },
   });
   const hasPending=seedAudioPendingIds(jobs).some(id=>id!==submitting.current?.requestId);
   useEffect(()=>{
@@ -182,15 +186,16 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
   useEffect(()=>{onTaskActivity?.(activeJobs);},[activeJobs,onTaskActivity]);
   const platform=options.mode==='platform';
   const speech=values.model===SEED_TTS_MODEL;
+  const clone=speech && cloning;
   const configured=speech?config?.tts_configured:config?.platform_configured;
-  const speechIssue=speech && (!platform?'语音合成仅支持平台积分，请在音频服务配置中切换。':configured===false?'平台语音合成服务暂未开通。':'');
+  const speechIssue=speech && (!platform?'系统音色合成使用平台积分，请在音频服务配置中切换。':configured===false?'平台语音合成服务暂未开通。':'');
   const paused = usePlatformStatus(values.model, options.mode) === "paused";
-  const pricing=useSeedAudioQuote(values,refs,config,{enabled:active && platform});
+  const pricing=useSeedAudioQuote(values,refs,config,{enabled:active && platform && !clone});
   const {quote}=pricing;
   let request,validation='';
   try{request=buildSeedAudioRequest(values,pricing.references);}catch(err){validation=err.message;}
   async function submit() {
-    if(paused||speechIssue||submitting.current||mediaBusy)return;
+    if(clone||paused||speechIssue||submitting.current||mediaBusy)return;
     if(access.needsLogin){onLogin?.();return;}
     if(validation){setNotice(validation);return;}
     if(access.needsKey||access.needsEndpoint){setNotice('请先应用音频自定义服务配置。');return;}
@@ -230,10 +235,13 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
   }
   const blocked=paused||busy||mediaBusy||Boolean(speechIssue||(!access.needsLogin && (validation||!access.ready||platform&&(!configured||quote?.reserved_credits==null))));
   return <main className="seed-audio studio-page" aria-label="音频创作工作台"><header className="seed-title"><div><h1>音频创作</h1><p>合成语音、为镜头配声、翻译对白，或从混音里提取独立声轨。</p></div>
-      <SeedAudioConnection connection={{...options,model:values.model}} session={session} onChange={onConnection} identity={identity} config={config} disabled={busy||mediaBusy}/>
+      {clone ? <span><AudioLines size={17}/>复刻音色 · 自带豆包语音 Key</span> : <SeedAudioConnection connection={{...options,model:values.model}} session={session} onChange={onConnection} identity={identity} config={config} disabled={busy||mediaBusy}/>}
     </header>
-    <div className="seed-layout"><section ref={editorRef} tabIndex={-1} className="seed-console"><SeedAudioForm key={initialDraft?.id||'edit'} values={values} onChange={setValues} onModeChange={selectMode} references={pricing.references} onReferencesChange={setRefs} connection={{...options,config,needsLogin:access.needsLogin}} onBusyChange={setMediaBusy} disabled={busy} mediaBusy={mediaBusy}/>
-      <footer className="seed-submit">{configError&&<p className="seed-error" role="alert">{configError} <button type="button" onClick={()=>setReadConfig(n=>n+1)}>刷新配置</button></p>}
+    <div className="seed-layout"><section ref={editorRef} tabIndex={-1} className="seed-console"><SeedAudioForm clone={clone} onClone={value=>{
+        setCloning(value);
+        if(value) requestAnimationFrame(()=>outputRef.current?.scrollIntoView({block:'nearest'}));
+      }} key={initialDraft?.id||'edit'} values={values} onChange={setValues} onModeChange={selectMode} references={pricing.references} onReferencesChange={setRefs} connection={{...options,config,needsLogin:access.needsLogin}} onBusyChange={setMediaBusy} disabled={busy || (clone && mediaBusy)} mediaBusy={mediaBusy}/>
+      {!clone && <footer className="seed-submit">{configError&&<p className="seed-error" role="alert">{configError} <button type="button" onClick={()=>setReadConfig(n=>n+1)}>刷新配置</button></p>}
         {(access.needsKey||access.needsEndpoint)&&<p className="seed-error" role="status">请在上方「自带 API Key」中补全接口地址和密钥。</p>}
         {speechIssue&&<p className="seed-error" role="status">{speechIssue}</p>}
         {platform&&<div aria-live="polite" aria-atomic="true">{speech&&quote?<p>{seedQuoteLabel(quote)}，本次 <strong>{quote.reserved_credits} 积分</strong>。</p>:quote?<p>{seedQuoteLabel(quote)}，提交时预留 <strong>{quote.reserved_credits} 积分</strong>。{values.mode==='separate'?'完成后按各轨实际时长之和多退少补。':'完成后按实际时长多退少补。'}</p>:
@@ -241,10 +249,12 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
           pricing.error?<p className="seed-error">{pricing.error} <button type="button" className="studio-secondary" onClick={pricing.refresh}>重新估算</button></p>:
           !speech && <p>{quoteHelp(values,refs)}</p>}</div>}
         <button type="button" className="studio-primary" disabled={blocked} onClick={submit}><AudioLines size={18}/>{busy?(speech?'正在合成…':'正在提交…'):access.needsLogin?'登录并创作':speech?'开始合成':values.mode==='dubbing'?'开始视频翻配':values.mode==='separate'?'开始音轨分离':'生成音频'}</button>
-        {(validation||mediaBusy)&&<small>{mediaBusy?'正在准备素材…':validation}</small>}</footer></section>
-    <aside ref={outputRef} tabIndex={-1} className="seed-monitor"><header><h2><Headphones size={20}/>输出与试听</h2>{canRead&&<button type="button" className="studio-secondary" onClick={()=>refreshList()} aria-label="刷新音频任务"><RefreshCw size={16}/></button>}</header>
+        {(validation||mediaBusy)&&<small>{mediaBusy?'正在准备素材…':validation}</small>}</footer>}</section>
+    <aside ref={outputRef} tabIndex={-1} className="seed-monitor">
+      {clone ? <SeedVoiceClone authHeaders={options.authHeaders} values={values} signedIn={Boolean(session)}
+        onLogin={onLogin} active={active} onBusyChange={setMediaBusy}/> : <><header><h2><Headphones size={20}/>输出与试听</h2>{canRead&&<button type="button" className="studio-secondary" onClick={()=>refreshList()} aria-label="刷新音频任务"><RefreshCw size={16}/></button>}</header>
       {listError&&<p role="alert" className="seed-error">{listError}</p>}
-      {!jobs.length?<div className="seed-empty"><span aria-hidden="true"><AudioLines size={30}/></span><strong>等待第一条音轨</strong><p>提交后在这里试听音频、查看字幕和下载成片。</p></div>:<>
+      {!jobs.length ? <div className="seed-empty"><span aria-hidden="true"><AudioLines size={30}/></span><strong>等待第一条音轨</strong><p>提交后在这里试听音频、查看字幕和下载成片。</p></div>:<>
       <label className="seed-job-select">音频任务<select value={job?selected:''} onChange={e=>{setSelected(e.target.value);setNotice('');}}>
         {!job&&<option value="" disabled>请选择音频任务</option>}
         {jobs.map((item,index)=><option key={item.request_id} value={item.request_id}>{label(item)} · {states[item.status]||item.status} · {item.created_at?new Date(item.created_at).toLocaleString():'第 '+(jobs.length-index)+' 条'}</option>)}
@@ -262,5 +272,6 @@ function AudioSession({active=true,identity,options,onConnection,session,onLogin
         {outputs.length>0&&<p className="seed-note">{job.model===SEED_TTS_MODEL?'试听链接 1 小时内有效，过期后点击「查询」刷新。':'供应商结果链接有效期为 3 天，请及时保存。'}</p>}
         <AudioTaskDetails key={selected} requestId={selected} model={getAudioModel(job.model)?.name}/>
       </section>}</>}
+    </>}
     </aside></div>{notice&&<div role="status" className="seed-feedback"><span>{notice}</span><button type="button" onClick={()=>setNotice('')}>关闭</button></div>}</main>;
 }

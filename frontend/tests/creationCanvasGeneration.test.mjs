@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canvasEffectiveControls, canvasGenerationQuote, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, queryCanvasGeneration, submitCanvasGeneration, validateCanvasInputs } from '../src/lib/creationCanvasGeneration.js';
+import { canvasEffectiveControls, canvasGenerationQuote, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, canvasVideoProgress, queryCanvasGeneration, submitCanvasGeneration, validateCanvasInputs } from '../src/lib/creationCanvasGeneration.js';
 import { APIMART_IMAGE_MODELS, IMAGE_MODEL_OPTIONS } from '../src/lib/provider.js';
 import { VIDEO_MODELS } from '../src/lib/studioCatalog.js';
 import { defaultVideoForModel, videoQuote } from '../src/lib/video.js';
@@ -16,7 +16,10 @@ const ownImage = (endpoint, model) => ({ ...context, billingMode: 'own_key', ima
 const idList = options => options.map(({ value }) => value);
 
 test('HappyWan models follow Kling and canvas settings follow frame and reference task constraints', () => {
-  assert.deepEqual(canvasModelOptions('video').slice(2,4), [
+  const models = canvasModelOptions('video');
+  const kling = models.findIndex(m=>m.value==='kling-v4.5-preview');
+  assert.ok(kling >= 0);
+  assert.deepEqual(models.slice(kling+1,kling+3), [
     {value:'happywan-prime',label:'HappyWan Prime',badge:'new'}, {value:'happywan',label:'HappyWan Standard',badge:'new'},
   ]);
   for (const model of ['happywan-prime','happywan']) {
@@ -244,9 +247,9 @@ test('Wan connects document, audio and video references in order; excessive comb
 test('uses reference-aware pricing and the same defaults at quote and submission', () => {
   assert.equal(canvasGenerationQuote({ kind: 'image', context }), 1);
   assert.equal(canvasGenerationQuote({ kind: 'image', referenceCount: 1, context }), 1.5);
-  assert.equal(canvasGenerationQuote({ kind: 'video', context }), 11);
+  assert.equal(canvasGenerationQuote({ kind: 'video', context }), 28);
   assert.equal(canvasGenerationQuote({ kind: 'video', billingMode: 'own_key', context }), 0);
-  assert.equal(canvasGenerationSettings({ kind: 'video', context }).model, 'seedance-2.5');
+  assert.equal(canvasGenerationSettings({ kind: 'video', context }).model, 'seedance-2-6');
 });
 
 test('image selectors use the platform catalog or only the configured service and its known models', () => {
@@ -325,7 +328,7 @@ test('every active video adapter quotes and submits one image using its actual f
     if (url.endsWith('/references/import-url')) return reply({ reference: {
       id: 'frame.jpg', receipt: 'verified', kind: 'image', width: 800, height: 600, size: 1024,
     } });
-    return reply({ job: { status: 'processing' } });
+    return reply({ job: { status: 'processing', operation: 'generate', request_id: requestId, provider_task_id: 'task-1' }, progress: 50 });
   });
   for (const model of models) {
     const settings = canvasGenerationSettings({ kind: 'video', context, model });
@@ -335,6 +338,10 @@ test('every active video adapter quotes and submits one image using its actual f
     const run = { kind: 'video', requestId, context, ...settings };
     const result = await submitCanvasGeneration({ ...run, prompt: '海面上的日出', references: [{ url: 'https://media.example.test/start.jpg' }] });
     assert.equal(result.status, 'pending', model + ': ' + result.message);
+    const node = { type: 'video', run: { ...settings, requestId, startedAt: 1700000000000, status: 'pending', phase: 'dispatched' } };
+    const progress = canvasVideoProgress(node, { canvasVideoJobs: { [requestId]: result.videoProgress } });
+    assert.deepEqual([progress.job.model, progress.job.resolution, progress.job.requested_duration, progress.job.created_at, progress.result.progress],
+      [model, defaults.resolution, defaults.duration, node.run.startedAt, 50]);
     const { url, body, model: headerModel, key } = calls.at(-1);
     assert.equal(url, '/api/video/generations');
     assert.equal(headerModel, model);
@@ -369,6 +376,45 @@ test('custom video service lists its selected model, and blocks recovery after a
     assert.equal(result.status, 'pending');
     assert.match(result.message, /原来/);
   }
+});
+
+test('canvas progress uses the original server job and never estimates unaccepted, terminal or blocked runs', async t => {
+  const created_at = '2026-01-02T03:04:05.000Z';
+  const model = 'seedance-2-6';
+  const job = { request_id: requestId, provider_task_id: 'task-one', status: 'submitted', operation: 'generate',
+    created_at, model, resolution: '1080p', requested_duration: 8, asset_results: ['private'] };
+  let response = { job, progress: 0 };
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/video/tasks/' + requestId);
+    assert.equal(init.method || 'GET', 'GET');
+    return reply(response);
+  });
+  const query = () => queryCanvasGeneration({ kind: 'video', requestId, context });
+  const run = { requestId, status: 'pending', phase: 'dispatched', startedAt: 1700000000000, model: 'other', duration: 4, resolution: '720p' };
+  const node = { type: 'video', run };
+  const timings = { [model]: { '1080p:8': 250 } };
+  const videoProgress = (await query()).videoProgress;
+  const view = { canvasVideoJobs: { [requestId]: videoProgress }, videoPricing: { config: { video_timings: timings } } };
+  const current = canvasVideoProgress(node, view);
+  assert.deepEqual([current.job.created_at, current.job.model, current.job.resolution, current.job.requested_duration],
+    [created_at, model, '1080p', 8]);
+  assert.equal(current.timings, timings);
+  assert.ok(!('asset_results' in current.job));
+  assert.equal(canvasVideoProgress(node, {}), null);
+  assert.equal(canvasVideoProgress({ ...node, type: 'image' }, view), null);
+  for (const change of [{ requestId: 'another' }, { phase: 'preparing' }, { status: 'failed' }, { status: 'completed' }]) {
+    assert.equal(canvasVideoProgress({ ...node, run: { ...run, ...change } }, view), null);
+  }
+  for (const change of [{ provider_task_id: null }, { status: 'unknown' }, { status: 'submission_unknown' }, { status: 'not_submitted' },
+    { operation: 'asset_review' }, { status: 'completed', billing_status: 'settled' }, { status: 'failed' },
+    { billing_status: 'awaiting_provider' }, { billing_status: 'awaiting_balance' }]) {
+    response = { job: { ...job, ...change }, progress: 100, videos: [] };
+    const result = await query();
+    assert.equal(result.videoProgress, undefined);
+    assert.notEqual(result.status, 'completed');
+  }
+  response = { job, warning: '请核对原任务', progress: 100 };
+  assert.deepEqual(await query(), { status: 'pending', message: response.warning });
 });
 
 test('refresh only reads the original request, including ambiguous and refunded results', async t => {

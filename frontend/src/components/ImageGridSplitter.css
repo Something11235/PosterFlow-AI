@@ -158,3 +158,9 @@
   .igs-actions { gap: .375rem; }
   .igs-actions button { gap: .25rem; }
 }
+
+:root[data-theme="light"] {
+  :is(.igs-head small, .igs-selection small, .igs-hint) { color: var(--color-text-muted); }
+  :is(.igs-settings button, .igs [role="status"]) { color: var(--color-accent); }
+  .igs [role="alert"] { color: var(--color-error); }
+}

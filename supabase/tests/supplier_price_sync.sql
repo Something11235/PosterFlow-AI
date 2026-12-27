@@ -14,7 +14,10 @@ declare
       {"model":"gpt-6.2-sol","group":"codex-plus号池-稳定","billing":"token","priced":true,
        "price":{"input":0.4,"output":2,"cache_read":0.02,"cache_write_5m":0.5}},
       {"model":"deepseek-v4.1-flash","group":"deepseek-promotion","billing":"token","priced":true,
-       "price":{"input":0.35,"output":1.4,"cache_read":0.007},"peak":{"factor":2,"input":0.7,"output":2.8}}]}';
+       "price":{"input":0.35,"output":1.4,"cache_read":0.007},"peak":{"factor":2,"input":0.7,"output":2.8}},
+      {"model":"claude-opus-5-6","group":"cc-ccmax-ultra","billing":"token","priced":true,
+       "price":{"input":4,"output":20,"cache_read":0.2,"cache_write_5m":5,"cache_write_1h":8}},
+      {"model":"claude-opus-5-6","group":"other","billing":"token","priced":true,"price":{"input":432}}]}';
   rates jsonb;
 begin
   assert not has_function_privilege('anon','public.get_supplier_prices()','execute');
@@ -39,6 +42,11 @@ begin
   assert rates->'gpt-6.2-sol'='{"input":6,"output":30,"cache_read":0.3,"cache_write":7.5}'::jsonb;
   assert rates->'deepseek-v4.1-flash'='{"input":5.25,"output":21,"cache_read":0.105}'::jsonb;
   assert rates->'deepseek_peak'='{"input":10.5,"output":42,"cache_read":0.21}'::jsonb;
+  assert rates->'claude-opus-5-6'='{"input":60,"output":300,"cache_read":3,"cache_write":75,"cache_write_1h":120}'::jsonb;
+  assert private.read_text_prices(jsonb_set(card,'{models,4,group}','"other"')) is null;
+  assert private.read_text_prices(jsonb_set(card,'{models,5,group}','"cc-ccmax-ultra"')) is null;
+  assert private.read_text_prices(card#-'{models,4,price,cache_write_1h}') is null;
+  assert private.read_text_prices(jsonb_set(card,'{models,4,price,cache_write_5m}','0')) is null;
   assert private.read_text_prices(card||'{"currency":"USD"}') is null;
   assert private.read_text_prices(jsonb_set(card,'{models,1,group}','"other"')) is null;
   assert private.read_text_prices(jsonb_set(card,'{models,3,peak,factor}','3')) is null;

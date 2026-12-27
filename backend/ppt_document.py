@@ -7,6 +7,11 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+try:
+    from backend.tavern_pricing import CLAUDE_MODEL
+except ModuleNotFoundError:
+    from tavern_pricing import CLAUDE_MODEL
+
 
 class InvalidDocument(ValueError):
     pass
@@ -15,6 +20,8 @@ class InvalidDocument(ValueError):
 ASSETS = Path(__file__).with_name("ppt_assets")
 MAX_PAGES = 16
 MAX_INPUT_BYTES = 200_000
+CLAUDE_INPUT_BYTES = 4_200_000
+CLAUDE_TEXT_CHARS = 3_000_000
 MAX_REPLY_BYTES = 3 * 1024 * 1024
 MAX_RESULT_BYTES = 4 * 1024 * 1024
 MAX_ELEMENTS = 64
@@ -138,8 +145,11 @@ DATA_CONTRACT = """
 
 
 def prepare_chat(data, references):
+    claude = data.get("model") == CLAUDE_MODEL
     history = data.get("history", [])
-    if not isinstance(history, list) or len(history) > 40:
+    if not isinstance(history, list):
+        raise InvalidDocument("对话历史格式无效。")
+    if not claude and len(history) > 40:
         raise InvalidDocument("一次对话最多附带 40 条历史消息。")
     messages = [{"role": "system", "content": (
         "你是工作台里的 AI 聊天助手，可自然回答用户的各类问题，也可讨论演示稿、构思大纲和润色文字。"
@@ -150,7 +160,8 @@ def prepare_chat(data, references):
         if not isinstance(turn, dict) or turn.get("role") not in ("user", "assistant"):
             raise InvalidDocument("对话历史仅支持用户和助手消息。")
         role = turn["role"]
-        messages.append({"role": role, "content": string(turn.get("content"), 6000 if role == "user" else None, "历史消息")})
+        limit = CLAUDE_TEXT_CHARS if claude else (6000 if role == "user" else None)
+        messages.append({"role": role, "content": string(turn.get("content"), limit, "历史消息")})
 
     context = {}
     if references:
@@ -165,11 +176,13 @@ def prepare_chat(data, references):
         raise InvalidDocument(f"演示稿最多附带 {MAX_PAGES} 个页标题。")
     if titles:
         context["slide_titles"] = [string(title, 240, "页标题") for title in titles]
-    question = string(data.get("message"), 6000, "聊天消息")
+    question = string(data.get("message"), CLAUDE_TEXT_CHARS if claude else 6000, "聊天消息")
     content = f"工作区参考资料（JSON）：\n{compact(context)}\n\n用户消息：\n{question}" if context else question
     messages.append({"role": "user", "content": content})
-    if sum(len(message["content"].encode("utf-8")) for message in messages) > MAX_INPUT_BYTES:
-        raise InvalidDocument("对话、参考资料和演示稿摘录合计超过 200 KB，请减少资料或开启新对话。")
+    size = sum(len(message["content"].encode("utf-8")) for message in messages)
+    if size > (CLAUDE_INPUT_BYTES if claude else MAX_INPUT_BYTES):
+        limit = "4.2 MB" if claude else "200 KB"
+        raise InvalidDocument(f"对话、参考资料和演示稿摘录合计超过 {limit}，请减少资料或开启新对话。")
     return messages, output_limit(data.get("model")), None, []
 
 
@@ -228,10 +241,11 @@ def reference_terms(text):
     return words
 
 
-def source_document(item):
+def source_document(item, model=None):
     if not isinstance(item, dict):
         raise InvalidDocument("参考资料格式无效。")
-    return {"name": string(item.get("name"), 180, "资料名称"), "text": string(item.get("text"), 30000, "参考资料")}
+    limit = CLAUDE_TEXT_CHARS if model == CLAUDE_MODEL else 30000
+    return {"name": string(item.get("name"), 180, "资料名称"), "text": string(item.get("text"), limit, "参考资料")}
 
 
 def page_excerpt(source, terms):
@@ -279,7 +293,7 @@ def attach_template(data, context):
             raise InvalidDocument("模板请提供文字与版式，图片文件保留在浏览器。")
         context["template"] = {k: template[k] for k in ("font", "background", "accent", "slides") if k in template}
     if data.get("template_source") is not None:
-        context["template_source"] = source_document(data["template_source"])
+        context["template_source"] = source_document(data["template_source"], data.get("model"))
 
 
 def page_references(context, keywords):
@@ -492,7 +506,7 @@ def prepare(kind, data):
     sources = data.get("references", [])
     if not isinstance(sources, list) or len(sources) > 8:
         raise InvalidDocument("最多支持 8 份参考资料。")
-    refs = [source_document(item) for item in sources]
+    refs = [source_document(item, data.get("model")) for item in sources]
     if kind == "chat":
         return prepare_chat(data, refs)
     context = {"references": refs}
@@ -529,8 +543,10 @@ def prepare(kind, data):
     encoded = compact(context)
     if (editing_original or planning_motion or "regenerate" in context) and re.search(r";base64,", encoded, re.IGNORECASE):
         raise InvalidDocument("重做请求请提供文字和版式，图片文件保留在浏览器。")
-    if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
-        raise InvalidDocument("参考资料、模板和指令合计超过 200 KB，请减少资料后再试。")
+    claude = data.get("model") == CLAUDE_MODEL
+    if len(encoded.encode("utf-8")) > (CLAUDE_INPUT_BYTES if claude else MAX_INPUT_BYTES):
+        limit = "4.2 MB" if claude else "200 KB"
+        raise InvalidDocument(f"参考资料、模板和指令合计超过 {limit}，请减少资料后再试。")
     system = instruction
     if not editing_original and not planning_motion:
         contract = "" if kind == "outline" else DATA_CONTRACT

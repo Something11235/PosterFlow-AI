@@ -50,3 +50,34 @@ button.pf-account-entry:focus-visible, .pf-account-dialog :focus-visible { outli
 @media (max-width:355px) {
   .studio-app .studio-with-mobile-dock .studio-phone-home-install { display:none; }
 }
+
+:root[data-theme="light"] {
+  .pf-avatar {
+    background: var(--color-accent-dim); color: var(--color-accent);
+    box-shadow: inset 0 0 0 1px var(--color-border-default);
+  }
+  button.pf-account-entry { color: var(--color-accent); }
+  button.pf-account-entry:has(.pf-avatar + span) { background: var(--color-accent-dim); }
+  :is(.pf-account-entry, .pf-avatar-select):hover .pf-avatar { outline-color: var(--color-accent); }
+  :is(.pf-account-entry:focus-visible, .pf-account-dialog :focus-visible) { outline-color: var(--color-accent); box-shadow: none; }
+  .pf-account-dialog {
+    background: var(--color-bg-secondary); color: var(--color-text-primary);
+    border-color: var(--color-border-subtle); box-shadow: var(--pf-shadow);
+  }
+  .pf-account-dialog::backdrop { background: var(--pf-overlay); }
+  .pf-avatar-select > span:last-child { background: var(--color-accent); border-color: white; color: white; }
+  :is(.pf-avatar-actions, .pf-avatar-error) button { color: var(--color-accent); }
+  :is(.pf-avatar-actions, .pf-avatar-error) button:hover { color: var(--color-accent-hover); }
+  .pf-avatar-actions button.pf-avatar-save { color: white; background: var(--color-accent); }
+  .pf-avatar-editor { background: var(--color-bg-tertiary); color: var(--color-text-secondary); }
+  .pf-avatar-editor input { accent-color: var(--color-accent); }
+  .pf-avatar-error { color: var(--color-error); }
+  .pf-account-balance { background: var(--color-accent-dim); border-color: var(--color-border-subtle); }
+  .pf-account-balance strong { color: var(--color-accent); }
+  @media (max-width:767px) {
+    .studio-mobile-account button.pf-account-entry:has(.pf-avatar + span) { background: transparent; }
+    .studio-mobile-account .pf-account-entry .pf-avatar {
+      background: var(--color-accent-dim); box-shadow: inset 0 0 0 1px var(--color-border-default);
+    }
+  }
+}

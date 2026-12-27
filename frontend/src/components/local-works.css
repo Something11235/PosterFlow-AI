@@ -126,3 +126,17 @@
   .works-setting-icon { display: none; }
   .works-actions button { padding-inline: 10px; }
 }
+
+:root[data-theme="light"] {
+  .works-location { border-color: var(--color-border-default); background: var(--color-bg-tertiary); }
+  .works-location .works-setting-icon { background: var(--color-accent-dim); }
+  :is(.works-location .works-actions .works-primary, .works-install) {
+    background: var(--color-accent); color: white; border-color: transparent;
+  }
+  :is(.works-location .works-actions .works-primary, .works-install):hover:enabled { background: var(--color-accent-hover); }
+  :is(.works-location .works-choose-prompt, .works-setting-icon, .works-type, .works-list-header h3 span, .works-text, .works-empty svg, .works-download) { color: var(--color-accent); }
+  .works-switch span { background: var(--color-text-muted); }
+  .works-switch[aria-checked="true"]::before { background: var(--color-accent); }
+  .works-switch[aria-checked="true"] span { background: white; }
+  :is(.local-works .works-error, .works-failure strong, .works-remove-button, .works-remove .works-actions button:last-child) { color: var(--color-error); }
+}

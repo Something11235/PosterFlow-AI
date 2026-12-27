@@ -12,7 +12,7 @@ from uuid import UUID
 from flask import Blueprint, current_app, jsonify, request, send_file
 
 try:
-    from backend import seed_audio as api, seed_tts as tts, seed_tts_jobs as tts_jobs
+    from backend import seed_audio as api, seed_tts as tts, seed_tts_jobs as tts_jobs, seed_voice_clone
     from backend.seed_audio_pricing import estimate
     from backend.seed_audio_refs import References, LIMITS, LOCAL_LIMITS
     from backend.seed_audio_store import Store, local_db
@@ -22,6 +22,7 @@ except ModuleNotFoundError:
     import seed_audio as api
     import seed_tts as tts
     import seed_tts_jobs as tts_jobs
+    import seed_voice_clone
     from seed_audio_pricing import estimate
     from seed_audio_refs import References, LIMITS, LOCAL_LIMITS
     from seed_audio_store import Store, local_db
@@ -224,6 +225,34 @@ def create_blueprint(server):
             languages=api.LANGUAGES,
             upload_limits=LIMITS if refs.storage else LOCAL_LIMITS,
         )
+
+    @bp.route("/voice-favorites", methods=["GET", "POST"])
+    def voice_favorites():
+        # Preferences belong to the signed-in account, independent of billing and provider keys.
+        user = server.require_authenticated_user()
+        server.enforce_rate_limit("seed-tts-favorites", user.id, 120, 60)
+        raw = payload() if request.method == "POST" else {}
+        if set(raw) - {"add", "remove"}:
+            api.invalid("音色收藏只接受 add 和 remove。")
+        add, remove = raw.get("add", []), raw.get("remove", [])
+        for ids in (add, remove):
+            if (not isinstance(ids, list) or len(ids) > len(tts.VOICES)
+                    or any(not isinstance(vid, str) or vid not in tts.VOICES for vid in ids)):
+                api.invalid("请使用当前可选的系统音色 ID。")
+        if set(add).intersection(remove):
+            api.invalid("同一音色不能同时收藏和取消收藏。")
+        try:
+            result = server.SupabaseGateway().rpc("sync_seed_tts_voice_favorites", {
+                "p_user_id": user.id, "p_add": sorted(set(add)), "p_remove": sorted(set(remove)),
+            })
+        except SupabaseError:
+            raise api.MusicError("SEED_TTS_FAVORITES_UNAVAILABLE", "音色收藏暂时无法同步，请稍后重试。", 503)
+        if isinstance(result, dict) and result.get("code") == "ACCOUNT_UNAVAILABLE":
+            raise api.MusicError("ACCOUNT_UNAVAILABLE", "当前账户不可用。", 403)
+        favorites = result.get("voice_ids") if isinstance(result, dict) else None
+        if not isinstance(favorites, list) or not all(isinstance(vid, str) for vid in favorites):
+            raise api.MusicError("SEED_TTS_FAVORITES_UNAVAILABLE", "音色收藏暂时无法同步，请稍后重试。", 503)
+        return jsonify(success=True, voice_ids=[vid for vid in favorites if vid in tts.VOICES])
 
     @bp.post("/generations")
     def generate():
@@ -517,4 +546,5 @@ def create_blueprint(server):
             success=True, voice=voice_info(api.request_api("GET", "/audios/voices/" + vid, service))
         )
 
+    seed_voice_clone.install(bp, server)
     return bp

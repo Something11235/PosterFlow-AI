@@ -236,6 +236,7 @@ class CanvasTextTests(unittest.TestCase):
         self.model.side_effect = [
             ai.TavernError("TAVERN_MODEL_TIMEOUT", "timeout", 504, True),
             ai.TavernError("TAVERN_MODEL_UNAVAILABLE", "capacity", 503),
+            ai.TavernError("TAVERN_MODEL_UNAVAILABLE", "capacity", 503),
             self.reply(),
         ]
         config = self.client.get("/api/canvas-ai/config").json
@@ -249,7 +250,7 @@ class CanvasTextTests(unittest.TestCase):
             response.json["attempts"],
             [
                 {"model": model, "outcome": outcome}
-                for model, outcome in zip(ai.MODEL_ORDER, ("timeout", "unavailable", "succeeded"))
+                for model, outcome in zip(ai.MODEL_ORDER, ("timeout", "unavailable", "unavailable", "succeeded"))
             ],
         )
         calls = self.model.call_args_list
@@ -258,9 +259,9 @@ class CanvasTextTests(unittest.TestCase):
             self.assertEqual(
                 (endpoint, key, outgoing["model"]), (ai.DEFAULT_ENDPOINT, "fixture-only", expected)
             )
-            self.assertIn("max_completion_tokens" if n < 2 else "max_tokens", outgoing)
-            self.assertNotIn("max_tokens" if n < 2 else "max_completion_tokens", outgoing)
-            self.assertEqual(call.kwargs, {"usage_reader": ai.ppt_usage, "model_fallback": True})
+            self.assertIn("max_completion_tokens" if expected != "deepseek-v4.1-flash" else "max_tokens", outgoing)
+            self.assertNotIn("max_tokens" if expected != "deepseek-v4.1-flash" else "max_completion_tokens", outgoing)
+            self.assertEqual(call.kwargs, {"usage_reader": ai.ppt_usage, "model_fallback": True, "platform": True})
             if n:
                 self.assertGreater(deadline, calls[n - 1].args[3])
         self.assertEqual(
@@ -271,7 +272,18 @@ class CanvasTextTests(unittest.TestCase):
         self.assertEqual(self.db.call_args.args[1]["p_usage"], USAGE)
         self.assertEqual(self.client.get("/api/canvas-ai/requests/" + RID).json, response.json)
         self.assertEqual(self.post("storyboard", script="打开门。", shot_count=1).json, response.json)
-        self.assertEqual(self.model.call_count, 3)
+        self.assertEqual(self.model.call_count, 4)
+
+    def test_paused_fallback_is_recorded_without_sending_or_charging_it(self):
+        self.model.side_effect = [ai.TavernError("TAVERN_MODEL_TIMEOUT", "timeout", 504, True), self.reply()]
+        state = {"ok": True, "models": {model: "paused" for model in ai.MODEL_ORDER[1:3]}}
+        with patch.object(ai, "is_supabase_configured", return_value=True), patch.object(ai, "SupabaseGateway") as store:
+            store.return_value.rpc.return_value = state
+            response = self.post("storyboard", script="打开门。", shot_count=1)
+        self.assertEqual([c.args[2]["model"] for c in self.model.call_args_list], [ai.MODEL_ORDER[0], ai.MODEL_ORDER[-1]])
+        self.assertEqual([a["outcome"] for a in response.json["attempts"]],
+                         ["timeout", "unavailable", "unavailable", "succeeded"])
+        self.assertEqual(self.db.call_count, 2)
 
     def test_gateway_routes_only_timeouts_and_model_unavailability(self):
         self.model.side_effect = transport.provider_reply
@@ -344,7 +356,7 @@ class CanvasTextTests(unittest.TestCase):
         self.model.side_effect = ai.TavernError("TAVERN_MODEL_UNAVAILABLE", "capacity", 503)
         result = self.post("storyboard", script="开门")
         self.assertEqual(result.json["status"], "failed")
-        self.assertEqual([a["outcome"] for a in result.json["attempts"]], ["unavailable"] * 3)
+        self.assertEqual([a["outcome"] for a in result.json["attempts"]], ["unavailable"] * 4)
         self.assertIsNone(self.db.call_args.args[1]["p_usage"])
 
     def test_socket_timeout_switches_once_but_ambiguous_disconnect_and_refusal_stop(self):

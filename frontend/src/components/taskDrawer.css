@@ -66,3 +66,27 @@
   .tc-drawer[open] { animation:tc-in .18s ease-out; }
   @keyframes tc-in { from { transform:translateX(22px); opacity:.2; } }
 }
+
+:root[data-theme="light"] {
+  .tc-drawer {
+    background: var(--color-bg-secondary); color: var(--color-text-primary);
+    border-color: var(--color-border-subtle); box-shadow: var(--pf-shadow);
+  }
+  .tc-drawer::backdrop { background: var(--pf-overlay); }
+  :is(.tc-drawer section > header, .tc-bottom) { background: var(--color-bg-tertiary); border-color: var(--color-border-subtle); }
+  :is(.tc-drawer button, .tc-kind) { color: var(--color-text-secondary); }
+  .tc-bottom button { background: var(--color-bg-elevated); }
+  .tc-drawer button:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+  :is(.tc-heading, .tc-heading button[aria-pressed=true], .tc-kind > svg) { color: var(--color-accent); }
+  :is(.tc-heading h2, .tc-empty strong) { color: var(--color-text-primary); }
+  :is(.tc-scopes, .tc-filters button span, .tc-kind time, .tc-entry p, .tc-entry footer > div, .tc-entry small, .tc-empty, .tc-bottom p) { color: var(--color-text-muted); }
+  .tc-scopes select { background: var(--color-bg-secondary); color: var(--color-text-primary); border-color: var(--color-border-default); }
+  .tc-filters button[aria-pressed=true] { color: var(--color-accent); border-color: currentColor; }
+  .tc-entry { border-color: var(--color-border-subtle); }
+  .tc-kind span { color: var(--color-success); }
+  .tc-entry[data-status=running] .tc-kind span { color: var(--color-accent); }
+  .tc-entry[data-status=failed] .tc-kind span { color: var(--color-error); }
+  .tc-entry[data-status=unknown] .tc-kind span { color: var(--color-gold); }
+  .tc-entry button.tc-action { color: var(--color-accent); background: var(--color-accent-dim); }
+  .tc-entry button.tc-action:hover { background: var(--color-bg-hover); }
+}

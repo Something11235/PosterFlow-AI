@@ -256,3 +256,38 @@
 .tv-user-avatar-upload input { position: absolute; inset: 0; opacity: 0; width: 100%; cursor: pointer; }.tv-user-avatar-upload:focus-within { outline: 2px solid var(--tv-d-blue); outline-offset: 2px; }
 
 .tv-prompt-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
+
+:root[data-theme="light"] {
+  .tv-dialog { box-shadow: var(--pf-shadow); }
+  .tv-dialog::backdrop { background: var(--pf-overlay); }
+  .tv-field select { color-scheme: light; }
+  :is(.tv-dialog, .tv-context) :focus-visible, .tv-greeting-list > label:focus-within { outline-color: var(--color-accent); }
+  :is(.tv-dialog, .tv-context) .tv-button-primary { background: var(--color-accent); border-color: var(--color-accent); }
+  :is(.tv-dialog, .tv-context) .tv-button-primary:hover { background: var(--color-accent-hover); }
+  :is(.tv-dialog, .tv-context) .tv-button-danger, .tv-form-error, .tv-lore-delete > span { color: var(--color-error); }
+  .tv-save-status { color: var(--color-mint); }
+  .tv-discard > p, .tv-import-warnings { color: var(--color-gold); }
+  .tv-avatar-upload > span { color: white; }
+  .tv-alternate-entry { background: var(--color-bg-tertiary); }
+  .tv-language-note, .tv-import-character-stats, .tv-pricing-table tbody :is(th,td), .tv-pricing-notes, .tv-pricing-examples,
+  .tv-pricing-unavailable, .tv-import-compatibility, .tv-import-preview-heading img, .tv-import-preview-icon, .tv-import-entry-list {
+    border-color: var(--color-border-subtle);
+  }
+  .tv-greeting-preview > div, .tv-auto-summary-text, .tv-summary-editor, .tv-import-preview,
+  .tv-import-dialog input[type=file]::file-selector-button {
+    border-color: var(--color-border-default);
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-secondary);
+  }
+  .tv-greeting-options strong, .tv-auto-memory h3, .tv-greeting-preview h3, .tv-language-note strong,
+  .tv-pricing-notes strong, .tv-pricing-examples h4, .tv-import-character-stats dd { color: var(--color-text-primary); }
+  .tv-dialog-emblem, .tv-intro-credits a, .tv-avatar-upload, .tv-mode-option.is-selected > svg, .tv-context-tabs > button[aria-selected=true],
+  .tv-import-switch > button[aria-pressed=true], .tv-import-guide-entry, .tv-import-compatibility > svg, .tv-import-preview-icon,
+  .tv-image-template-editor > summary, .tv-image-template-variables code, .tv-lore-book > svg, .tv-auto-memory h3 > svg { color: var(--color-accent); }
+  .tv-import-guide-entry:hover:not(:disabled) { color: var(--color-accent-hover); }
+  .tv-pricing-table tbody :is(th,td), .tv-pricing-examples :is(dt,dd), .tv-import-entry-list, .tv-import-description,
+  .tv-lore-keys, .tv-import-status { color: var(--color-text-secondary); }
+  .tv-language-note > div > span, .tv-import-character-stats dt, .tv-greeting-options small, .tv-pricing-table thead th,
+  .tv-pricing-examples :is(dt,dd) > span, .tv-pricing-unavailable, .tv-import-preview-heading > div > span, .tv-import-preview-heading p,
+  .tv-import-entry-list > :is(span,p), .tv-import-entry-list small { color: var(--color-text-muted); }
+}

@@ -255,7 +255,7 @@ export async function importPptFile(file, kind = 'reference', {limit = TEXT_LIMI
   const ext = file.name.split('.').pop().toLowerCase()
   if (kind === 'template' && ext !== 'pptx') throw new Error('请选择 .pptx 格式的模板。')
   let text, template
-  const plain = ['txt','md','csv'].includes(ext) || (kind === 'chat' && ['py','html','htm'].includes(ext))
+  const plain = ['txt','md','csv'].includes(ext) || (kind === 'chat' && ['py','html','htm','tsv','json','yaml','yml','sql','srt'].includes(ext))
   if (kind === 'chat' && !plain && !['pdf','docx','pptx','xlsx'].includes(ext)) throw new Error('请选择支持的文档、HTML 或 Python 文件。')
   const input = plain && kind === 'chat' ? file.slice(0, 4 * limit + 4) : file
   const bytes = new Uint8Array(await input.arrayBuffer())
@@ -277,7 +277,7 @@ export async function importPptFile(file, kind = 'reference', {limit = TEXT_LIMI
   if (kind === 'chat') text = text.replace(/[^\P{Cc}\n\r\t]/gu, ' ')
   text = text.trim()
   if (!text && !template) throw new Error('未提取到可读文本。扫描版 PDF 可先转为可选中文字的文档。')
-  return { source: { name: file.name, text: text.slice(0, limit), ...(kind === 'chat' && (text.length >= limit || input.size < file.size) ? {partial:true} : {}) }, ...(template ? {template} : {}) }
+  return { source: { name: file.name, text: text.slice(0, limit).replace(/[\uD800-\uDBFF]$/, ''), ...(kind === 'chat' && (text.length >= limit || input.size < file.size) ? {partial:true} : {}) }, ...(template ? {template} : {}) }
 }
 
 export async function exportPptFile(deck, savedTemplate, motionEnabled = false) {

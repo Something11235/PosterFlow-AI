@@ -33,7 +33,7 @@ export default function TavernAppearanceDialog({ value, backgrounds = [], onAdd,
   }
   return <TavernDialog title="聊天外观" eyebrow="YOUR STORY SPACE" icon={ImagePlus} onClose={close} className="tv-appearance-dialog">
     <div className="tv-dialog-body">
-      <div className={`tv-appearance-preview tv-surface-${draft.surface}`} style={tavernBackgroundStyle(draft, backgrounds)}><span>背景与文字预览</span><p className="tv-appearance-sample">海风从窗边吹来。今天的故事，想从哪里开始？</p></div>
+      <div className={`tv-appearance-preview tv-surface-${draft.surface}`} data-background={draft.preset} style={tavernBackgroundStyle(draft, backgrounds)}><span>背景与文字预览</span><p className="tv-appearance-sample">海风从窗边吹来。今天的故事，想从哪里开始？</p></div>
       <section className="tv-background-library" aria-label="我的背景库">
         <div className="tv-background-library-heading"><div><span className="tv-dialog-eyebrow">MY SCENES</span><h3>我的背景库 <small>{backgrounds.length} / {TAVERN_BACKGROUND_LIMIT}</small></h3></div><span>仅自己可见</span></div>
         <div className="tv-background-library-tools">
@@ -47,9 +47,9 @@ export default function TavernAppearanceDialog({ value, backgrounds = [], onAdd,
           <div><small>{item.source === 'generated' ? 'AI 生成' : '本地导入'}</small><button type="button" disabled={busy} aria-label={`删除背景「${item.name}」`} onClick={() => setDeleting(item)}><Trash2 size={15} /></button></div>
         </div>)}</div>}
         {!backgrounds.length && <div className="tv-background-empty"><ImagePlus size={23} /><p>为这个故事留一处风景</p><span>根据剧情生成，或导入你喜欢的图片。</span></div>}
-        {deleting && <div className="tv-background-delete" role="group" aria-label="确认删除背景"><p>删除「{deleting.name}」？仅删除本机背景副本，当前使用这张图时会恢复默认深色。</p><button type="button" className="tv-button tv-button-secondary" disabled={busy} onClick={() => setDeleting(null)}>保留背景</button><button type="button" className="tv-button tv-button-danger" disabled={busy} onClick={() => void remove()}>确认删除背景</button></div>}
+        {deleting && <div className="tv-background-delete" role="group" aria-label="确认删除背景"><p>删除「{deleting.name}」？仅删除本机背景副本，当前使用这张图时会恢复默认背景。</p><button type="button" className="tv-button tv-button-secondary" disabled={busy} onClick={() => setDeleting(null)}>保留背景</button><button type="button" className="tv-button tv-button-danger" disabled={busy} onClick={() => void remove()}>确认删除背景</button></div>}
       </section>
-      <fieldset className="tv-appearance-options"><legend>聊天背景</legend>{[['none','默认深色'],['ocean','夜海'],['stars','星夜'],['warm','暖灯']].map(([preset,label]) => <label key={preset}><input type="radio" name="tavern-background" checked={draft.preset === preset} disabled={busy} onChange={() => setDraft(previous => ({ ...previous, preset, image: '' }))} />{label}</label>)}</fieldset>
+      <fieldset className="tv-appearance-options"><legend>聊天背景</legend>{[['none','跟随网站'],['ocean','夜海'],['stars','星夜'],['warm','暖灯']].map(([preset,label]) => <label key={preset}><input type="radio" name="tavern-background" checked={draft.preset === preset} disabled={busy} onChange={() => setDraft(previous => ({ ...previous, preset, image: '' }))} />{label}</label>)}</fieldset>
       <p className="tv-field-hint">PNG、JPG、WebP，最多12MB。图片缩小后仅存本机浏览器，计入酒馆20MB容量，不上传服务商。</p>
       <label className="tv-background-fitting">背景显示方式<select aria-label="背景显示方式" value={draft.fit || 'cover'} disabled={busy} onChange={event=>setDraft(previous=>({...previous,fit:event.target.value}))}>{TAVERN_BACKGROUND_FITS.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label><p className="tv-field-hint">{TAVERN_BACKGROUND_FITS.find(item=>item.id===(draft.fit || 'cover'))?.note} 此设置用于图片背景，文字托底和背景压暗不受影响。</p>
       <fieldset className="tv-appearance-options"><legend>文字托底</legend>{[['glass','半透明液态玻璃'],['solid','完全不透明'],['none','无底色']].map(([surface,label]) => <label key={surface}><input type="radio" name="tavern-surface" checked={draft.surface === surface} onChange={() => setDraft(previous => ({ ...previous, surface }))} />{label}</label>)}</fieldset>

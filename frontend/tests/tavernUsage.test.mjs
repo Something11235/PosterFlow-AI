@@ -10,6 +10,17 @@ const record = (extra = {}) => ({ id: 'request-1', messageId: 'reply-1', created
   model: 'deepseek-v4.1-flash', billingMode: 'own_key', outcome: 'completed', kind: 'chat', usage: usage(), ...extra });
 const stateWith = session => ({ characters: [], favorites: [], sessions: [session] });
 
+test('mixed models retain their own usage and aggregate reported cache writes once', () => {
+  const records = normalizeTavernUsageRecords([record(), record({ id: 'astra', model: 'gpt-6.3-astra',
+    usage: usage({ cache_read_tokens: 70, cache_write_tokens: 20 }) })]);
+  assert.deepEqual(records.map(item => item.model), ['deepseek-v4.1-flash', 'gpt-6.3-astra']);
+  const summary = summarizeTavernUsage({ usageRecords: records });
+  assert.equal(summary.cacheWriteTokens, 20);
+  assert.equal(summary.reportedCounts.cacheWriteTokens, 1);
+  assert.equal(summary.inputTokens, 200);
+  assert.equal(summary.confirmedTotalTokens, 240);
+});
+
 test('settled invalid reply retains submitted message state and accounts actual tokens across storage', () => {
   const id = '11111111-1111-4111-8111-111111111111';
   const pending = record({ id, billingMode: 'platform', outcome: 'unknown', messageId: null, usage: null });

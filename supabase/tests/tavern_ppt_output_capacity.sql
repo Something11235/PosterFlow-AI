@@ -84,7 +84,8 @@ begin
   assert receipt#>>'{request,error_code}'='PPT_USAGE_UNCONFIRMED';
   assert public.finish_ppt_request(uid,draft,null,null,'PPT_RESULT_INVALID')#>>'{request,billing,status}'='refunded';
 
-  assert public.begin_tavern_request_with_bounds(uid,other,fp,astra,'chat',1,64,'x')->>'code'='TAVERN_INPUT_INVALID';
+  assert public.begin_tavern_request_with_bounds(uid,other,fp,astra,'chat',1,128001,'x')->>'code'='TAVERN_INPUT_INVALID';
+  assert public.begin_tavern_request_with_bounds(uid,other,fp,sol,'chat',1,128001,'x')->>'code'='TAVERN_INPUT_INVALID';
   assert public.begin_tavern_request_with_bounds(uid,other,fp,flash,'chat',1,63,'x')->>'code'='TAVERN_INPUT_INVALID';
   assert public.begin_tavern_request_with_bounds(uid,other,fp,flash,'chat',1,393217,'x')->>'code'='TAVERN_INPUT_INVALID';
   assert public.begin_tavern_request_with_bounds(uid,tavern,fp,flash,'chat',2000000,393216,'x')->>'leader'='true';

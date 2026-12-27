@@ -1,10 +1,10 @@
 .seed-tts-form .seed-script > span { min-height:36px; gap:9px; flex-wrap:wrap; margin-bottom:4px; }
 .seed-tts-form .seed-script small { margin-left:auto; font-variant-numeric:tabular-nums; }
-.seed-tts-form .seed-script:has([aria-invalid=true]) small { color:#ffd093; }
+.seed-tts-form .seed-script:has([aria-invalid=true]) small { color:var(--day-warning, #ffd093); }
 .seed-tts-example { display:inline-flex; gap:5px; align-items:center; min-height:36px; color:var(--seed-focus); font-size:13px; }
 .seed-tts-example:hover { text-decoration:underline; }
 .seed-tts-voice { display:grid; grid-template-rows:auto 1fr; gap:7px; min-width:0; }
-.seed-tts-toggle { min-width:0; min-height:44px; padding:9px 11px; display:flex; align-items:center; gap:8px; background:#0d1622; border:1px solid var(--seed-line); border-radius:6px; }
+.seed-tts-toggle { min-width:0; min-height:44px; padding:9px 11px; display:flex; align-items:center; gap:8px; background:var(--day-bg-primary, #0d1622); border:1px solid var(--seed-line); border-radius:6px; }
 .seed-tts-toggle:hover:not(:disabled) { border-color:var(--seed-focus); }
 .seed-tts-toggle span { overflow-wrap:anywhere; line-height:1.35; text-align:left; }
 .seed-tts-toggle svg { flex:none; color:var(--seed-sub); }
@@ -24,8 +24,8 @@
 .seed-tts-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; overflow-y:auto; max-height:45dvh; overscroll-behavior:contain; }
 .seed-tts-options button { display:flex; align-items:center; justify-content:space-between; gap:4px; text-align:left; overflow-wrap:anywhere; min-height:44px; padding:8px 10px; border-radius:6px; }
 .seed-tts-options button:focus-visible { outline-offset:-2px; }
-.seed-tts-options button:hover { background:#1b2a3e; }
-.seed-tts-options button[aria-pressed=true] { background:#213650; color:#c8e1ff; }
+.seed-tts-options button:hover { background:var(--day-bg-hover, #1b2a3e); }
+.seed-tts-options button[aria-pressed=true] { background:var(--day-accent-dim, #213650); color:var(--day-accent, #c8e1ff); }
 .seed-tts-options svg { flex:none; }
 .seed-tts-options p { grid-column:1/-1; padding:16px 0; text-align:center; }
 .seed-tts-languages { width:min(510px, 94vw); }

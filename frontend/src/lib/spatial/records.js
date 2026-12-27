@@ -1,5 +1,6 @@
 import {CREDIT_SCALE,creditUnits,displayCredits,userCredits} from '../credits.js';
-import {checkpointOf, clearCheckpoint} from './generation.js';
+import {checkpointOf, clearCheckpoint, studioModel} from './generation.js';
+import {TEXT_MODEL_NAMES} from '../textModels.js';
 
 // Sum settled receipts in integer units before rounding for presentation.
 export function totalCharge(draft,charged) {
@@ -15,7 +16,7 @@ export function settledGeneration(draft, request, status, refund, errorCode, cha
   const checkpoint=status==='failed' && checkpointOf(draft);
   const cost=totalCharge(draft,charged);
   return {pending:null, pendingSince:null, ...(checkpoint ? {checkpoint,segments:null} : clearCheckpoint), tasks:[
-    {id:request, status, createdAt:draft.pendingSince || draft.updated,
+    {id:request, status, model:studioModel(draft), createdAt:draft.pendingSince || draft.updated,
       ...(draft.segments?.number>1?{segments:draft.segments.number}:{}),
       refund:cost===null || cost==='0'?refund:undefined, charged:cost,
       ...(errorCode==='AI_CHAT_RESULT_INVALID'?{invalid:true}:{}),
@@ -52,12 +53,12 @@ export function projectWorks(kind, rows) {
 export function projectTasks(rows, runningId, recovery) {
   return rows.filter(personal).flatMap(row=>{
     const info={projectId:row.id, title:row.title};
-    const generation={...info, model:'GPT-6.3 Astra', billing:'platform'};
+    const generation={...info, billing:'platform'};
     const tasks=(row.tasks || []).map((task,index)=>{
       const {id,status,createdAt,refund,timedOut,exhausted}=task;
       const resume=index===0 && !row.pending && checkpointOf(row);
       const message=exhausted?'积分不足，生成已停止。':timedOut?'本次生成超时，未保存新版本。':task.invalid?'回复未通过工程校验。':'';
-      return {...generation,id,status,createdAt,refund,
+      return {...generation,id,status,createdAt,refund,model:TEXT_MODEL_NAMES[studioModel(task)],
         error:status==='failed'?message+chargeNotice(task) || undefined:undefined,
         hint:resume?'打开项目可从阶段草稿继续生成，续写单独计费。':status==='completed'?'打开项目的当前版本。'+chargeNotice(task):undefined
       };
@@ -67,7 +68,7 @@ export function projectTasks(rows, runningId, recovery) {
       const state=recovery?.get(row.pending);
       const hint={processing:'原任务正在生成，完成后自动保存。',checking:'正在自动查询原任务…',
         retrying:'暂时无法确认进度，正在自动重试。',manual:'自动查询未成功，请手动查询原任务。'}[state];
-      tasks.push({...generation,id:row.pending,status:active || state==='processing'?'running':'unknown',
+      tasks.push({...generation,model:TEXT_MODEL_NAMES[studioModel(row)],id:row.pending,status:active || state==='processing'?'running':'unknown',
         createdAt:row.pendingSince || row.updated, canQuery:!active && (!state || state==='manual'),
         hint:active?(row.segments?.number>1?'正在自动续写第 '+row.segments.number+' 段…':'正在生成作品…'):hint || '查询原任务可恢复结果，不会重新生成。'});
     }

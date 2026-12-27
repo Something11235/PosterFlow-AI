@@ -18,7 +18,7 @@ const scriptHints={
 const labels={reference:'配声说明',text:'声音脚本',separate:'分轨说明'};
 const controls=[['speech_rate','语速',-50,100],['loudness_rate','音量',-50,100],['pitch_rate','音调',-12,12]];
 
-export default function SeedAudioForm({values,onChange,references=[],onReferencesChange,connection={},mediaSlot,allowTts=true,showPrompt=true,onModeChange,onBusyChange,disabled=false,mediaBusy=false}) {
+export default function SeedAudioForm({values,onChange,references=[],onReferencesChange,connection={},mediaSlot,clone,onClone,allowTts=true,showPrompt=true,onModeChange,onBusyChange,disabled=false,mediaBusy=false}) {
   const v=values;
   const modelId=v.model || DEFAULT_AUDIO_MODEL;
   const model=getAudioModel(modelId);
@@ -67,7 +67,7 @@ export default function SeedAudioForm({values,onChange,references=[],onReference
           ...(!model?.available ? [{value:modelId,label:'原模型暂不可用',disabled:true}] : []),
           ...AUDIO_MODELS.filter(item=>item.available && item.modes.includes('tts')===speech).map(item=>({value:item.id,label:item.name})),
         ]}/></div>
-    {speech?<SeedTtsForm values={v} onChange={onChange} voices={connection.config?.tts_voices} disabled={disabled}/>:<>
+    {speech?<SeedTtsForm identity={connection.identity} authHeaders={connection.authHeaders} clone={clone} onClone={onClone} values={v} onChange={onChange} voices={connection.config?.tts_voices} disabled={disabled}/>:<>
     <div className="seed-modes" role="group" aria-label="音频创作模式">{modes.filter(([id])=>model?.modes.includes(id)).map(([mode,name,Icon])=><button key={mode} type="button" disabled={mediaBusy} aria-pressed={v.mode===mode} onClick={()=>changeMode(mode)}><Icon size={18}/>{name}</button>)}</div>
     {v.mode!=='text'&&(mediaSlot??<SeedAudioMedia key={v.mode} kinds={localKinds} references={references} onChange={onReferencesChange}
       connection={connection} onBusyChange={onBusyChange} voiceCount={v.voices?.length||0}/>)}

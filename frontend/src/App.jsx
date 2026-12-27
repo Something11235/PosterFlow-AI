@@ -19,6 +19,7 @@ import Gallery from "./components/Gallery";
 import { canvasEditCapability } from "./lib/canvasImageEditing";
 import TaskCenter from "./components/TaskCenter";
 import { ModelOwnerContext, recordModelUse } from "./lib/modelChoices";
+import { FavoritesContext } from "./lib/accountFavorites";
 import { createTaskCenter, TaskCenterContext } from "./lib/taskCenter";
 import { canvasOwnsTask } from "./lib/localCenter";
 import ImageTaskQueue from "./components/ImageTaskQueue";
@@ -494,6 +495,7 @@ export default function App() {
     [accessToken],
   );
 
+  const favoriteAccount = useMemo(() => ({owner, authHeaders}), [owner, authHeaders]);
   const avatar = useAccountAvatar(session?.user?.id, authHeaders);
   function openAccount() {
     if (!session) { setAuthOpen(true); return; }
@@ -1459,6 +1461,7 @@ export default function App() {
   if (readyOwner !== owner && needsProfileRestore(owner)) return <div role="status" className="p-6 text-text-muted">正在打开创作空间…</div>;
   return (
     <ModelOwnerContext.Provider value={owner}>
+    <FavoritesContext.Provider value={favoriteAccount}>
     <AccountContext.Provider value={{ account, loading: accountLoading, signedIn: Boolean(session), name: account?.profile?.username || session?.user?.email, avatar, open: openAccount }}>
     <TaskCenterContext.Provider value={taskCenter}>
     {taskCenter && <TaskCenter key={owner} owner={owner} authHeaders={authHeaders} area={studioArea} navigate={setStudioArea} onNotice={setNotice}
@@ -1870,6 +1873,7 @@ export default function App() {
     </PromptAssistSession.Provider>
     </TaskCenterContext.Provider>
     </AccountContext.Provider>
+    </FavoritesContext.Provider>
     </ModelOwnerContext.Provider>
   );
 }

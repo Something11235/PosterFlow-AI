@@ -34,7 +34,7 @@ class MeteredWorkflows(unittest.TestCase):
         self.enterContext(patch.object(canvas, "is_supabase_configured", return_value=False))
         self.deltas = []
 
-        def limit(_model, body):
+        def limit(_model, body, *, input_tokens=None):
             key = next(k for k in ("max_tokens", "max_completion_tokens", "max_output_tokens") if k in body)
             return {**body, key: 73}
 
@@ -94,6 +94,33 @@ class MeteredWorkflows(unittest.TestCase):
         self.enterContext(patch.object(transport, "resolve_public_host", return_value=["8.8.8.8"]))
         self.enterContext(patch.object(transport, "PinnedConnection", return_value=connection))
         return connection
+
+    def test_tavern_selected_claude_is_used_for_chat_summary_and_field_assist(self):
+        model = "claude-opus-5-6"
+        raw = {"input_tokens": 20, "cache_read_input_tokens": 10, "cache_creation_input_tokens": 8,
+               "cache_creation": {"ephemeral_5m_input_tokens": 5, "ephemeral_1h_input_tokens": 3}}
+        events = [{"type": "message_start", "message": {"usage": raw}},
+                  {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": "晚安"}},
+                  {"type": "content_block_stop", "index": 0},
+                  {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 2}}]
+        store = self.tavern_ledger()
+        for kind in ("chat", "summary", "assist"):
+            with self.subTest(kind=kind):
+                connection = self.wire(events=events)
+                store.reset_mock()
+                r = self.client.post("/api/tavern/chat", json={"request_id": RID, "model": model,
+                    "kind": kind, "messages": [{"role": "system", "content": "写作助手"},
+                                               {"role": "user", "content": "向读者道晚安"}]})
+                self.assertEqual((r.status_code, r.json.get("content")), (200, "晚安"))
+                self.assertEqual(connection.request.call_args.args, ("POST", "/v1/messages"))
+                self.assertEqual(json.loads(connection.request.call_args.kwargs["body"])["model"], model)
+                self.assertEqual(store.begin.call_args.args[3]["model"], model)
+                self.assertEqual(store.begin.call_args.kwargs["input_tokens"],
+                                 self.meter.start.call_args.kwargs["input_tokens"])
+                store.apply.assert_called_once()
+                bill = store.apply.call_args.args[3]
+                self.assertEqual((bill["input_tokens"], bill["cache_write_1h_tokens"], bill["total_tokens"]),
+                                 (38, 3, 40))
 
     def test_tavern_summary_streams_privately_and_meters_hidden_reasoning(self):
         store, connection = self.tavern_ledger(), self.wire()

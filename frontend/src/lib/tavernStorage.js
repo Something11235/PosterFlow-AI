@@ -11,6 +11,12 @@ const DB_NAME = 'posterflow-ai-tavern';
 const STORE = 'owners';
 const MAX_BYTES = 20 * 1024 * 1024;
 const builtinIds = new Set([...BUILTIN_CHARACTERS, ...RETIRED_TAVERN_CHARACTERS].map(character => character.id));
+// Only IDs of cards available here belong in this browser's backup. A missing
+// private card may belong to another device and must stay in the account list.
+export function localTavernFavorites(characters, ids) {
+  const known = new Set([...builtinIds, ...characters.map(character => character.id)]);
+  return [...ids].filter(id => known.has(id));
+}
 const blank = () => ({ characters: [], sessions: [], favorites: [] });
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 

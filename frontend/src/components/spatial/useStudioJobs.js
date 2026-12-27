@@ -32,8 +32,8 @@ export function useStudioJobs(kind,selected,visible,onRunningChange) {
       return next;
     });
   }
-  function startJob(draft,attachments) {
-    const {id}=draft;
+  function startJob(draft,attachments,persistent) {
+    let {id}=draft;
     const registry=running.current;
     if(registry.has(id))return;
     const feed=previewFeed(checkpointOf(draft));
@@ -46,12 +46,28 @@ export function useStudioJobs(kind,selected,visible,onRunningChange) {
     const receiving=()=>{
       if(!registry.get(id)?.receiving)update({receiving:true});
     };
-    const stop=()=>update({phase:'stopping'});
-    registry.set(id,{feed,attachments,phase:draft.pending?'query':'generating',receiving:false,stop});
+    const stop=()=>{
+      if(!active() || registry.get(id).phase==='stopping')return;
+      update({phase:'stopping'});
+      persistent?.stop();
+    };
+    registry.set(id,{feed,attachments,phase:draft.pending?'query':'generating',receiving:false,stop,plan:persistent?.plan});
     setJobs(new Map(registry));
     if(registry.size===1)onRunningChange?.(kind,true);
     return {
       active,receiving,
+      progress(values){update(values);},
+      // "Generate new" on a populated project creates a copy. Subsequent
+      // rounds and the stop button must follow it, not the source project.
+      follow(nextId) {
+        if(!active() || registry.has(nextId))return nextId===id;
+        const job=registry.get(id);
+        registry.delete(id);
+        id=nextId;
+        registry.set(id,job);
+        setJobs(new Map(registry));
+        return true;
+      },
       stopped:()=>registry.get(id)?.phase==='stopping',
       foreground:()=>active() && foreground.current.visible && foreground.current.selected===id,
       onSegmentStart:feed.replace,

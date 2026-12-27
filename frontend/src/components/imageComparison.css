@@ -106,3 +106,37 @@
   .ic-dialog { max-height: 100dvh; height: 100dvh; overflow-y: auto; }
   .ic-body, .ic-results { flex: none; }
 }
+
+:root[data-theme="light"] {
+  .ic-dialog {
+    --ic-line: var(--color-border-subtle);
+    --ic-soft: var(--color-text-muted);
+    --ic-blue: var(--color-accent);
+    background: var(--color-bg-secondary); color-scheme: light;
+    border-color: var(--ic-line); box-shadow: var(--pf-shadow);
+  }
+  .ic-dialog::backdrop { background: var(--pf-overlay); }
+  .ic-dialog :is(button, select, textarea) {
+    background: var(--color-bg-tertiary); color: var(--color-text-primary); border-color: var(--color-border-default);
+  }
+  :is(.ic-head > button, .ic-dialog .ic-favorite, .ic-zoom button, .ic-result-actions button) {
+    background: transparent; color: var(--ic-soft); border-color: transparent;
+  }
+  :is(.ic-dialog .ic-warn, .ic-dialog .ic-favorite[aria-pressed=true]) { color: var(--color-gold); }
+  :is(.ic-pick[aria-pressed=true], .ic-switch button[aria-pressed=true]) {
+    background: var(--color-accent-dim); color: var(--color-text-primary); border-color: var(--ic-blue);
+  }
+  .ic-pick[aria-pressed=true] .ic-tick { background: var(--ic-blue); border-color: var(--ic-blue); }
+  .ic-dialog .ic-pick:disabled { opacity: .87; }
+  .ic-dialog .ic-primary { background: var(--ic-blue); color: white; border-color: transparent; }
+  :is(.ic-toolbar, .ic-result, .ic-switch) { background: var(--color-bg-tertiary); }
+  .ic-state { background: var(--color-bg-secondary); }
+  .ic-letter { background: var(--color-accent-dim); border-color: var(--ic-line); }
+  :is(.ic-state .ic-retry, .ic-result-actions button:last-child) { color: var(--ic-blue); }
+  .ic-switch [data-status="failed"] { background: var(--color-error); }
+  .ic-switch [data-status="completed"] { background: var(--color-success); }
+  @media (hover:hover) {
+    .ic-dialog button:not(:disabled):hover { background: var(--color-bg-hover); border-color: var(--ic-blue); }
+    .ic-dialog button.ic-primary:not(:disabled):hover { background: var(--color-accent-hover); }
+  }
+}

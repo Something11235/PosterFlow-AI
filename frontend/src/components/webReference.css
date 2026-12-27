@@ -68,3 +68,31 @@ dialog.pf-web::backdrop {background:#030810bd;}
   .pf-web .pf-web-row input,.pf-web textarea {font-size:16px;}
   button.pf-web-trigger {min-height:36px;min-width:34px;}
 }
+
+:root[data-theme="light"] {
+  :is(button.pf-web-trigger, .pf-search-sources, .pf-search-sources a) { color: var(--color-accent); }
+  :is(button.pf-web-trigger:hover, button.pf-web-link) { background: var(--color-accent-dim); color: var(--color-accent-hover); }
+  :is(button.pf-web-trigger:focus-visible, .pf-web :focus-visible) { outline-color: var(--color-accent); }
+  dialog.pf-web {
+    background: var(--color-bg-secondary); color: var(--color-text-primary); color-scheme: light;
+    border-color: var(--color-border-subtle); box-shadow: var(--pf-shadow);
+  }
+  dialog.pf-web::backdrop { background: var(--pf-overlay); }
+  :is(.pf-web header, .pf-web footer, .pf-search-sources > div) { border-color: var(--color-border-subtle); }
+  .pf-web header svg { color: var(--color-accent); }
+  .pf-web :is(footer, .pf-web-status) { background: var(--color-bg-tertiary); }
+  .pf-web :is(p, footer span, .pf-web-meta span, .pf-web-title span),
+  .pf-search-sources small { color: var(--color-text-muted); }
+  .pf-web label { color: var(--color-text-secondary); }
+  .pf-web :is(textarea, input[type=url], input[type=search]) {
+    background: var(--color-bg-tertiary); color: var(--color-text-primary); border-color: var(--color-border-default);
+  }
+  .pf-web button {
+    background: var(--color-bg-tertiary); color: var(--color-text-secondary); border-color: var(--color-border-default);
+  }
+  .pf-web :is(header, p) button { background: transparent; color: var(--color-accent); }
+  .pf-web button:is(:not(:disabled):hover, [aria-pressed=true]) { background: var(--color-accent-dim); border-color: var(--color-accent); }
+  .pf-web button.pf-web-primary { background: var(--color-accent); border-color: transparent; color: white; }
+  .pf-web button.pf-web-primary:not(:disabled):hover { background: var(--color-accent-hover); }
+  .pf-web :is(.pf-web-alert, [role=alert]) { color: var(--color-gold); }
+}

@@ -39,11 +39,10 @@ REFERENCE_ID=re.compile(r'^[0-9]{10}-[a-f0-9]{32}\.(png|jpe?g|webp|bmp|gif|tiff?
 
 def image_formats(model):
     formats={'png':'PNG','jpg':'JPEG','jpeg':'JPEG','webp':'WEBP'}
-    if model in happywan.MODELS:
+    if model in happywan.MODELS or model in seedance25.EXPANDED_MEDIA_MODELS:
         return {**formats,'bmp':'BMP','heic':'HEIF','heif':'HEIF','gif':'GIF','tif':'TIFF','tiff':'TIFF'}
-    if model in {seedance25.FLASH_MODEL,'wan3.0-video'}:formats['bmp']='BMP'
-    if model in {seedance25.FLASH_MODEL,'MiniMax-H3','MiniMax-H3-Max'}:formats.update(heic='HEIF',heif='HEIF')
-    if model==seedance25.FLASH_MODEL:formats.update(gif='GIF',tif='TIFF',tiff='TIFF')
+    if model=='wan3.0-video':formats['bmp']='BMP'
+    if model in {'MiniMax-H3','MiniMax-H3-Max'}:formats.update(heic='HEIF',heif='HEIF')
     return formats
 
 
@@ -51,7 +50,7 @@ def media_limits(model):
     if model == muse_video.MODEL:
         return {'image': muse_video.MAX_IMAGE_BYTES}
     if model in happywan.MODELS:return happywan.LIMITS
-    if model==seedance25.FLASH_MODEL:return seedance25.FLASH_MEDIA_LIMITS
+    if model in seedance25.EXPANDED_MEDIA_MODELS:return seedance25.EXPANDED_MEDIA_LIMITS
     if model=='wan3.0-video':
         try:from backend.wan30 import LIMITS as wan_limits
         except ModuleNotFoundError:from wan30 import LIMITS as wan_limits
@@ -164,7 +163,7 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
     wan=model=='wan3.0-video'
     happy=model in happywan.MODELS
     flux=model=='flux-3-video'
-    flash=model==seedance25.FLASH_MODEL
+    expanded_media=model in seedance25.EXPANDED_MEDIA_MODELS
     if flux and (kind not in {'image','video'} or kind=='video' and extension!='mp4'):raise VideoError('VIDEO_REFERENCE_TYPE','FLUX 支持 JPG / PNG / WebP 或 MP4，不支持独立音频。')
     if kind=='document':
         if not wan:raise VideoError('VIDEO_REFERENCE_TYPE','当前模型不支持参考文档。')
@@ -177,12 +176,12 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
     enable_heif(extension)
     if omni and kind=='audio':raise VideoError('VIDEO_REFERENCE_TYPE','Omni 不支持上传参考音频，请使用图片或视频。')
     if not data or len(data)>media_limits(model)[kind]:raise VideoError('VIDEO_REFERENCE_SIZE','参考素材大小超出当前模型限制。')
-    if kind=='audio' and model=='seedance-2.5' and len(data)>15*1024*1024:raise VideoError('VIDEO_REFERENCE_SIZE','2.5 每段参考音频最多 15 MB。')
+    if kind=='audio' and model==seedance25.MODEL and len(data)>15*1024*1024:raise VideoError('VIDEO_REFERENCE_SIZE','每段参考音频最多 15 MB。')
     try:
         if kind=='image':
             with Image.open(io.BytesIO(data)) as img:
                 expected=image_formats(model)[extension]
-                if img.format!=expected or img.width*img.height>(64000000 if wan or happy else 5760*5760 if h3 else 36_000_000 if flash else 32_000_000) or min(img.size)<1:raise ValueError('invalid image')
+                if img.format!=expected or img.width*img.height>(64000000 if wan or happy else 5760*5760 if h3 else 36_000_000 if expanded_media else 32_000_000) or min(img.size)<1:raise ValueError('invalid image')
                 if wan and extension=='png' and ('A' in img.getbands() or 'transparency' in img.info):raise VideoError('VIDEO_REFERENCE_FORMAT','Wan 不支持带透明通道的 PNG，请转换为不透明 PNG 或 JPG。')
                 has_alpha=extension=='png' and ('A' in img.getbands() or 'transparency' in img.info)
                 width,height=img.size;img.verify()
@@ -231,7 +230,7 @@ def reference_metadata(data,extension,model='seedance-2.0-mini'):
             if happy and (not seconds or not math.isfinite(seconds) or not 2<=seconds<=45):
                 raise VideoError('VIDEO_REFERENCE_DURATION','HappyWan 参考音频每段须为 2–45 秒。')
             if not happy and (not seconds or not math.isfinite(seconds) or not (1 if wan else 2)<=seconds<=(30 if model in seedance25.MODELS else 15)):
-                raise VideoError('VIDEO_REFERENCE_DURATION','Wan 参考音频每段须为 1–15 秒。' if wan else '2.5 参考音频须为 2–30 秒。' if model in seedance25.MODELS else 'Mini 参考音频每段须为 2–15 秒，总时长最多 15 秒。')
+                raise VideoError('VIDEO_REFERENCE_DURATION','Wan 参考音频每段须为 1–15 秒。' if wan else '参考音频须为 2–30 秒。' if model in seedance25.MODELS else 'Mini 参考音频每段须为 2–15 秒，总时长最多 15 秒。')
             info={'duration_ms':round(seconds*1000)}
     except VideoError:raise
     except Exception as exc:
@@ -286,7 +285,7 @@ class VideoReferences(MusicReferences):
         if type(size) is not int or not 0<size<=media_limits(model)[kind]:
             if model == muse_video.MODEL:
                 raise VideoError('VIDEO_REFERENCE_SIZE', 'Muse Video 所有参考图片合计不得超过 11 MiB。')
-            if model==seedance25.FLASH_MODEL and kind=='image':raise VideoError('VIDEO_REFERENCE_SIZE','Flash 图片须小于 30 MB。')
+            if model in seedance25.EXPANDED_MEDIA_MODELS and kind=='image':raise VideoError('VIDEO_REFERENCE_SIZE','图片须小于 30 MB。')
             raise VideoError('VIDEO_REFERENCE_SIZE',f'当前模型的{dict(image="图片",video="视频",audio="音频")[kind]}素材上限 {media_limits(model)[kind]//(1024*1024)} MB。')
         now=int(time.time());value={'v':1,'stage':'upload','owner':hashlib.sha256(owner.encode()).hexdigest(),
             'id':f'{now}-{uuid.uuid4().hex}.{ext}','kind':kind,'name':name,'size':size,'issued':now,'expires':now+7200}

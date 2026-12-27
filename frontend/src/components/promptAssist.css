@@ -15,3 +15,21 @@ button.pf-assist-trigger { display:inline-flex; align-items:center; gap:4px; ver
 .pf-prompt-dialog label {display:block;margin:10px 0 3px;color:#d3dceb;font-size:13px}
 .pf-prompt-dialog textarea {display:block;width:100%;background:#0c1421;color:#e4edfa;border:1px solid #34455e;border-radius:6px;padding:8px;margin-top:4px;resize:vertical}
 .pf-prompt-dialog p {margin-top:8px}
+
+:root[data-theme="light"] {
+  button.pf-assist-trigger { color: var(--color-accent); }
+  :is(.pf-assist-trigger, .pf-prompt-dialog) small { color: var(--color-text-muted); }
+  .pf-assist-trigger:hover { background: var(--color-bg-hover); }
+  .pf-prompt-dialog {
+    background: var(--color-bg-secondary); color: var(--color-text-primary);
+    border-color: var(--color-border-subtle); box-shadow: var(--pf-shadow);
+  }
+  .pf-prompt-dialog::backdrop { background: var(--pf-overlay); }
+  .pf-assist-modes button[aria-pressed=true] { background: var(--color-accent-dim); color: var(--color-accent); }
+  .pf-prompt-dialog .pf-primary { background: var(--color-accent); color: white; }
+  .pf-prompt-dialog label { color: var(--color-text-secondary); }
+  .pf-prompt-dialog textarea {
+    background: var(--color-bg-tertiary); color: var(--color-text-primary); border-color: var(--color-border-default);
+  }
+  .pf-prompt-dialog p button { color: var(--color-accent); }
+}

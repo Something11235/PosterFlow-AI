@@ -1,31 +1,32 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Copy, Download, LoaderCircle, ReceiptText, RefreshCw } from 'lucide-react';
 import { fetchTavernRequest, fetchTavernRequests } from '../../lib/tavernClient';
+import { tavernCacheWriteFields } from '../../lib/tavernUsage';
 import { userCredits } from '../../lib/credits';
 import { textBalanceMessage } from '../../lib/textBilling';
 import { TavernDialog } from './TavernDialogs';
 import './tavern-billing.css';
 
 const billingLabels = { held: '积分已预留', settled: '已结算', refunded: '已退款', awaiting_review: '待核对' };
-export function TavernBillingSummary({ billing }) {
+export function TavernBillingSummary({ billing, admin = false }) {
   if (!billing) return null;
   const final = ['settled', 'refunded'].includes(billing.status);
   return <div className={`tv-billing-summary is-${billing.status}`}>
     <strong>{billingLabels[billing.status] || '账单状态待确认'}</strong>
-    <span>预留 {userCredits(billing.reserved_credits, false, '未返回')} 积分</span>
-    <span>{final ? `实际扣费 ${userCredits(billing.charged_credits, false, '待确认')} 积分` : '实际扣费待确认'}</span>
+    <span>预留 {userCredits(billing.reserved_credits, admin, '未返回')} 积分</span>
+    <span>{final ? `实际扣费 ${userCredits(billing.charged_credits, admin, '待确认')} 积分` : '实际扣费待确认'}</span>
   </div>;
 }
 
-export function TavernBillingRecord({ request, children }) {
+export function TavernBillingRecord({ request, children, admin = false }) {
   const date = new Date(request.created_at);
   const usage = request.usage;
   return <article className="tv-billing-record">
     <div className="tv-billing-record-head"><strong>{request.kind === 'assist' ? 'AI 助写' : request.kind === 'summary' ? '剧情摘要' : '角色对话'}</strong><span>{Number.isFinite(date.getTime()) ? date.toLocaleString('zh-CN') : '时间未返回'}</span></div>
     <p className="tv-billing-model">{request.model || '模型未返回'}</p>
-    <TavernBillingSummary billing={request.billing || request} />
+    <TavernBillingSummary billing={request.billing || request} admin={admin} />
     {textBalanceMessage(request.error_code) && <p>{textBalanceMessage(request.error_code)}</p>}
-    <details className="tv-billing-details"><summary>请求与用量明细</summary><dl><div><dt>请求编号</dt><dd>{request.request_id}</dd></div>{request.user_id && <div><dt>用户编号</dt><dd>{request.user_id}</dd></div>}{[['input_tokens', '输入 Token'], ['output_tokens', '输出 Token'], ['cache_read_tokens', '缓存读取（含在输入内）']].map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{Number.isSafeInteger(usage?.[key]) && usage[key] >= 0 ? usage[key].toLocaleString('zh-CN') : '未返回'}</dd></div>)}</dl>{request.error_code && <p>状态代码：{request.error_code}</p>}</details>
+    <details className="tv-billing-details"><summary>请求与用量明细</summary><dl><div><dt>请求编号</dt><dd>{request.request_id}</dd></div>{request.user_id && <div><dt>用户编号</dt><dd>{request.user_id}</dd></div>}{[['input_tokens', '输入 Token'], ['output_tokens', '输出 Token'], ['cache_read_tokens', '缓存读取（含在输入内）'], ...tavernCacheWriteFields(request.model)].map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{Number.isSafeInteger(usage?.[key]) && usage[key] >= 0 ? usage[key].toLocaleString('zh-CN') : '未返回'}</dd></div>)}</dl>{request.error_code && <p>状态代码：{request.error_code}</p>}</details>
     {children}
   </article>;
 }

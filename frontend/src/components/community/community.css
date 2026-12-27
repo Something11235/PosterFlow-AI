@@ -403,3 +403,62 @@
 .community-dialog .pfsp-public label.pfsp-angle {display:flex;}
 .community-dialog .pfsp-angle select {margin:0;}
 .community-dialog .pfsp-public .pfsp-zoom button {margin:0;}
+
+:root[data-theme="light"] {
+  .studio-workspace[data-studio-area="community"] .studio-scroll {
+    background:
+      radial-gradient(ellipse 80% 350px at 12% -40px, #dceaff, transparent 96%),
+      radial-gradient(ellipse 65% 380px at 92% -46px, #e6e5ff, transparent 90%), var(--color-bg-primary);
+  }
+  .community-sky { color: #3868c6; opacity: .15; }
+  .community-page, .community-dialog {
+    --cq-ink: var(--color-text-primary);
+    --cq-muted: var(--color-text-muted);
+    --cq-line: var(--color-border-subtle);
+    --cq-panel: var(--color-bg-secondary);
+    --cq-blue: var(--color-accent);
+    :focus-visible { outline-color: var(--cq-blue); }
+  }
+  .community-primary, .community-publish, .community-filters button[aria-pressed=true] { color: white; background: var(--cq-blue); }
+  .community-primary:hover:enabled, .community-publish:hover { background: var(--color-accent-hover); }
+  .community-secondary, .community-manage, .community-search, .community-sort {
+    color: var(--color-text-secondary);
+    border-color: var(--color-border-default);
+    background: var(--cq-panel);
+  }
+  .community-secondary[aria-pressed=true] { color: var(--cq-blue); border-color: #9bbafa; background: var(--color-accent-dim); }
+  .community-secondary:hover:enabled, .community-card:hover { border-color: #7ea3dc; }
+  .community-search:focus-within { border-color: var(--cq-blue); box-shadow: 0 0 0 2px #235dd31a; }
+  .community-search input::placeholder, .community-search button, .community-icon, .community-query button { color: var(--cq-muted); }
+  .community-icon:hover, .community-filters button:hover { background: var(--color-bg-hover); }
+  .community-scopes button[aria-pressed=true] { color: var(--cq-blue); }
+  .community-card { box-shadow: 0 5px 16px #2642680a; }
+  .community-empty h2 { color: var(--cq-ink); }
+  .community-empty svg, .community-access button:not(.community-primary), .community-error button, .community-credit a,
+  .community-project-card a, .community-project-credit, .community-disclosure summary { color: var(--cq-blue); }
+  .community-dialog {
+    color-scheme: light;
+    border-color: var(--cq-line);
+    background: var(--cq-panel);
+    box-shadow: var(--pf-shadow);
+  }
+  .community-dialog::backdrop { background: var(--pf-overlay); }
+  .community-dialog-head, .community-book-preview > div, .community-credit, .community-gate, .community-confirm,
+  .community-recipe .community-prose, .community-disclosure pre, .community-file {
+    color: var(--color-text-secondary);
+    background: var(--color-bg-tertiary);
+  }
+  .community-comments li { border-color: var(--cq-line); }
+  .community-dialog label { color: var(--color-text-secondary); }
+  .community-dialog :is(input:not([type=file],[type=checkbox]),textarea,select) {
+    border-color: var(--color-border-default);
+    background: var(--cq-panel);
+  }
+  .community-checkbox input { accent-color: var(--cq-blue); }
+  .community-file:focus-within { outline-color: var(--cq-blue); }
+  .community-error, .community-danger { color: var(--color-error); }
+  .community-danger { background: #ffedeb; }
+
+  /* Media retains a neutral dark surround and white overlay labels. */
+  .community-cover { --cq-muted: #dae5f3; --cq-blue: #a8caff; color: white; }
+}

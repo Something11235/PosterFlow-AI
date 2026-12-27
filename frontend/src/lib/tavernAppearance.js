@@ -9,7 +9,7 @@ export const TAVERN_BACKGROUND_FITS = Object.freeze([
 ].map(item=>Object.freeze(item)));
 const localImage = image => typeof image === 'string' && image.length <= 2 * 1024 * 1024 && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(image);
 const presets = {
-  none: 'linear-gradient(#080d14,#080d14)',
+  none: 'linear-gradient(var(--tv-blank-bg, #080d14),var(--tv-blank-bg, #080d14))',
   ocean: 'radial-gradient(ellipse at 80% 15%,#25445f 0%,transparent 55%),linear-gradient(160deg,#172d42,#071520 65%,#132f35)',
   stars: 'radial-gradient(1px 1px at 20% 30%,#daeaff 90%,transparent),radial-gradient(2px 2px at 70% 18%,#8db3ec 90%,transparent),radial-gradient(1px 1px at 55% 65%,#daeaff 90%,transparent),linear-gradient(145deg,#172039,#080e20)',
   warm: 'radial-gradient(ellipse at 80% 10%,#7c5237,transparent 65%),linear-gradient(160deg,#302d35,#151c29)',
@@ -56,7 +56,7 @@ export function tavernBackgroundStyle(value = DEFAULT_TAVERN_APPEARANCE, backgro
   const hasImage=['image','library'].includes(a.preset) && localImage(image);
   // Existing archives retain their centered cover behavior until a fit is chosen.
   const fit=TAVERN_BACKGROUND_FITS.find(item=>item.id===(a.fit || 'cover'));
-  return { backgroundImage: `linear-gradient(rgb(0 0 0 / ${a.dim / 100}),rgb(0 0 0 / ${a.dim / 100})),${hasImage ? `url("${image}")` : presets[a.preset] || presets.none}`,
+  return { backgroundImage: `linear-gradient(rgb(var(--tv-blank-mask, 0 0 0) / ${a.dim / 100}),rgb(var(--tv-blank-mask, 0 0 0) / ${a.dim / 100})),${hasImage ? `url("${image}")` : presets[a.preset] || presets.none}`,
     backgroundSize:hasImage?`100% 100%, ${fit.size}`:'cover', backgroundPosition:hasImage?`center, ${fit.position}`:'center',backgroundRepeat:'no-repeat',backgroundColor:'#080d14' };
 }
 export async function prepareTavernBackground(file, maxEdge = 1600) {

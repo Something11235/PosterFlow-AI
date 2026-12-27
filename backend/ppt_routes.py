@@ -11,21 +11,25 @@ from flask import Blueprint, Response, jsonify, request
 
 try:
     from backend import chat_search
+    from backend.context_tokens import count_tokens
     from backend.supplier_prices import supplier_prices
     from backend.ppt_document import MAX_PAGES, MAX_REPLY_BYTES, InvalidDocument, compact, output_limit, prepare, result_document
     from backend.ppt_preview import PptPreview
     from backend.supabase_service import SupabaseError, SupabaseGateway
     from backend.tavern_platform import DEFAULT_ENDPOINT
+    from backend.tavern_pricing import CLAUDE_CONTEXT_LIMIT, CLAUDE_MODEL
     from backend.tavern_routes import TavernError, normalize_usage, provider_reply, stream_with_fallback, validate_endpoint
     from backend.tavern_stream import map_deltas, run_without_deltas, stream_response
     from backend.token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
 except ModuleNotFoundError:
     import chat_search
+    from context_tokens import count_tokens
     from supplier_prices import supplier_prices
     from ppt_document import MAX_PAGES, MAX_REPLY_BYTES, InvalidDocument, compact, output_limit, prepare, result_document
     from ppt_preview import PptPreview
     from supabase_service import SupabaseError, SupabaseGateway
     from tavern_platform import DEFAULT_ENDPOINT
+    from tavern_pricing import CLAUDE_CONTEXT_LIMIT, CLAUDE_MODEL
     from tavern_routes import TavernError, normalize_usage, provider_reply, stream_with_fallback, validate_endpoint
     from tavern_stream import map_deltas, run_without_deltas, stream_response
     from token_meter import BudgetExhausted, BudgetUnavailable, TokenMeter
@@ -36,10 +40,15 @@ DEFAULT_MODEL = "gpt-6.3-astra"
 # settlement within the 12-minute queue lease and function duration.
 PPT_DEADLINE_SECONDS = 600
 MAX_PROVIDER_BYTES = 8 * 1024 * 1024  # Per upstream SSE event or JSON response.
-# Supplier RMB per million: ordinary input, output, cache read, and optional 5-minute write.
+MAX_REQUEST_BYTES = 512_000
+CLAUDE_REQUEST_BYTES = 4_300_000
+SYSTEM_RESERVE = 128
+MESSAGE_TOKENS = 8
+# Supplier RMB per million: ordinary input, output, read, 5-minute and 1-hour writes.
 MODELS = {
     DEFAULT_MODEL: ("GPT-6.3 Astra", "1.6", "8", "0.08", "2"),
     "gpt-6.2-sol": ("GPT-6.2 Sol", "0.8", "4", "0.04", "1"),
+    CLAUDE_MODEL: ("Claude Opus 5.6", "4", "20", "0.2", "5", "8"),
     "deepseek-v4.1-flash": ("DeepSeek 4.1 Flash", "0.8", "3.2", "0.016"),
 }
 MESSAGES = {
@@ -91,7 +100,7 @@ def catalog(scope="ppt"):
     models = []
     prices = supplier_prices().get(scope, {})
     for model, (label, *rates) in MODELS.items():
-        costs = dict(zip(("input", "output", "cache_read", "cache_write"), map(Decimal, rates)))
+        costs = dict(zip(("input", "output", "cache_read", "cache_write", "cache_write_1h"), map(Decimal, rates)))
         if model in prices:
             costs = {k: Decimal(str(v)) / 15 for k, v in prices[model].items()}
         models.append({"id": model, "label": label,
@@ -99,6 +108,8 @@ def catalog(scope="ppt"):
                        "credits_per_million": {k: float(v*15) for k, v in costs.items()}})
         if scope == "ppt":
             models[-1]["output_limit"] = output_limit(model)
+            if model == CLAUDE_MODEL:
+                models[-1]["input_limit"] = CLAUDE_CONTEXT_LIMIT
     return {"default_model": DEFAULT_MODEL, "models": models, "max_pages": MAX_PAGES, "pricing_version": 1}
 
 
@@ -155,17 +166,17 @@ def ppt_usage(raw):
     return usage
 
 
-def provider_events(endpoint, key, body, deadline, streaming, kind, meter=None):
+def provider_events(endpoint, key, body, deadline, streaming, kind, meter=None, input_tokens=None):
     search = bool(body.get("web_search"))
     if search:
         body = chat_search.options(body, None)
     if meter is not None:
-        body = meter.start(body["model"], body)
+        body = meter.start(body["model"], body, input_tokens=input_tokens)
 
     def invoke(options):
         protocol = ({"responses_reader": chat_search.read_response} if search else
                     {"model_fallback": True, "structured": kind != "chat"})
-        return provider_reply(endpoint, key, options, deadline, usage_reader=ppt_usage, meter=meter,
+        return provider_reply(endpoint, key, options, deadline, usage_reader=ppt_usage, meter=meter, platform=True,
                               incremental_chat=True, max_chars=MAX_REPLY_BYTES,
                               max_response_bytes=MAX_PROVIDER_BYTES, **protocol)
 
@@ -190,6 +201,21 @@ def provider_events(endpoint, key, body, deadline, streaming, kind, meter=None):
     return (yield from map_deltas(stream, events if streaming else None))
 
 
+def input_estimates(model, messages, search):
+    """Return the context bound and optional prompt estimate for the balance check."""
+    if model == CLAUDE_MODEL:
+        # Unused room for system messages and search is not prompt content.
+        # Counting it against the balance would block short, affordable tasks.
+        prompt = sum(count_tokens(model, m["content"]) + MESSAGE_TOKENS for m in messages)
+        bound = prompt + SYSTEM_RESERVE + (chat_search.SEARCH_BOUND if search else 0)
+        if bound > CLAUDE_CONTEXT_LIMIT:
+            note = f"（含联网搜索预留的 {chat_search.SEARCH_BOUND:,} Token）" if search else ""
+            raise InvalidDocument(f"PPT 输入预计 {bound:,} Token{note}，超过 {CLAUDE_CONTEXT_LIMIT:,} Token 上限，请减少资料或缩短对话。")
+        return bound, prompt
+    bound = 1024 + sum(len(m["content"].encode()) + len(m["role"]) + 64 for m in messages)
+    return (min(bound + chat_search.SEARCH_BOUND, 250000) if search else bound), None
+
+
 def run_request(kind, user_id, payload, streaming=False):
     rid = request_id(payload.get("request_id"))
     model = payload.get("model", DEFAULT_MODEL)
@@ -197,6 +223,9 @@ def run_request(kind, user_id, payload, streaming=False):
         raise PptError("PPT_INPUT_INVALID", "请选择可用的 PPT 模型。")
     try:
         messages, output_bound, original, selected = prepare(kind, payload)
+        field = {"chat": "message", "edit": "instruction", "outline": "topic", "generate": "topic"}.get(kind)
+        search = model in (DEFAULT_MODEL, "gpt-6.2-sol", CLAUDE_MODEL) and field and chat_search.requested(payload.get(field))
+        input_bound, input_tokens = input_estimates(model, messages, search)
         # Hash the client operation, not deploy-specific prompts, so a retry across
         # releases still recovers the first recorded request.
         fingerprint = hashlib.sha256(compact(payload).encode("utf-8")).hexdigest()
@@ -204,11 +233,6 @@ def run_request(kind, user_id, payload, streaming=False):
         raise PptError("PPT_INPUT_INVALID", str(error) if isinstance(error, InvalidDocument) else None) from None
     endpoint, key = model_settings(model)
     ids = {"p_user_id": str(user_id), "p_request_id": rid}
-    input_bound = 1024 + sum(len(m["content"].encode()) + len(m["role"]) + 64 for m in messages)
-    field = {"chat": "message", "edit": "instruction", "outline": "topic", "generate": "topic"}.get(kind)
-    search = model in (DEFAULT_MODEL, "gpt-6.2-sol") and field and chat_search.requested(payload.get(field))
-    if search:
-        input_bound = min(input_bound + chat_search.SEARCH_BOUND, 250000)
     reply = rpc("begin_ppt_request", {**ids, "p_kind": kind, "p_model": model, "p_fingerprint": fingerprint,
                                        "p_input_bound": input_bound, "p_output_bound": output_bound})
     if reply.get("leader") is not True:
@@ -219,7 +243,8 @@ def run_request(kind, user_id, payload, streaming=False):
         body.update(web_search="answer", reasoning_effort="low")
     if kind != "chat":
         body["response_format"] = {"type": "json_object"}
-    work = finish_request(ids, kind, payload, original, selected, endpoint, key, body, streaming, reply.get("meter"))
+    work = finish_request(ids, kind, payload, original, selected, endpoint, key, body, streaming, reply.get("meter"),
+                          input_tokens=input_tokens)
     if streaming:
         def stream_error(error):
             error = error if isinstance(error, PptError) else PptError("PPT_DATABASE_UNAVAILABLE")
@@ -229,7 +254,7 @@ def run_request(kind, user_id, payload, streaming=False):
     return json_record(run_without_deltas(work))
 
 
-def finish_request(ids, kind, payload, original, selected, endpoint, key, body, streaming, meter_data=None):
+def finish_request(ids, kind, payload, original, selected, endpoint, key, body, streaming, meter_data=None, input_tokens=None):
     deadline = time.monotonic() + PPT_DEADLINE_SECONDS
     if streaming:
         yield {"type": "start"}
@@ -242,7 +267,7 @@ def finish_request(ids, kind, payload, original, selected, endpoint, key, body, 
         elif kind == "page" and "original_edit" in payload:
             preview_kind = "original_edit"
         meter = TokenMeter("ppt", ids["p_user_id"], ids["p_request_id"], meter_data) if meter_data is not None else None
-        answer = yield from provider_events(endpoint, key, body, deadline, streaming, preview_kind, meter)
+        answer = yield from provider_events(endpoint, key, body, deadline, streaming, preview_kind, meter, input_tokens)
         usage = answer["usage"]
         if meter is not None and meter.limited and answer.get("finish_reason") == "length":
             raise BudgetExhausted(usage)
@@ -331,12 +356,15 @@ def create_ppt_blueprint(server):
             raise PptError("PPT_INPUT_INVALID", "请求来源不受支持。", 403)
         user = server.require_authenticated_user()
         server.enforce_rate_limit("ppt-submit", str(user.id), 30, 60)
-        if request.content_length and request.content_length > 512_000:
-            raise PptError("PPT_INPUT_INVALID", "请求过大，请减少参考资料。", 413)
+        body_size = request.content_length if request.content_length is not None else len(request.get_data())
+        if body_size > CLAUDE_REQUEST_BYTES:
+            raise PptError("PPT_INPUT_INVALID", "PPT 请求超过 4.3 MB，请减少参考资料或对话历史。", 413)
         try:
             data = request.get_json(silent=True)
         except (RecursionError, ValueError):
             data = None
+        if body_size > MAX_REQUEST_BYTES and (not isinstance(data, dict) or data.get("model") != CLAUDE_MODEL):
+            raise PptError("PPT_INPUT_INVALID", "请求过大，请减少参考资料。", 413)
         if not isinstance(data, dict):
             raise PptError("PPT_INPUT_INVALID")
         streaming = request.accept_mimetypes["application/x-ndjson"] > 0 and (

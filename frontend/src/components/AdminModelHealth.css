@@ -197,3 +197,23 @@
   .mh-legend i { width: .5rem; height: .5rem; }
   .mh-guide { margin-bottom: .25rem; }
 }
+
+:root[data-theme="light"] {
+  :is(.mh-panel [data-status="down"], .mh-paused, .mh-button[data-action="pause"]) { color: var(--color-error); }
+  .mh-panel [data-status="unstable"] { color: var(--color-gold); }
+  .mh-panel [data-status="healthy"] { color: var(--color-success); }
+  .mh-panel [data-band="empty"] { background: var(--color-border-subtle); }
+  :is(.mh-toolbar [aria-pressed=true], .mh-overview dt svg, .mh-custom, .mh-links button:hover, .mh-links button[aria-expanded=true], .mh-idle summary:hover) { color: var(--color-accent); }
+  :is(.mh-overview > div, .mh-card, .mh-detail) { background: var(--color-bg-tertiary); border-color: var(--color-border-subtle); }
+  :is(.mh-overview dt, .mh-links button) { color: var(--color-text-secondary); }
+  :is(.mh-overview dd span, .mh-overview small, .mh-links, .mh-legend, .mh-guide, .mh-change time, .mh-info, .mh-timing dt, .mh-failures dt) { color: var(--color-text-muted); }
+  .mh-card:is(:hover, :focus-within) { background: var(--color-bg-hover); border-color: var(--color-border-default); }
+  .mh-card[data-open=true] { background: var(--color-accent-dim); border-color: var(--color-accent); }
+  :is(.mh-links b, .mh-kind) { color: var(--color-accent); background: var(--color-accent-dim); }
+  .mh-kind[data-type=video] { color: #ab4504; background: #ffe8d9; }
+  .mh-kind[data-type=text] { color: #6845b6; background: #ede7ff; }
+  .mh-kind:is([data-type=music], [data-type=audio]) { color: #ad275f; background: #ffe9f3; }
+  .mh-strip i[data-selected=true] { outline-color: var(--color-text-primary); }
+  .mh-tooltip { background: var(--color-bg-secondary); border-color: var(--color-border-default); box-shadow: var(--pf-shadow); }
+  .mh-dialog::backdrop { background: var(--pf-overlay); }
+}

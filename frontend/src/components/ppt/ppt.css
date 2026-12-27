@@ -235,3 +235,22 @@
 .ppt-field-tools, .ppt-action-with-skill { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .ppt-field-tools { justify-content: space-between; }
 .ppt-chat-compose > div { flex-wrap: wrap; }
+
+/* Only the empty-state illustration and controls follow the theme, never the slide data. */
+:root[data-theme="light"] .ppt-workspace {
+  --ppt-highlight: var(--color-accent);
+  --ppt-action: var(--color-accent);
+  --ppt-tint: var(--color-accent-dim);
+}
+:root[data-theme="light"] .ppt-primary:not(:disabled):hover { background: var(--color-accent-hover); }
+:root[data-theme="light"] .ppt-workspace :is(input,textarea)::placeholder { color: var(--color-text-muted); }
+:root[data-theme="light"] .ppt-cover {
+  background: var(--color-bg-secondary);
+  border-color: var(--color-border-default);
+  box-shadow: 0 8px 20px #30548921;
+}
+:root[data-theme="light"] .ppt-cover-lines i:not(:first-child) { background: #96adcc; }
+:root[data-theme="light"] .ppt-cover-arc::after { border-color: #749fee; outline-color: #bdd5fd; }
+:root[data-theme="light"] :is(.ppt-alert,.ppt-page-error,.ppt-page-delete) { color: var(--color-error); }
+:root[data-theme="light"] .ppt-page-delete { background: #fff1f1; border-color: #eab3b3; }
+:root[data-theme="light"] .ppt-page-dialog::backdrop { background: var(--pf-overlay); }

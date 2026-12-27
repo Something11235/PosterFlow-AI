@@ -96,6 +96,16 @@
 .chat-file-icon.type-pdf { color:#ffaca5; background:#4b2a32; }
 .chat-file-icon.type-py { color:#fcd287; background:#463721; }
 .chat-file-icon.type-html { color:#83dcc4; background:#183e3c; }
+.chat-file-icon:is(.type-xlsx,.type-csv,.type-tsv) { color:#72e6b8; background:#143d34; }
+.chat-file-icon.type-pptx { color:#ffb68d; background:#502d25; }
+.chat-file-preview { margin:6px 0 12px; max-height:340px; overflow:auto; border:1px solid var(--chat-line); border-radius:12px; font-size:14px; }
+.chat-file-preview section { padding:14px; overflow-wrap:anywhere; }
+.chat-file-preview section + section { border-top:1px solid var(--chat-line); }
+.chat-file-preview ul { margin:6px 0 0; list-style:disc; padding-left:20px; }
+.chat-table-scroll { overflow:auto; margin-top:8px; }
+.chat-table-scroll table { border-collapse:collapse; width:100%; }
+.chat-table-scroll td { border:1px solid var(--chat-line); padding:5px 9px; white-space:pre; }
+.chat-table-scroll tr:first-child { font-weight:600; background:#5288d71a; }
 .chat-file button:first-of-type { flex:1; min-width:0; flex-direction:column; align-items:flex-start; gap:3px; padding:5px; }
 .chat-file button span { max-width:100%; font-size:15px; font-weight:600; color:#eff5ff; }
 .chat-file button small { font-size:12px; }
@@ -133,7 +143,6 @@
 @media(max-width:720px) {
   .ai-chat header > .chat-header-action { width:36px; justify-content:center; }
   .ai-chat .chat-header-action span { display:none; }
-  .chat-composer .chat-own-format { grid-column:2 / 4; }
   .ai-chat aside { top:56px; }
 }
 @media(max-width:370px) {
@@ -141,4 +150,50 @@
   .ai-chat header .pf-service-button { padding-inline:7px; gap:5px; font-size:12px; }
   .ai-chat header { padding-inline:7px; }
   .ai-chat aside { padding:9px; }
+}
+
+:root[data-theme="light"] .ai-chat {
+  --chat-line: var(--color-border-subtle);
+  background: radial-gradient(ellipse at 50% 42%, #e6efff, transparent 62%), var(--color-bg-primary);
+  color: var(--color-text-primary);
+
+  header { background: var(--color-bg-secondary); border-color: var(--chat-line); }
+  h1 svg { color: var(--color-accent); }
+  .chat-symbol svg { color: var(--color-accent); fill: var(--color-accent); }
+  .chat-symbol i { background: white; box-shadow: 9px 0 white, -9px 0 white; }
+  .chat-welcome p, small, details, aside p, .chat-code-head span { color: var(--color-text-muted); }
+  .chat-header-action, aside button, .chat-code-head button, .chat-actions > button, .chat-attachment-list button, select { color: var(--color-text-secondary); }
+  .chat-header-action, select, .chat-attachment-list button, .chat-composer > button { background: var(--color-bg-tertiary); }
+  .chat-question, .chat-code-head { background: var(--color-bg-hover); }
+  .chat-code pre, aside .chat-export-actions { background: var(--color-bg-secondary); }
+  aside, .chat-composer {
+    background: var(--color-bg-secondary);
+    border-color: var(--color-border-default);
+    box-shadow: 0 8px 28px #23477e10, 0 2px 6px #23477e08;
+  }
+  .chat-body.empty { width: min(98%, 842px); padding-inline: clamp(8px, 2vw, 16px); }
+  .chat-composer:focus-within { border-color: var(--color-accent); box-shadow: 0 0 0 3px #235dd314, 0 8px 28px #23477e10; }
+  .chat-composer textarea::placeholder { color: var(--color-text-muted); }
+  .chat-file, .chat-image-list img, .chat-image-list button {
+    border-color: var(--color-border-default);
+    background: var(--color-bg-tertiary);
+    color: var(--color-text-primary);
+  }
+  .chat-file button span { color: var(--color-text-primary); }
+  .chat-file-icon, .chat-file button:last-child, .chat-actions .chat-own-model,
+  .chat-header-action[aria-expanded=true], .chat-missing-images button, .chat-run button, .chat-actions .chat-resume {
+    background: var(--color-accent-dim);
+    color: var(--color-accent);
+    border-color: #b3ccfa;
+  }
+  .chat-file-icon.type-pdf { color: var(--color-error); background: #ffedeb; }
+  .chat-file-icon.type-py { color: var(--color-gold); background: #fff3d9; }
+  .chat-file-icon.type-html { color: var(--color-mint); background: #dff7f2; }
+  .chat-file-icon:is(.type-xlsx,.type-csv,.type-tsv) { color:#09674b; background:#dbf5e9; }
+  .chat-file-icon.type-pptx { color:#a63b18; background:#ffede3; }
+  .chat-body > p, .chat-log p[role=status], .chat-missing-images, .chat-attachments p, .chat-files p { color: var(--color-gold); }
+  .chat-history-option input { accent-color: var(--color-accent); }
+  button:hover:not(:disabled), select:hover, .chat-history-option:hover { background: var(--color-bg-hover); color: var(--color-text-primary); }
+  .chat-actions .chat-submit, button.chat-primary { background: var(--color-accent); color: white; }
+  .chat-submit:hover:not(:disabled), button.chat-primary:hover:not(:disabled) { background: var(--color-accent-hover); color: white; }
 }

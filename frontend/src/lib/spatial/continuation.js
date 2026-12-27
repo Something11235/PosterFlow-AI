@@ -21,9 +21,10 @@ export function continuationStatus(draft,result,start) {
 }
 
 async function readSegment(options,rid,body,checkpoint) {
-  const {headers,receiving,active,delay=wait}=options;
+  const {headers,receiving,active,delay=wait,run}=options;
+  const request=run?run.request.bind(run,chatRequest):chatRequest;
   try {
-    return await chatRequest(headers,rid,body,receiving,undefined,checkpoint,options.onStudioDelta);
+    return await request(headers,rid,body,receiving,undefined,checkpoint,options.onStudioDelta);
   } catch (error) {
     if (error.rejected && (body || error.code==='AI_CHAT_NOT_FOUND')) {
       return {status:'failed',message:error.message,error_code:error.code};
@@ -36,7 +37,7 @@ async function readSegment(options,rid,body,checkpoint) {
     if (!active()) break;
     await delay(ms);
     if (!active()) break;
-    const result=await chatRequest(headers,rid,null).catch(()=>null);
+    const result=await request(headers,rid,null).catch(()=>null);
     if (result && result.status!=='processing') return result;
   }
   return null;
@@ -52,10 +53,11 @@ export async function generateSegments(options) {
     const rid=crypto.randomUUID();
     const request=await prepareStudioRequest(options,draft,rid);
     if (request.pause) return {pause:request.pause};
-    if (!active()) return {pause:'stopped'};
+    if (!active() || (options.run && stopped())) return {pause:'stopped'};
     body=request.body;
-    try { draft=await book.prepareGeneration(rid,hasAttachments,draft); }
+    try { draft=await book.prepareGeneration(rid,hasAttachments,draft,options.run?.round>1); }
     catch { return {pause:'start'}; }
+    if (!draft)return {pause:'stale'};
   }
   while (active()) {
     const rid=draft.pending;
@@ -65,7 +67,10 @@ export async function generateSegments(options) {
       draft=await book.recordCheckpoint(draft,rid,source);
       if (active() && checkpointOf(draft)) receiving();
     }
+    if(options.run && body)options.onRequest?.(rid);
     const result=await readSegment(options,rid,body,checkpoint);
+    if(options.run && body)options.onRequest?.(null);
+    if(options.run)options.progress?.({spent:options.run.spent});
     if (!result || (result.request_id && result.request_id!==rid) ||
         (result.status==='failed' && result.billing?.status==='held')) return {draft,pause:'unknown'};
     if (!sources && Array.isArray(result.sources) && result.sources.length) sources=result.sources;
@@ -76,7 +81,7 @@ export async function generateSegments(options) {
     if (query || !active()) return {draft,result};
     const pause=continuationStatus(draft,result,start);
     if (pause!=='next') return {draft,result,pause};
-    if (stopped()) return {draft,result,pause:'stopped'};
+    if (stopped() || options.run?.reason) return {draft,result,pause:'stopped'};
     try {
       const nextId=await continuationId(rid);
       const request=await prepareStudioRequest({...options,search:undefined},draft,nextId);

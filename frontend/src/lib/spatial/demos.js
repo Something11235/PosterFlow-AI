@@ -82,7 +82,7 @@ export function editDraft(kind,draft,values) {
       ? JSON.stringify(values.project)!==JSON.stringify(draft.project)
       : values[key]!==draft[key]);
     if (!changed.length) return draft;
-    if (changed.some(key=>key!=='modify' && key!=='effort')) {
+    if (changed.some(key=>key!=='modify' && key!=='effort' && key!=='model')) {
       return {...draft,id:crypto.randomUUID(),title:draft.title+' · 副本',...values,updated:Date.now()};
     }
   }

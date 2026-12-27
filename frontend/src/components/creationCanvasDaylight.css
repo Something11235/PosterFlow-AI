@@ -1,0 +1,122 @@
+/* Shared tones for node views, the storyboard and the workbench. Dialogs can render outside .cc-workspace. */
+:root[data-theme="light"] {
+  .cc-workspace {
+    --cc-panel:var(--color-bg-secondary);
+    --cc-line:var(--color-border-subtle);
+    --cc-muted:var(--color-text-muted);
+    --studio-surface:var(--color-bg-primary);
+    --studio-raised:var(--color-bg-secondary);
+    --studio-line:var(--color-border-subtle);
+    --studio-ink:var(--color-text-primary);
+    --studio-hint:var(--color-text-muted);
+    --studio-blue:var(--color-accent);
+    --studio-shadow:0 5px 18px #20396116, 0 1px 3px #2039610d;
+  }
+  .studio-app:has(.cc-workspace) .studio-nav, .cc-toolbar, .cc-board-bottom, .cc-list-ports,
+  .cc-param-strip, .cc-node-model, .cc-node-footer { border-color:var(--color-border-subtle); }
+  .cc-project-bar, .cc-navigation { background:var(--color-bg-secondary); border-color:var(--color-border-subtle); }
+  .cc-heading-icon, .cc-tour-trigger, .cc-connect-hint, .cc-menu button svg, .cw-template-form h3 { color:var(--color-accent); }
+  .cc-graph, .cc-view-buttons { background:var(--color-bg-primary); border-color:var(--color-border-subtle); }
+  .cc-board { background-color:#edf3fa; background-image:radial-gradient(circle at 1px 1px, #b5c7de .8px, transparent 1px); }
+  .cc-workspace-modes button:not([aria-pressed=true]):not(:hover), .cc-heading button,
+  .cc-count, .cc-count span, .cc-node-model, .cc-node-footer, .cc-more, .cc-param-more, .cc-param-strip .cc-param-field,
+  .cc-list-ports, .cc-help, .cc-empty, .cc-loading, .cc-placeholder span, .cc-saved { color:var(--color-text-muted); }
+  .cc-saved svg, .cs-select-shot>svg, .cf-voice { color:var(--color-mint); }
+  .cc-saved:has(.lucide-x), .cc-saved .lucide-x, .cc-menu .cc-danger, .cc-export-error, .cw-template-form p[role=alert],
+  .cs-remove-confirm button:last-child, .cs-error, .cl-workbench .cl-drop:hover { color:var(--color-error); }
+  .cc-notice, .cc-project-actions .cc-export-trigger, .cc-view-buttons button[aria-pressed=true],
+  .cc-dock button:is(:hover,[aria-pressed=true]), .cc-navigation button:is(:hover,[aria-pressed=true]),
+  .cc-context-menu button[aria-pressed=true] {
+    background:var(--color-accent-dim); color:var(--color-accent); border-color:#b6cdf7;
+  }
+  .cc-tool-button, .cc-list-ports .cc-port, .cc-view-buttons button, .cc-dock button,
+  .cc-navigation :is(button,span), .cc-connect-hint button, .cc-node-footer button { color:var(--color-text-secondary); border-color:var(--color-border-default); }
+  .cc-templates-trigger { color:var(--color-accent); }
+  .cc-add-menu svg, .cc-context-menu svg[style] { filter:brightness(.65); }
+  .cc-navigation i { background:var(--color-border-subtle); }
+  .cc-tool-button:hover, .cc-menu button:hover, .cc-more:hover, .cc-param-more:hover, .cc-backup-link:hover,
+  .cc-project-list button:hover, .cw-template-option:hover { color:var(--color-accent); background:var(--color-bg-hover); }
+  :is(.cc-workspace,.cc-menu,.cs-workbench) :focus-visible { outline-color:var(--color-accent); }
+  @container canvas-workspace (min-width:800px) {
+    .cc-graph[data-layout=canvas] :is(.cc-toolbar-set,.cc-navigation,.cc-help,.cc-connect-hint) {
+      background:var(--color-bg-secondary); border-color:var(--color-border-subtle);
+    }
+  }
+
+  /* Keep node types distinct and legible on paper, including the list layout. */
+  .cc-node {
+    --node-ink:color-mix(in oklch, var(--cc-node-color) 58%, #071531);
+    background:var(--color-bg-secondary); color:var(--color-text-primary);
+    border-color:var(--color-border-default); box-shadow:var(--studio-shadow);
+  }
+  .cc-node.cc-selected { border-color:var(--studio-blue); box-shadow:0 0 0 2px #235dd326, var(--studio-shadow); }
+  .cc-node-header h3 { color:var(--studio-ink); }
+  .cc-node-icon, .cc-placeholder svg, .cc-node-footer .cc-run { color:var(--node-ink); }
+  .cc-node-contents, .cc-node-contents :is(.cc-placeholder,textarea), .cc-param-strip :is(select,input),
+  .cc-list-ports .cc-port { background:var(--color-bg-tertiary); color:var(--color-text-secondary); }
+  .cc-node-contents textarea { color:var(--studio-ink); }
+  .cc-node-contents .cc-ref-upload { background:#edf9f5; color:var(--color-mint); border-color:#85bfae; }
+  .cc-node-contents .cc-ref-upload:hover { background:var(--color-mint-dim); }
+  .cc-wires path { stroke:#426fb3; }
+  .cc-board .cc-port:not(.cc-armed) i, .cc-port i { border-color:#4476c9; background:white; box-shadow:0 0 0 2px white; }
+  .cc-port.cc-armed i, .cc-board .cc-out:not(.cc-armed) i { background:var(--studio-blue); }
+  .cc-port.cc-available i, .cc-port.cc-armed i, .cc-port:hover i { outline-color:#235dd35c; }
+  .cc-node-player audio, .cc-dialog { color-scheme:light; }
+  .cc-node:is(.cc-kind-image,.cc-kind-video) .cc-run:not(:disabled), .cc-add, .cc-primary,
+  .cs-workbench .cs-accent, .cf-workbench .cf-primary {
+    background:var(--color-accent); border-color:var(--color-accent); color:white;
+  }
+  .cc-node:is(.cc-kind-image,.cc-kind-video) .cc-run:not(:disabled):hover, .cc-add:hover, .cc-primary:hover,
+  .cs-workbench .cs-accent:hover:not(:disabled), .cf-workbench .cf-primary:hover {
+    background:var(--color-accent-hover);
+  }
+
+  .cc-dialog, .cc-menu {
+    background:var(--color-bg-secondary); color:var(--color-text-primary);
+    border-color:var(--color-border-subtle); box-shadow:var(--pf-shadow);
+  }
+  .cc-dialog::backdrop, .cc-dialog-scrim { background:var(--pf-overlay); }
+  .cc-dialog p, .cc-menu button, .cc-backup-link, .cc-dialog form label, .cc-param-grid label, .cc-prompt-writer label,
+  .cc-writer-options label, .cc-subtitle-preview { color:var(--color-text-secondary); }
+  .cc-context-menu h3, .cc-dialog small, .cc-workspace :is(input,textarea)::placeholder { color:var(--color-text-muted); }
+  .cc-menu-heading, .cc-context-menu section + section, .cc-export-list label, .cc-project-list button,
+  .cc-param-dialog .cc-param-support, .cc-audio-dialog footer { border-color:var(--color-border-subtle); }
+  .cc-dialog :is(input:not([type=checkbox]),textarea,select), .cc-audio-inputs, .cc-audio-receipt, .cc-audio-output,
+  .cc-audio-dialog > header, .cw-template-option {
+    color:var(--color-text-primary); background:var(--color-bg-tertiary); border-color:var(--color-border-default);
+  }
+  .cc-track-label, .cf-music { color:#6741ae; }
+
+  .cs-workbench {
+    --cs-field:var(--color-bg-tertiary);
+    --cs-line:var(--color-border-subtle);
+    --cs-ink:var(--color-text-primary);
+    --cs-muted:var(--color-text-muted);
+    --cs-blue:var(--color-accent);
+    background:var(--color-bg-primary);
+  }
+  .cs-titlebar, .cs-script, .cs-list-panel, .cs-detail-panel, .cs-template-flow, .cs-generate-bar {
+    background:var(--color-bg-secondary); border-color:var(--color-border-subtle);
+  }
+  .cs-field>span, .cs-empty-edit>h3, .cs-shot-quote b, .cs-generate-bar strong,
+  .cs-proposal :is(li p,summary), .cs-reviewed-prompt { color:var(--color-text-secondary); }
+  .cs-number, .cs-empty-edit>svg { color:var(--cs-muted); }
+  .cs-workbench input[type=checkbox] { accent-color:var(--cs-blue); }
+  .cs-field :is(input,select,textarea), .cs-kind-fields .cc-param-strip :is(input,select), .cs-split-settings select { border-color:var(--color-border-default); }
+  .cs-refs, .cs-stages, .cs-stages>div+div, .cs-template-start, .cs-review li, .cs-shot-list li { border-color:var(--color-border-subtle); }
+  .cs-mode, .cs-kind-fields .cc-param-more, .cs-list-panel header button, .cs-empty-edit button, .cs-proposal footer button:first-child,
+  .cs-assist-actions button, .cs-shot-actions button, .cs-review footer button:first-child, .cs-template-heading button,
+  .cs-template-start button:not(.cs-accent), .cs-stages button, .cl-workbench .cl-new {
+    background:var(--color-bg-tertiary); color:var(--color-text-secondary); border-color:var(--color-border-default);
+  }
+  .cs-symbol, .cs-proposal, .cs-mode [aria-pressed=true], .cs-shot-list .cs-active-shot,
+  .cl-collection nav button[aria-pressed=true], .cl-workbench :is(.cl-card,.cl-folders button,.cl-view-controls button)[aria-pressed=true],
+  .cl-detail-head .cl-primary-mark {
+    background:var(--color-accent-dim); border-color:#a7c2f4; color:var(--color-accent);
+  }
+  .cs-active-shot .cs-number, .cl-folders button svg, .cl-search > svg { color:var(--color-accent); }
+  .cs-shot-list .cs-retry-shot { color:var(--color-gold); background:var(--color-gold-dim); border-color:#eacb8d; }
+  .cl-workbench .cl-detail { background:var(--color-bg-secondary); }
+  .cf-viewer:not(:has(video)), .cl-card .cl-placeholder, .cf-audio-row { background:var(--color-bg-primary); }
+  .cf-playhead i, .cf-playhead i::before { background:var(--color-accent); box-shadow:none; }
+}

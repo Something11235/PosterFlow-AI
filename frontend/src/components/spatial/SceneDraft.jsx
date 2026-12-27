@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {CheckCircle2,Download,TriangleAlert} from 'lucide-react';
 import {sourceProject} from '../../lib/spatial/free';
+import {studioModel} from '../../lib/spatial/generation';
 import {downloadBlob,newProject} from '../../lib/spatial/projects';
 import {Sheet} from './Ui';
 
@@ -32,7 +33,7 @@ export default function SceneDraft({source,draft,book,notify,onClose}) {
   function recover(){
     if(!result?.ok || result.code!==code || book.save!=='saved')return;
     const entry=newProject('3d',draft.title.slice(0,27)+' · 恢复副本',sourceProject('3d',code),draft.source);
-    book.open({...entry,prompt:draft.prompt,effort:draft.effort,modify:true});
+    book.open({...entry,prompt:draft.prompt,model:studioModel(draft),effort:draft.effort,modify:true});
     onClose();
     notify('已打开恢复副本，原草稿仍在「我的项目」。');
   }

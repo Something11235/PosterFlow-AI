@@ -123,8 +123,8 @@ class MuseVideoRouteTests(unittest.TestCase):
         self.refs.verify.return_value = self.ref
         self.accepted = response(data=json.dumps({'code': 200, 'data': [{'task_id': TASK}]}).encode())
 
-    def test_config_lists_muse_first_and_platform_sends_one_scoped_operation(self):
-        self.assertEqual(self.client.get('/api/video/config').json['models'][0], muse.MODEL)
+    def test_config_lists_muse_after_seedance26_and_platform_sends_one_scoped_operation(self):
+        self.assertEqual(self.client.get('/api/video/config').json['models'][:3], ['seedance-2-6', 'seedance-2-6-flash', muse.MODEL])
         self.input.update(parameters=parameters(generation_type='frame'), references=[{'receipt': 'sample'}])
         with patch.object(provider.requests, 'request', return_value=self.accepted) as send:
             res = self.client.post('/api/video/generations', json=self.input)

@@ -3,12 +3,22 @@ import test from 'node:test';
 import { BUILTIN_CHARACTERS, DEFAULT_TAVERN_PERSONA, DEFAULT_TAVERN_MEMORY, DEFAULT_TAVERN_LORE_ENTRIES,
   createTavernSession, tavernStateBytes, TAVERN_MAX_REPLY_CHARS, parseCharacterFile, exportCharacter,
   normalizeCharacter, buildTavernMessages } from '../src/lib/tavern.js';
-import { loadTavernState, normalizeTavernState, saveTavernState } from '../src/lib/tavernStorage.js';
+import { loadTavernState, localTavernFavorites, normalizeTavernState, saveTavernState } from '../src/lib/tavernStorage.js';
 import { createReplyVariant } from '../src/lib/tavernConversation.js';
 import legacyOpenings from '../src/lib/tavernCards/legacyEnglishOpenings.json' with { type: 'json' };
 
 const QUOTA = 20 * 1024 * 1024;
 const LEGACY_REPLY_CHARS = 65536;
+
+test('local favorite backups include only available characters and do not remove remote private favorites', () => {
+  const builtin = BUILTIN_CHARACTERS[0].id;
+  const account = new Set([builtin, 'local-private', 'remote-private']);
+  const local = [{ id: 'local-private', name: 'Private name', description: 'Private history' }];
+  assert.deepEqual(localTavernFavorites(local, account), [builtin, 'local-private']);
+  assert.deepEqual(localTavernFavorites([], account), [builtin]);
+  assert.deepEqual(localTavernFavorites([{ id: 'remote-private' }], account), [builtin, 'remote-private']);
+  assert.deepEqual([...account], [builtin, 'local-private', 'remote-private']);
+});
 
 test('only the untouched English preset text is localized, once, without changing messages or accounting', async t => {
   const sessions = [];

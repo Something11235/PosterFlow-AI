@@ -15,7 +15,7 @@ begin
   assert private.quote_tavern_credits(astra,counts||'{"cache_write_tokens":650}') is null;
   assert private.quote_tavern_credits(astra,counts||'{"input_tokens":272000,"total_tokens":272100,"cache_write_tokens":200}')=6.5321;
   assert private.quote_tavern_credits(astra,counts||'{"input_tokens":272001,"total_tokens":272101,"cache_write_tokens":200}')=13.0583;
-  -- Past quotes stay reproducible, but no new Astra hold or switch is allowed.
+  -- The legacy fixed-hold RPC still rejects new Astra holds or switches.
   job:=public.begin_tavern_request_with_input(uid,rid,fp,astra,'chat',1,'test');
   assert job->>'code'='TAVERN_INPUT_INVALID';
   assert (select balance=10 from public.credit_accounts where user_id=uid);

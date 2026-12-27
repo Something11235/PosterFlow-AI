@@ -132,7 +132,9 @@ class HealthTest(unittest.TestCase):
                              side_effect=canvas_ai.TavernError("TAVERN_MODEL_TIMEOUT", "timeout", 504)) as submit:
             attempts, result, _, cause = canvas_ai.generate_text("storyboard", {}, "endpoint", "key",
                                                                  [], 80, time.monotonic() + 10)
-            self.assertEqual(len(attempts), 1)
-            self.assertEqual(submit.call_count, 1)
+            self.assertEqual([a["model"] for a in attempts], list(canvas_ai.MODEL_ORDER))
+            self.assertEqual(attempts[1]["outcome"], "unavailable")
+            self.assertEqual([c.args[2]["model"] for c in submit.call_args_list],
+                             [m for i, m in enumerate(canvas_ai.MODEL_ORDER) if i != 1])
             self.assertIsNone(result)
             self.assertEqual(cause, "CANVAS_AI_RESULT_UNAVAILABLE")

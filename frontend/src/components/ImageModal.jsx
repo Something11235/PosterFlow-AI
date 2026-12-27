@@ -43,7 +43,7 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
     <div role="dialog" aria-modal="true" aria-label="原图预览" className="fixed inset-0 z-50 flex flex-col bg-black/82 backdrop-blur-sm animate-fade-in">
       <div className="flex items-center justify-between gap-3 border-b border-white/10 bg-bg-primary/72 px-4 py-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold text-white">{filename.endsWith("_svg.png") ? "分层 SVG · PNG 预览" : "原图预览"}</p>
+          <p className="text-sm font-semibold text-text-primary">{filename.endsWith("_svg.png") ? "分层 SVG · PNG 预览" : "原图预览"}</p>
           <p className="mt-0.5 truncate text-xs text-text-muted">{filename}</p>
         </div>
         <div className="flex max-w-[70%] shrink-0 items-center gap-2">
@@ -51,7 +51,7 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
         <button
           type="button"
           onClick={onClose}
-          className="flex min-h-10 min-w-10 items-center justify-center rounded-md text-text-secondary transition hover:bg-white/10 hover:text-white"
+          className="flex min-h-10 min-w-10 items-center justify-center rounded-md text-text-secondary transition hover:bg-bg-hover hover:text-text-primary"
           aria-label="关闭预览"
         >
           <X size={20} />

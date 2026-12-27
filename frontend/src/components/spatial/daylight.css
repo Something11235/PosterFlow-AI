@@ -1,0 +1,116 @@
+/* The editor follows the app palette. Keep user scenes, game frames and their overlays independent. */
+:root[data-theme="light"] {
+  :is(.pfsp, .pfsp-sheet, .pfsp-public) {
+    --sp-text: var(--color-text-primary);
+    --sp-soft: var(--color-text-secondary);
+    --sp-dim: var(--color-text-muted);
+    --sp-accent: var(--color-accent);
+    --sp-border: var(--color-border-subtle);
+    --sp-panel: var(--color-bg-secondary);
+    --sp-well: var(--color-bg-tertiary);
+    --sp-control: var(--color-bg-primary);
+    color-scheme: light;
+  }
+
+  .pfsp-header { background:var(--sp-panel); }
+  .pfsp-title::after { background:var(--sp-border); }
+  .pfsp-sidebar, .pfsp-sheet, .pfsp-header-actions button, .pfsp-files button { border-color:var(--sp-border); }
+  .pfsp-demo-alert { box-shadow:0 0 0 2px var(--sp-panel); }
+  .pfsp-save svg, .pfsp-draft-check .is-valid, .pfsp-vector label:nth-child(2) span { color:var(--color-success); }
+  .pfsp-header-actions button.pfsp-blender, .pfsp-warn { background:#fff4e8; border-color:#edcbae; color:#913e0b; }
+  .pfsp-header-actions button.pfsp-blender:hover:enabled { background:#ffe6ce; color:#803507; border-color:#da935d; }
+  :is(.pfsp-header-actions,.pfsp-files,.pfsp-export,.pfsp-type-group) button:hover:enabled { background:var(--color-bg-hover); }
+  .pfsp-tool:hover:enabled, .pfsp-tool[aria-pressed=true], .pfsp-angle:hover, .pfsp-segment button:hover {
+    color:var(--sp-accent); background:var(--color-accent-dim);
+  }
+  .pfsp-segment { background:var(--sp-control); border-color:var(--sp-border); }
+  .pfsp-segment button[aria-pressed=true] {
+    background:var(--sp-panel); color:var(--sp-accent); box-shadow:0 1px 4px #28497b1a, inset 0 0 0 1px #cedbf0;
+  }
+  .pfsp-content, .pfsp-file-list { scrollbar-color:var(--color-border-default) transparent; }
+  .pfsp-loading, .pfsp-fallback { color:var(--color-text-secondary); background:var(--color-bg-primary); }
+  .pfsp-free, .pfsp-blank-game, .pfsp-player, .pfsp-live {
+    background:radial-gradient(ellipse at center, #f9fbff, #e9f0fa 90%);
+  }
+  .pfsp-free::before, .pfsp-blank-game::before, .pfsp-live:not(.has-drawing) .pfsp-live-area::before {
+    background-image:radial-gradient(circle, #94aeda80 1px, transparent 1.4px);
+  }
+  .pfsp-toolgroup { background:#ffffffed; color:var(--sp-text); border-color:var(--sp-border); }
+  .pfsp-toolgroup b { background:var(--color-border-default); }
+  .pfsp-toolgroup .pfsp-tool { color:var(--sp-soft); }
+  .pfsp-palette button[aria-pressed=true] { outline-color:var(--sp-accent); }
+  .pfsp-palette button:hover { box-shadow:0 0 0 3px var(--color-accent-dim); }
+
+  :is(.pfsp,.pfsp-sheet,.pfsp-public) :is(input:not([type=color],[type=file],[type=range]),select),
+  .pfsp-composer, .pfsp-large-prompt, .pfsp-draft-check textarea, .pfsp-source-editor textarea, .pfsp-code {
+    background:var(--sp-well); border-color:var(--color-border-default); color:var(--sp-text);
+  }
+  :is(.pfsp,.pfsp-sheet,.pfsp-public) :is(input,select,textarea):focus,
+  :is(.pfsp-composer,.pfsp-code):focus-within { border-color:var(--sp-accent); }
+  .pfsp-ext-css, .pfsp-vector label:nth-child(3) span { color:var(--sp-accent); }
+  .pfsp-composer textarea { color:var(--sp-text); }
+  :is(.pfsp,.pfsp-sheet) :is(input,textarea)::placeholder { color:var(--sp-dim); }
+  .pfsp-attachments>span, .pfsp-checkpoint, .pfsp-file-action, .pfsp-sheet .pfsp-demo-shelf button:is(:hover,[aria-current=true]) {
+    background:var(--color-accent-dim); border-color:var(--color-border-default); color:var(--sp-soft);
+  }
+  .pfsp-idea-fill, .pfsp-check-actions button, .pfsp-brushes button, .pfsp-file-list button,
+  :is(.pfsp-file-buttons,.pfsp-file-action,.pfsp-source-editor,.pfsp-free-empty,.pfsp-blank-game) button:not(.pfsp-main) {
+    background:var(--sp-well); color:var(--sp-soft); border-color:var(--color-border-default);
+  }
+  .pfsp-idea-fill svg, .pfsp-example-play, .pfsp-sound .pfsp-inline button {
+    color:var(--sp-accent); border-color:var(--color-border-default); background:var(--color-accent-dim);
+  }
+  .pfsp-idea-fill:is([aria-pressed=true],:hover:enabled), .pfsp-brushes button:is([aria-pressed=true],:hover),
+  .pfsp-file-list button:is(:hover,[aria-pressed=true]), .pfsp-file-split:hover, .pfsp-example-play:hover,
+  :is(.pfsp-file-buttons,.pfsp-file-action,.pfsp-source-editor,.pfsp-free-empty,.pfsp-blank-game) button:not(.pfsp-main):hover:enabled {
+    color:var(--sp-accent); background:var(--color-bg-hover); border-color:var(--sp-accent);
+  }
+  .pfsp-part button:first-child, .pfsp-export button, .pfsp-type-group button, .pfsp-stats, .pfsp-file-bar>span { color:var(--sp-soft); }
+  .pfsp-error, .pfsp-danger, .pfsp-vector label span, .pfsp-ext-html { color:var(--color-error); }
+  .pfsp-draft-check .is-invalid, .pfsp-ext-js, .pfsp-stats span:nth-child(2) svg { color:var(--color-gold); }
+  .pfsp-brightness input { accent-color:var(--sp-accent); }
+  .pfsp-sheet, .pfbl { box-shadow:var(--pf-shadow); }
+  .pfsp-sheet::backdrop, .pfbl::backdrop { background:var(--pf-overlay); }
+  .pfsp-ended { color:white; }
+  .pfsp-file-list i, .pfsp-edit-dot { background:var(--color-gold); }
+  .pfsp-file-bar { background:var(--sp-control); border-color:var(--color-border-default); }
+  .pfsp-code pre { border-color:var(--sp-border); color:var(--sp-dim); }
+  .pfsp-code textarea, .pfsp-code textarea:focus-visible { color:var(--sp-text); scrollbar-color:var(--color-border-default) var(--sp-well); }
+  .pfsp-file-split { border-color:var(--sp-accent); }
+  .pfsp-brushes svg { background:#31445f; border-radius:3px; }
+  .pfsp-pad button { border-color:var(--color-border-default); }
+  :is(.pfsp,.pfsp-sheet,.pfsp-public) .pfsp-main, .pfsp-dock .pfsp-tool[aria-pressed=true],
+  .pfsp-sound .pfsp-inline button:is(:hover:enabled,[aria-pressed=true]) { background:var(--sp-accent); color:white; }
+  :is(.pfsp,.pfsp-sheet,.pfsp-public) .pfsp-main:hover:enabled { background:var(--color-accent-hover); }
+
+  /* Use the same high-contrast code colors while the live sketch is being drawn. */
+  .pfsp-live-part, .pfsp-live-file, .pfsp-live-feed-lines code:last-child { color:var(--sp-text); }
+  .pfsp-live-status, .pfsp-live-feed-lines i { color:var(--color-mint); }
+  .pfsp-live-status::before { background:currentColor; }
+  .pfsp-live-feed { background:var(--sp-panel); border-color:var(--sp-border); }
+  .pfsp-live:not(.is-3d) .pfsp-live-art { color:#d8e7fc; }
+  .pfsp-live-wait svg, .pfsp-live-feed-lines b { color:var(--sp-accent); }
+  .pfsp-live-scan { stroke:var(--sp-accent); }
+  .pfsp-live-feed-lines code { color:var(--sp-soft); }
+  .pfsp-live-feed-lines b.literal { color:var(--color-gold); }
+  .pfsp-live-feed-lines code:last-child>span::after { background:var(--sp-accent); }
+
+  .pfbl {
+    --bl-line:var(--color-border-subtle); --bl-muted:var(--color-text-muted); --bl-orange:#974310;
+    color-scheme:light; color:var(--color-text-primary); background:var(--color-bg-secondary); border-color:var(--bl-line);
+  }
+  .pfbl-top, .pfbl-tabs { background:var(--color-bg-tertiary); }
+  .pfbl-guide figure { color:white; }
+  .pfbl-guide li::before { background:var(--color-accent-dim); color:var(--color-accent); }
+  .pfbl-guide button, .pfbl .pfbl-welcome button {
+    background:var(--color-bg-secondary); border-color:var(--color-border-default); color:var(--color-text-secondary);
+  }
+  .pfbl-top button:hover, .pfbl-guide button:hover:enabled, .pfbl .pfbl-welcome button:hover {
+    color:var(--color-accent); background:var(--color-bg-hover);
+  }
+  .pfbl-guide a { color:white; }
+  .pfbl-guide a:hover { background:#813804; }
+  .pfbl-tabs button[aria-pressed=true], .pfbl-guide p[role=alert] { color:var(--bl-orange); }
+  .pfbl-guide details, .pfbl-welcome button svg:first-child { color:var(--color-accent); }
+  .pfbl-controls input { accent-color:var(--color-accent); }
+}

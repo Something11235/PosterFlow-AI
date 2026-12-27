@@ -41,3 +41,16 @@
   background: #192638;
   box-shadow: 0 4px 16px #0004;
 }
+
+:root[data-theme="light"] {
+  .chat-composer .chat-model[role="combobox"] { background: var(--color-bg-tertiary); }
+  [data-model-badge="hot"] { background: #fff0df; color: #a14204; }
+  [data-model-badge="new"] { background: #ffedf4; color: #ab174b; }
+  .model-status-healthy { color: var(--color-success); }
+  .model-status-down { color: var(--color-error); }
+  .model-status-unavailable { color: var(--color-gold); }
+  .model-status-tip {
+    color: var(--color-text-primary); background: var(--color-bg-secondary);
+    border-color: var(--color-border-default); box-shadow: var(--pf-shadow);
+  }
+}

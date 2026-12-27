@@ -53,7 +53,7 @@ function AudioSettings({connection,onChange,identity,config,canvas,onClose}) {
     {platform ? <ServiceSummary model={getAudioModel(connection.model||DEFAULT_AUDIO_MODEL)?.name} title={speech?'平台积分语音合成':'平台积分音频生成'}>
       <p className="pf-service-note">{speech?'按提交文本的计费字符数结算。':config?.platform_configured===false?'平台音频服务尚未配置。':'提交前显示预留积分，完成后按实际时长结算。'}</p>
     </ServiceSummary> : canUseKey ? <div className="pf-service-fields">
-      {speech && <p className="pf-service-login">语音合成仅支持平台积分。使用自己的 Key 将切换到音频生成。</p>}
+      {speech && <p className="pf-service-login">此处的 Key 用于音频生成。需要复刻声音，请回到语音合成，点击「自定义音色」。</p>}
       <ServiceKey label="音频 API Key" value={draft.key} onChange={key=>edit('key',key)}/>
       <label>音频生成接口地址<input type="url" spellCheck={false} autoComplete="off" value={draft.endpoint||''} placeholder="完整 HTTPS 接口地址"
         onChange={event=>edit('endpoint',event.target.value)}/></label>
@@ -64,6 +64,6 @@ function AudioSettings({connection,onChange,identity,config,canvas,onClose}) {
       <RememberService guest={identity==='guest'} checked={Boolean(draft.remember)} onChange={remember=>edit('remember',remember)} />
       {!connection.legacy&&previous&&<button type="button" className="pf-service-secondary" onClick={()=>save(previous)}>恢复旧版连接</button>}
       <small className="pf-service-note">{connection.legacy&&!dirty?'已沿用旧版连接，可继续查询原有任务。':'请使用兼容 Seed Audio 1.5 的生成接口。'}</small>
-    </div> : <p className="pf-service-login">语音合成仅支持平台积分，请切换到平台服务。</p>}
+    </div> : <p className="pf-service-login">系统音色合成使用平台积分。复刻声音可在「自定义音色」中填写豆包语音 Key。</p>}
   </ServiceDialog>;
 }

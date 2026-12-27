@@ -45,7 +45,7 @@ begin
   r:=public.begin_canvas_text_request(uid,canvas,astra,'prompt',fp,2000,1000);
   assert r->>'leader'='true' and (r#>>'{request,billing,reserved_credits}')::numeric=.05;
   assert (r#>>'{meter,rates,deepseek-v4.1-flash,output}')::numeric=110;
-  assert public.begin_tavern_request_with_bounds(uid,tavern,fp,astra,'chat',2000,1000,'test')->>'code'='TAVERN_INPUT_INVALID';
+  assert public.begin_tavern_request_with_bounds(uid,tavern,fp,'unknown','chat',2000,1000,'test')->>'code'='TAVERN_INPUT_INVALID';
   assert public.begin_tavern_request_with_bounds(uid,tavern,fp,flash,'chat',0,1000,'test')->>'code'='TAVERN_INPUT_INVALID';
   r:=public.begin_tavern_request_with_bounds(uid,tavern,fp,flash,'chat',2000,1000,'test');
   assert r->>'leader'='true' and (r#>>'{request,reserved_credits}')::numeric=.0496;

@@ -83,11 +83,80 @@ class TavernPlatformTests(unittest.TestCase):
                 self.assertFalse(self.client.get("/api/tavern/config").json["platform_configured"])
         self.submit.assert_not_called()
 
-    def test_retired_astra_cannot_reserve_or_contact_provider(self):
-        response = self.post({**self.body, "model": "gpt-6.3-astra"})
+    def test_claude_input_rejected_before_hold_including_assist(self):
+        with patch.dict(os.environ, {"PLATFORM_PPT_GPT_API_KEY": "synthetic-chat-key"}):
+            catalog = self.client.get("/api/tavern/config").json
+            claude = next(m for m in catalog["models"] if m["id"] == "claude-opus-5-6")
+            self.assertEqual(claude["input_token_limit"], 1_000_000)
+            with patch.object(platform, "count_tokens", return_value=1_000_000):
+                response = self.post({**self.body, "model": claude["id"], "kind": "assist"})
+                self.assertEqual(response.status_code, 413)
+        self.store.begin.assert_not_called()
+        self.submit.assert_not_called()
+
+    def test_unknown_model_cannot_reserve_or_contact_provider(self):
+        response = self.post({**self.body, "model": "unknown-model"})
         self.assertEqual(response.json["code"], "TAVERN_INVALID_MODEL")
         self.store.begin.assert_not_called()
         self.submit.assert_not_called()
+
+    def test_chat_models_default_to_deepseek_and_use_the_chat_key_for_gpt(self):
+        others = ["gpt-6.3-astra", "gpt-6.2-sol", "claude-opus-5-6"]
+        with patch.dict(os.environ, {"PLATFORM_PPT_GPT_API_KEY": "synthetic-chat-key"}):
+            response = self.client.get("/api/tavern/config")
+            self.assertNotIn("synthetic-chat-key", response.text)
+            self.assertEqual(response.json["model"], tavern.DEFAULT_MODEL)
+            self.assertEqual([m["id"] for m in response.json["models"]], [*others, tavern.DEFAULT_MODEL])
+            for row in response.json["models"][:-1]:
+                self.assertEqual(row["output_limit"], 128000)
+                self.assertEqual(row["pricing"]["model"], row["id"])
+                self.assertIn("cache_write", row["pricing"]["rates"])
+                self.assertFalse(row["supports_temperature"])
+                for kind in ("chat", "summary", "assist"):
+                    response = self.post({**self.body, "model": row["id"], "kind": kind})
+                    self.assertTrue(response.json["success"])
+                    self.assertEqual(self.store.begin.call_args.args[3]["model"], row["id"])
+                    _, service_key, params = self.submit.call_args.args
+                    self.assertEqual(service_key, "synthetic-chat-key")
+                    self.assertEqual(params["model"], row["id"])
+                    self.assertNotIn("temperature", params)
+                self.assertEqual(self.post({**self.body, "model": row["id"], "max_tokens": 128001}).status_code, 400)
+        self.assertEqual(self.post({**self.body, "model": others[0]}).status_code, 503)
+        self.assertTrue(self.post({k: v for k, v in self.body.items() if k != "model"}).json["success"])
+        self.assertEqual(self.submit.call_args.args[2]["model"], tavern.DEFAULT_MODEL)
+
+    def test_zero_delivery_gateway_failure_refunds_only_once_and_only_after_confirmation(self):
+        self.store.begin.return_value["meter"] = {"test": True}
+        code = "TAVERN_UPSTREAM_HTTP_502"
+        failure = tavern.TavernError(code, "上游异常", 502, uncertain=True)
+        failure.no_delivery = True
+        refunded = {**self.record, "status": "failed", "billing_status": "refunded", "charged_credits": "0"}
+        self.store.apply.return_value = {"request": refunded}
+        with patch.object(platform, "TokenMeter"), patch.object(tavern, "stream_chat", side_effect=failure) as stream:
+            response = self.post()
+            self.assertEqual(response.json["billing"]["status"], "refunded")
+            self.assertFalse(response.json["submission_unknown"])
+            self.assertIn("已退回", response.json["error"])
+            self.store.apply.assert_called_once_with(OWNER, REQUEST, "rejected", error_code=code)
+            self.store.begin.return_value = {"ok": True, "leader": False, "request": refunded}
+            self.assertEqual(self.post().status_code, 409)
+            stream.assert_called_once()
+            self.store.apply.assert_called_once()
+            self.store.begin.return_value["leader"] = True
+            self.store.begin.return_value.update(request=self.record, meter={})
+            self.store.apply.side_effect = SupabaseError("SUPABASE_UNAVAILABLE", "timeout")
+            self.assertTrue(self.post().json["submission_unknown"])
+
+    def test_gateway_usage_wins_over_a_no_delivery_marker(self):
+        self.store.begin.return_value["meter"] = {"test": True}
+        failure = tavern.TavernError("TAVERN_UPSTREAM_HTTP_503", "异常", 502, True)
+        failure.no_delivery = True
+        failure.usage = USAGE
+        with patch.object(platform, "TokenMeter"), patch.object(tavern, "stream_chat", side_effect=failure):
+            response = self.post()
+        self.assertEqual(response.json["billing"]["status"], "settled")
+        self.assertEqual(self.store.apply.call_args.args[2], "completed")
+        self.assertEqual(self.store.apply.call_args.kwargs["usage"], USAGE)
 
     def test_long_request_reserves_against_full_utf8_content(self):
         messages = [{"role": "system", "content": "长设定" * 70000}]
@@ -494,6 +563,19 @@ class TavernPlatformTests(unittest.TestCase):
 
 
 class TavernReservationTests(unittest.TestCase):
+    def test_retry_transient_settlement_only(self):
+        with patch.object(platform, "SupabaseGateway") as gateway:
+            rpc = gateway.return_value.rpc
+            rpc.side_effect = [SupabaseError("40001", "retry"), {"ok": True}]
+            platform.TavernStore().apply(OWNER, REQUEST, "rejected")
+            self.assertEqual(rpc.call_count, 2)
+            self.assertEqual(rpc.call_args_list[0], rpc.call_args_list[1])
+            rpc.reset_mock()
+            rpc.side_effect = SupabaseError("PT403", "denied")
+            with self.assertRaises(SupabaseError):
+                platform.TavernStore().apply(OWNER, REQUEST, "rejected")
+            rpc.assert_called_once()
+
     def test_nul_reply_is_not_stored_but_real_usage_remains_settleable(self):
         with patch.object(platform, "SupabaseGateway") as gateway:
             gateway.return_value.rpc.return_value = {"ok": True}

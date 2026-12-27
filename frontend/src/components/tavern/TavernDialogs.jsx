@@ -1,13 +1,16 @@
 import ChatConnectionFields from '../ChatConnectionFields';
+import ModelPicker from '../ModelPicker';
 import { ServiceDialog, ServiceModes, ServiceSummary } from '../ServiceSettings';
 import { TEXT_MODEL_NAMES } from '../../lib/modelBadgeCatalog';
+import { usePlatformStatus, MODEL_WARNINGS } from '../../lib/modelBadges';
 import PromptAssistButton from "../PromptAssistButton";
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Check, ChevronDown, CircleHelp, Download, Feather, FileUp, Link2, Loader2, Pencil, Plus, Save, Settings2, Sparkles, Trash2, Upload, UserRound, X } from 'lucide-react';
 import { exportLorebook, normalizeCharacter, renderCharacterMacros, parseCharacterFile, parseLorebookFile, TAVERN_CHARACTER_LIMITS, TAVERN_MAX_IMAGE_BYTES, TAVERN_MAX_REPLY_CHARS } from '../../lib/tavern.js';
 import { visibleTavernMessage } from '../../lib/tavernStatusBlocks.js';
-import { DEFAULT_TAVERN_SETTINGS, OWN_KEY_DEFAULT_TOKENS, requestTavernImport, tavernOutputLimit } from '../../lib/tavernClient.js';
+import { requestTavernImport, tavernOutputLimit } from '../../lib/tavernClient.js';
+import { tavernModelUnavailable } from '../../lib/tavernModels.js';
 import TavernExportActions from './TavernExportActions';
 import TavernUserAvatar from './TavernUserAvatar';
 import CreationCanvasTour from '../CreationCanvasTour';
@@ -253,38 +256,45 @@ const displayPrice = value => value.includes('.') ? value.replace(/0+$/, '').rep
 const displayTokens = value => value.toLocaleString('zh-CN');
 
 function TavernPlatformPricing({ pricing }) {
+  const rates = [['input_uncached', '普通输入'], ['cache_read', '缓存读取']];
+  if (pricing?.rates?.cache_write_1h != null) rates.push(['cache_write', '5 分钟缓存写入'], ['cache_write_1h', '1 小时缓存写入']);
+  else if (pricing?.rates?.cache_write != null) rates.push(['cache_write', '缓存写入']);
+  rates.push(['output', '输出']);
   const valid = pricing?.version === 1 && pricing.rounding === 'ceil_after_sum'
     && decimalPrice(pricing.precision) && Number(pricing.precision) > 0
     && Number.isSafeInteger(pricing.token_unit) && pricing.token_unit > 0
-    && ['input_uncached', 'cache_read', 'output'].every(key => decimalPrice(pricing.rates?.[key]));
+    && rates.every(([key]) => decimalPrice(pricing.rates?.[key]));
   if (!valid) return <p className="tv-pricing-unavailable" role="status">尚未取得平台计费规则，暂时无法展示价目与示例。请稍后重新查看。</p>;
   const examples = Array.isArray(pricing.examples) ? pricing.examples.filter(example => example
     && ['input_tokens', 'output_tokens', 'cache_read_tokens'].every(key => Number.isSafeInteger(example[key]) && example[key] >= 0)
-    && example.cache_read_tokens <= example.input_tokens && decimalPrice(example.credits)) : [];
+    && Number.isSafeInteger(example.cache_write_tokens ?? 0) && (example.cache_write_tokens ?? 0) >= 0
+    && Number.isSafeInteger(example.cache_write_1h_tokens ?? 0) && (example.cache_write_1h_tokens ?? 0) >= 0
+    && (example.cache_write_1h_tokens ?? 0) <= (example.cache_write_tokens ?? 0)
+    && example.cache_read_tokens + (example.cache_write_tokens ?? 0) <= example.input_tokens && decimalPrice(example.credits)) : [];
   const unit = pricing.token_unit === 1000000 ? '百万 Token' : `${displayTokens(pricing.token_unit)} Token`;
   return <section className="tv-pricing-panel" aria-label="平台积分计费规则">
     <table className="tv-pricing-table"><caption>平台文字对话价目</caption><thead><tr><th scope="col">用量类型</th><th scope="col">积分 / {unit}</th></tr></thead><tbody>
-      {[['input_uncached', '未缓存输入'], ['cache_read', '缓存读取'], ['output', '输出']].map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{displayPrice(pricing.rates[key])}</td></tr>)}
+      {rates.map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{displayPrice(pricing.rates[key])}</td></tr>)}
     </tbody></table>
-    <div className="tv-pricing-notes"><p>单价随平台报价和高峰时段调整，每轮按提交时的单价计算，合计后向上取至 <strong>{displayPrice(pricing.precision)} 积分</strong>。</p><p>按实际输入和输出 Token 自动结算。服务商未提供缓存明细时按普通输入价收费，已确认的缓存部分按缓存优惠价，不重复计费。</p><p>生成时分次暂占少量积分，余额不足时自动停止，结算后退回差额。剧情摘要另计用量。用量或结果待核对时可查看平台账单，系统不会自动重发。</p></div>
-    {examples.length > 0 ? <div className="tv-pricing-examples"><h4>单轮示例</h4><dl>{examples.map((example, index) => <div key={index}><dt>{displayTokens(example.input_tokens)} 输入 + {displayTokens(example.output_tokens)} 输出<span>{example.cache_read_tokens ? `其中 ${displayTokens(example.cache_read_tokens)} 输入命中缓存` : '输入无缓存命中'}</span></dt><dd>{displayPrice(example.credits)}<span>积分</span></dd></div>)}</dl><p>示例用于说明计费规则，非实际扣费记录。</p></div> : <p className="tv-pricing-example-unavailable">暂未取得计费示例。</p>}
+    <div className="tv-pricing-notes"><p>每轮按提交时的单价计算，合计后向上取至 <strong>{displayPrice(pricing.precision)} 积分</strong>。</p><p>输入中已单独计价的缓存部分会从普通输入中扣除。服务商未提供缓存明细时按普通输入价收费。</p><p>生成时分次暂占少量积分，余额不足时自动停止，结算后退回差额。剧情摘要另计用量。用量或结果待核对时可查看平台账单，系统不会自动重发。</p></div>
+    {examples.length > 0 ? <div className="tv-pricing-examples"><h4>单轮示例</h4><dl>{examples.map((example, index) => <div key={index}><dt>{displayTokens(example.input_tokens)} 输入 + {displayTokens(example.output_tokens)} 输出<span>{example.cache_read_tokens ? `其中 ${displayTokens(example.cache_read_tokens)} 输入命中缓存` : '输入无缓存命中'}{example.cache_write_tokens ? `，写入缓存 ${displayTokens(example.cache_write_tokens)}` : ''}{example.cache_write_1h_tokens ? `（其中 1 小时写入 ${displayTokens(example.cache_write_1h_tokens)}）` : ''}</span></dt><dd>{displayPrice(example.credits)}<span>积分</span></dd></div>)}</dl><p>示例用于说明计费规则，非实际扣费记录。</p></div> : <p className="tv-pricing-example-unavailable">暂未取得计费示例。</p>}
   </section>;
 }
 
-export function TavernSettings({ value, service, onRetry, onSave, onClear, guest, onClose }) {
-  const platformReady = service?.platform_configured === true && service?.pricing?.billing_enabled === true;
-  const [draft, setDraft] = useState(() => ({ billingMode: 'platform', apiKey: '', temperature: 0.8, ...value, endpoint: value?.ownEndpoint ?? (value?.billingMode === 'own_key' ? value.endpoint : ''), model: value?.ownModel ?? (value?.billingMode === 'own_key' ? value.model : '') }));
+export function TavernSettings({ value, service, models, onRetry, onSave, onClear, guest, onClose }) {
+  const [draft, setDraft] = useState(() => ({ ...value, endpoint: value.ownEndpoint, model: value.ownModel }));
   const own = draft.billingMode === 'own_key';
-  const platformModel = DEFAULT_TAVERN_SETTINGS.model;
-  const limit = tavernOutputLimit(own ? draft.model : platformModel);
-  // Older profiles contain only the active service's preference. In particular,
-  // an explicit 1024 must survive opening or switching tabs in this dialog.
-  const [caps, setCaps] = useState(() => ({
-    platform: !own && value?.maxTokens != null ? value.maxTokens : DEFAULT_TAVERN_SETTINGS.maxTokens,
-    own_key: own && value?.maxTokens != null ? value.maxTokens : OWN_KEY_DEFAULT_TOKENS,
-  }));
-  const tokens = caps[draft.billingMode];
-  const setTokens = next => { setCaps(current => ({ ...current, [draft.billingMode]: next })); setError(''); };
+  const { platformModel } = draft;
+  const selected = models.find(option => option.value === platformModel);
+  const paused = usePlatformStatus(platformModel) === 'paused';
+  const unavailable = tavernModelUnavailable(service, selected);
+  const limit = own ? tavernOutputLimit(draft.model) : selected?.outputLimit ?? tavernOutputLimit(platformModel);
+  const showTemperature = own || (selected?.supportsTemperature ?? value.supportsTemperature);
+  const temperature = own ? draft.ownTemperature : showTemperature ? draft.platformTemperature : value.platformTemperature;
+  // Display the effective limit without discarding a higher preference on a model switch.
+  const tokens = own ? draft.ownMaxTokens : typeof draft.platformMaxTokens === 'number'
+    ? Math.min(limit, draft.platformMaxTokens) : draft.platformMaxTokens;
+  const setTokens = next => update(own ? { ownMaxTokens: next } : { platformMaxTokens: next });
   const formId = useId();
   const [clearRevision, setClearRevision] = useState(0);
   const [error, setError] = useState('');
@@ -293,7 +303,7 @@ export function TavernSettings({ value, service, onRetry, onSave, onClear, guest
   const update = patch => { setDraft(current => ({ ...current, ...patch })); setError(''); };
   const submit = async event => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (!own && (paused || unavailable))) return;
     const fail = (message, field) => { setError(message); form.current?.elements.namedItem(field)?.focus(); };
     if (draft.billingMode === 'own_key') {
       try {
@@ -303,11 +313,14 @@ export function TavernSettings({ value, service, onRetry, onSave, onClear, guest
       if (!/^[!-~]{1,4096}$/.test(draft.apiKey.trim())) { fail('请输入有效的 API Key。', 'tavern-key'); return; }
       if (!draft.model.trim()) { fail('请填写服务商提供的文字模型名称。', 'tavern-model'); return; }
     }
-    if (!Number.isFinite(Number(draft.temperature)) || Number(draft.temperature) < 0 || Number(draft.temperature) > 2) { fail('创作温度需在 0 到 2 之间。', 'tavern-temperature'); return; }
+    if (!Number.isFinite(Number(temperature)) || Number(temperature) < 0 || Number(temperature) > 2) { fail('创作温度需在 0 到 2 之间。', 'tavern-temperature'); return; }
     if (!Number.isInteger(Number(tokens)) || Number(tokens) < 128 || Number(tokens) > limit) { fail(`回复长度上限需填写 128 到 ${limit} 之间的整数。`, 'tavern-tokens'); return; }
     try {
       setBusy(true); setError('');
-      await onSave({ billingMode: draft.billingMode, endpoint: draft.endpoint.trim().replace(/\/$/, ''), apiKey: draft.apiKey.trim(), model: draft.model.trim(), remember: draft.remember, temperature: Number(draft.temperature), maxTokens: Number(tokens) });
+      await onSave({ billingMode: draft.billingMode, temperature: Number(temperature),
+        ...(own ? { endpoint: draft.endpoint.trim().replace(/\/$/, ''), apiKey: draft.apiKey.trim(),
+          model: draft.model.trim(), remember: draft.remember, maxTokens: Number(tokens) }
+          : { platformModel, maxTokens: Number(draft.platformMaxTokens) }) });
     } catch (reason) { setError(reason.message || '设置未能保存，请重试。'); }
     finally { setBusy(false); }
   };
@@ -315,30 +328,34 @@ export function TavernSettings({ value, service, onRetry, onSave, onClear, guest
     {own && <button type="button" className="pf-service-secondary" disabled={busy}
       onClick={() => { onClear(); setClearRevision(revision => revision + 1); update({apiKey:'',endpoint:'',model:'',remember:false}); }}>清除配置</button>}
     <button type="button" className="pf-service-secondary" onClick={onClose} disabled={busy}>取消</button>
-    <button type="submit" form={formId} className="pf-service-primary" disabled={busy}>
+    <button type="submit" form={formId} className="pf-service-primary" disabled={busy || (!own && (paused || unavailable))}>
       {busy ? '保存中…' : own ? '保存并使用' : '使用平台积分'}
     </button>
   </>}>
     <form id={formId} ref={form} className="tv-service-config" onSubmit={submit} autoComplete="off">
       <ServiceModes value={draft.billingMode} onChange={billingMode => update({ billingMode })} disabled={busy}/>
       {own ? <ChatConnectionFields key={clearRevision} area="tavern" draft={draft} update={update} disabled={busy} guest={guest}/>
-        : <ServiceSummary kind="酒馆" model={TEXT_MODEL_NAMES[platformModel] || platformModel}>
-          <p className="pf-service-note">{platformReady ? '按实际 Token 用量结算，余额不足时自动停止。剧情摘要另计。'
-            : service?.loadFailed ? '暂时无法读取价目，发送时会核对服务状态。'
-            : service ? '平台酒馆服务待开放。' : '正在读取平台服务状态。'}</p>
-          {service?.loadFailed && <button type="button" className="pf-service-secondary" onClick={onRetry}>重新读取价目</button>}
+        : <ServiceSummary kind="酒馆" model={selected?.label || TEXT_MODEL_NAMES[platformModel]}
+          selector={models.length > 0 && <ModelPicker aria-label="平台酒馆模型" value={platformModel}
+            options={models} disabled={busy} onChange={next => update({ platformModel: next, platformMaxTokens: Number(draft.platformMaxTokens) })}/>}>
+          <p className="pf-service-note">{paused || unavailable ? MODEL_WARNINGS.paused.detail
+            : service?.loadFailed ? '暂时无法读取模型和价目，发送时会核对服务状态。'
+            : service ? '角色对话、AI 助写、剧情代写和摘要使用所选模型，每次按实际 Token 用量单独结算。' : '正在读取平台服务状态。'}</p>
+          {selected?.inputTokenLimit && <p className="pf-service-note">上下文上限 {selected.inputTokenLimit.toLocaleString('zh-CN')} Token。长度为估算值。开启自动整理后，会在预计用到可用上下文或传输上限的 80% 时整理旧剧情。</p>}
+          {service?.refreshFailed && !service.loadFailed && <p className="pf-service-note" role="status">价目刷新失败，当前显示上次读取的报价。</p>}
+          {(service?.loadFailed || service?.refreshFailed) && <button type="button" className="pf-service-secondary" onClick={onRetry}>重新读取价目</button>}
         </ServiceSummary>}
       {!own && service && !service.loadFailed && <details className="tv-disclosure">
         <summary><BookOpen size={16}/><span>平台价目与计费示例</span><ChevronDown size={16}/></summary>
-        <TavernPlatformPricing pricing={service.pricing}/>
+        <TavernPlatformPricing pricing={selected?.pricing}/>
       </details>}
       <section className="tv-language-note" aria-label="默认回复语言"><div><span>默认回复语言</span><strong>简体中文</strong></div><p>后续 AI 回复默认使用简体中文。导入的设定与开场白保留原文，可在编辑角色中修改。</p></section>
       <details className="tv-disclosure">
         <summary><Settings2 size={16} /><span>回复偏好 · 单次上限 {tokens ? Number(tokens).toLocaleString('zh-CN') : '待填写'} Token</span><ChevronDown size={16} /></summary>
         <div className="tv-disclosure-body tv-two-fields">
-          <Field label="创作温度" hint="较低更稳定，较高更有变化。">
-            <input name="tavern-temperature" type="number" min="0" max="2" step="0.1" value={draft.temperature} onChange={event => update({ temperature: event.target.value })} disabled={busy} />
-          </Field>
+          {showTemperature && <Field label="创作温度" hint="较低更稳定，较高更有变化。">
+            <input name="tavern-temperature" type="number" min="0" max="2" step="0.1" value={temperature} onChange={event => update(own ? { ownTemperature: event.target.value } : { platformTemperature: event.target.value })} disabled={busy} />
+          </Field>}
           <Field label="回复长度上限" hint={`128–${limit.toLocaleString('zh-CN')} Token`}>
             <input name="tavern-tokens" type="number" min="128" max={limit} step="1" required value={tokens} onChange={event => setTokens(event.target.value)} disabled={busy} />
           </Field>

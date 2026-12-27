@@ -1,3 +1,5 @@
+@import "./creationCanvasDaylight.css";
+
 /* One workspace shell. Breakpoints follow the available width after sidebar changes. */
 .cc-workspace {
   --studio-surface: #111923;

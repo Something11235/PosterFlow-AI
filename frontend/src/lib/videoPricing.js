@@ -1,6 +1,10 @@
 // Offline defaults in USD/second (or USD/image). Only the public video config
 // may override them. These estimates never determine the final charge.
 const defaults = {
+  'seedance-2-6': { '720P': .25272, '720P-input': .1512, '1080P': .62208, '1080P-input': .37424,
+    '4K': 1.01088, '4K-input': .62208 },
+  'seedance-2-6-flash': { '480P': .039936, '480P-input': .024576, '720P': .081216, '720P-input': .048384,
+    '1080P': .163264, '1080P-input': .097216 },
   'muse-video-2-ext': { '720P': .012 },
   'seedance-2.0-mini': { '480P': .0181512, '480P-input': .011048, '720P': .0390344, '720P-input': .02376 },
   'seedance-2.0-fast': { '480P': .03984, '480P-input': .02368, '720P': .0856, '720P-input': .05128 },

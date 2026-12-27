@@ -30,6 +30,7 @@ class ChatTests(unittest.TestCase):
         limits = {row["id"]: row["output_limit"] for row in config["models"]}
         for model, field, maximum in (("gpt-6.3-astra", "max_completion_tokens", 128000),
                                       ("gpt-6.2-sol", "max_completion_tokens", 128000),
+                                      ("claude-opus-5-6", "max_completion_tokens", 128000),
                                       ("deepseek-v4.1-flash", "max_tokens", 393216)):
             self.assertEqual(limits[model], maximum)
             data = {**self.payload, "model": model}
@@ -51,6 +52,31 @@ class ChatTests(unittest.TestCase):
             self.assertGreater(caps["tail_overhead"], 0)
             self.assertEqual((caps["source_limit"], caps["max_files"], caps["checkpoint_limit"]),
                              (1048576, 100, 1073152))
+
+    def test_claude_context_is_selected_per_model_and_includes_overhead(self):
+        model = "claude-opus-5-6"
+        config = self.client.get("/api/chat/config").json
+        for row in config["models"]:
+            self.assertEqual(row["input_token_limit"], 1_000_000 if row["id"] == model else 250_000)
+        for key in ("html", "three", "3d", "game"):
+            self.assertEqual(config["studio"][key]["input_limits"][model], 1_000_000)
+        payload = {**self.payload, "model": model}
+        for options in ({}, {"studio": {"kind": "3d"}}, {"studio": {"kind": "game"}}):
+            with patch.object(chat, "count_tokens", side_effect=[34, 999_822]):
+                body, bound = chat.prepare({**payload, **options})
+            self.assertEqual((bound, body["max_completion_tokens"]), (1_000_000, 128000))
+            with patch.object(chat, "count_tokens", side_effect=[34, 999_823]), self.assertRaises(chat.ChatError):
+                chat.prepare({**payload, **options})
+        with patch.object(chat, "count_tokens", side_effect=[34, 999_822]), self.assertRaises(chat.ChatError):
+            chat.prepare({**payload, "web_search": "auto"})
+        with patch.object(chat, "count_tokens", side_effect=[34, 250_001]), self.assertRaises(chat.ChatError):
+            chat.prepare({**payload, "billing_mode": "own_key"}, custom=True)
+        # Long single turn within both transport and token budgets.
+        payload["messages"][0]["content"] = " tree" * 605_000
+        self.rpc.return_value = {"leader": False, "request": {"status": "processing"}}
+        self.assertEqual(self.client.post("/api/chat/messages", json=payload).status_code, 200)
+        self.assertGreater(self.rpc.call_args.args[1]["p_input_bound"], 600_000)
+        self.provider.assert_not_called()
 
     def test_scoped_retry_identifies_unread_files_without_forwarding_them(self):
         from copy import deepcopy

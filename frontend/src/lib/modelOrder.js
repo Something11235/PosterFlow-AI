@@ -1,16 +1,27 @@
+import { SEEDANCE26, SEEDANCE26_FLASH } from "./seedance25.js";
 import { MODEL_BADGE_GROUPS } from "./modelBadgeCatalog.js";
+import { CLAUDE_OPUS, SOL, DEEPSEEK_FLASH } from "./textModels.js";
 
 const defaults = Object.fromEntries(MODEL_BADGE_GROUPS.map(group =>
   [group.value, group.options.map(item => item.value)]));
 const same = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
 
-// Persist only overrides. Older clients ignore unknown models and append new ones.
+// Persist only overrides. Keep explicit admin positions when upgrading an older catalog.
 export function parseModelOrder(raw) {
   const order = {};
   for (const [group, ids] of Object.entries(defaults)) {
     const custom = raw?.[group];
     if (!Array.isArray(custom)) continue;
-    const known = new Set(custom.filter(id => ids.includes(id)));
+    const list = [...custom];
+    if (group === 'text' && !list.includes(CLAUDE_OPUS)) {
+      if (list.includes(SOL)) list.splice(list.indexOf(SOL) + 1, 0, CLAUDE_OPUS);
+      else if (list.includes(DEEPSEEK_FLASH)) list.splice(list.indexOf(DEEPSEEK_FLASH), 0, CLAUDE_OPUS);
+    }
+    if (group === 'video') {
+      if (!list.includes(SEEDANCE26)) list.unshift(SEEDANCE26);
+      if (!list.includes(SEEDANCE26_FLASH)) list.splice(list.indexOf(SEEDANCE26) + 1, 0, SEEDANCE26_FLASH);
+    }
+    const known = new Set(list.filter(id => ids.includes(id)));
     const complete = [...known, ...ids.filter(id => !known.has(id))];
     if (!same(complete, ids)) order[group] = complete;
   }
