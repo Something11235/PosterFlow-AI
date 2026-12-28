@@ -1,10 +1,13 @@
+import {createPortal} from "react-dom";
+import FeatureGuide from "./FeatureGuide";
 import ImageToolButton, { ReversePromptButton } from "./ImageToolButton";
 import { usePlatformStatus } from "../lib/modelBadges";
 import CommunityPublishButton from "./community/CommunityPublishButton";
 import PromptAssistButton from "./PromptAssistButton";
 import WebReference from "./WebReference";
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Clipboard, FileImage, FileText, Loader2, Paperclip, Plus, Send, Trash2, X } from "lucide-react";
+import React, { useMemo, useRef, useState } from "react";
+import ReferenceThumbnail from "./ReferenceThumbnail";
+import { Clipboard, FileImage, PenLine, Loader2, Paperclip, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
 import { MAX_REFERENCE_IMAGES } from "../lib/provider";
 import { MAX_REFERENCE_FILE_BYTES } from "../lib/referenceImage";
 import { REFERENCE_FILE_ACCEPT, referenceFileKey } from "../lib/referenceSelection";
@@ -13,21 +16,9 @@ import MidjourneyControls from "./MidjourneyControls";
 import ImageModelSelect from "./ImageModelSelect";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
 import "./mobileWorkspaceControls.css";
+import { PROMPT_CHARACTER_LIMIT } from "../lib/imageInspiration";
 
-const PROMPT_CHARACTER_LIMIT = 6000;
-
-function ReferenceThumbnail({ file, number }) {
-  const [url, setUrl] = useState("");
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    const nextUrl = URL.createObjectURL(file);
-    setUrl(nextUrl); setFailed(false);
-    return () => URL.revokeObjectURL(nextUrl);
-  }, [file]);
-  return url && !failed
-    ? <img src={url} alt={`参考图${number}预览`} className="h-20 w-full rounded object-cover" onError={() => setFailed(true)} />
-    : <div className="flex h-20 items-center justify-center rounded bg-bg-tertiary text-text-muted"><FileImage size={23} /><span className="sr-only">参考图预览暂不可用</span></div>;
-}
+const NamedAssets=React.lazy(()=>import("./NamedAssets"));
 
 export default function PromptEditor({
   allowBlankPrompt = false,
@@ -41,7 +32,7 @@ export default function PromptEditor({
   onCompare,
   billingMode,
   prompt,
-  onPromptChange,
+  onPromptChange, editorRef, undoExample, submitBar, onBrowseExamples,
   negativePrompt = "",
   onNegativePromptChange,
   negativeSupported,
@@ -54,7 +45,7 @@ export default function PromptEditor({
   maxReferenceBytes = MAX_REFERENCE_FILE_BYTES,
   maxTotalReferenceBytes,
   currentPrompt,
-  referenceFiles = [],
+  referenceFiles = [], owner, onReferencesChange, recipes,
   onReferenceAdd,
   onReferenceRemove,
   onReferenceClear,
@@ -67,7 +58,8 @@ export default function PromptEditor({
   hasPreviousImage,
 }) {
   const fileInputRef = useRef(null);
-  const promptRef = useRef(null);
+  const localRef = useRef(null);
+  const promptRef = editorRef || localRef;
   const [mentionHint, setMentionHint] = useState("");
   const charCount = Array.from(prompt.trim()).length;
   const promptTooLong = charCount > PROMPT_CHARACTER_LIMIT;
@@ -92,33 +84,29 @@ export default function PromptEditor({
   };
 
   return (
-    <div className="surface rounded-lg p-4">
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
-            <FileText size={17} className="text-accent" />
-            提示词编辑器
-          </div>
-          <p className="mt-1 text-xs leading-5 text-text-muted">
-            当前预设：{presetName || "自由创作"} · {presetCategory || "自定义"}，模板可以直接改写。
-          </p>
-        </div>
-        <div className="flex-shrink-0 rounded-lg border border-border-subtle bg-bg-tertiary px-3 py-2 text-right">
-          <p className="text-[11px] text-text-muted">提示词状态</p>
-          <p className="text-xs font-medium text-text-secondary">{promptQuality}</p>
-        </div>
+    <div className="iw-editor surface rounded-lg p-4">
+      <div className="iw-editor-head">
+        <h2><PenLine size={18} aria-hidden="true"/>提示词编辑器
+          {onBrowseExamples && <FeatureGuide name="inspiration" title="图像灵感" compact/>}
+        </h2>
+        {onBrowseExamples && <button type="button" className="iw-jump" onClick={onBrowseExamples}>灵感示例</button>}
+        <span className="iw-quality" data-alert={promptTooLong} title={charCount ? "提示词状态" : presetCategory || "自定义"}>
+          {charCount ? promptQuality : presetName || "自由创作"}
+        </span>
       </div>
+      {charCount > 0 && presetName && <div className="iw-preset">当前预设 · {presetName} {presetCategory}</div>}
 
       <ImageModelSelect mjSpeed={mjSettings?.mj_speed} onCompare={onCompare} model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
 
       <MidjourneyControls model={imageModel} settings={mjSettings} onChange={onMjSettingsChange}
         referenceCount={imageReferenceCount} billingMode={billingMode} />
-      <div className="mb-4">
-        <div className="mb-2 flex items-center justify-between gap-3">
+      <div className="iw-text mb-4">
+        <div className="iw-text-label mb-2 flex flex-wrap items-center justify-between gap-2">
           <label htmlFor="prompt" className="text-sm font-medium text-text-secondary">
             {mode === "create" ? "正面提示词" : "提示词"}
           </label>
           <div className="flex items-center gap-2">
+            {undoExample && <button type="button" className="iw-undo" onClick={undoExample}><Undo2 size={14}/>撤销示例</button>}
             <span id="prompt-character-count" className={`text-xs tabular-nums ${promptTooLong ? "text-error" : "text-text-muted"}`} title="最多6000个字符，首尾空白不计入限制">{charCount}/{PROMPT_CHARACTER_LIMIT}<span className="sr-only"> 字符</span></span>
             {(currentPrompt || prompt) && (
               <button
@@ -139,12 +127,16 @@ export default function PromptEditor({
           onChange={(event) => onPromptChange(event.target.value)}
           aria-describedby={`prompt-character-count${promptTooLong ? " prompt-length-warning" : ""}`}
           aria-invalid={promptTooLong || undefined}
-          placeholder="描述你想生成或修改的画面；可在下方上传素材并用 @图1、@图2 引用。"
-          rows={8}
+          placeholder={mode === "iterative" && hasPreviousImage ? "描述想修改的部分，例如把背景换成雨后的街道…" : "描述主体、场景和风格，输入 @ 引用素材…"}
+          rows={5}
           className="min-h-52 w-full resize-y rounded-lg border border-border-default bg-bg-primary/78 px-4 py-3 text-base leading-7 text-text-primary placeholder:text-text-muted transition focus:border-accent/65"
         />
+        {mode==="create" && owner && <React.Suspense fallback={null}><NamedAssets key={owner} owner={owner} field={promptRef} prompt={prompt}
+          files={files} disabled={preparingReferences} limits={{limit:referenceLimit,maxBytes:maxReferenceBytes,maxTotalBytes:maxTotalReferenceBytes}}
+          onChange={onReferencesChange}/></React.Suspense>}
         {promptTooLong && <p id="prompt-length-warning" role="alert" className="mt-2 text-xs leading-5 text-error">提示词最多 6000 个字符，请精简后再生成。</p>}
-        {mode === "create" && <div className="mt-1">
+        {mode === "create" && <div className="iw-advanced">
+          {recipes}
           <details className="group/negative">
             <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-sm text-text-secondary hover:text-accent [&::-webkit-details-marker]:hidden">
               <span className="transition-transform group-open/negative:rotate-90" aria-hidden="true">▸</span>
@@ -160,7 +152,7 @@ export default function PromptEditor({
           </details>
           {!negativeSupported && negativePrompt.trim() && <p role="status" className="text-xs leading-5 text-amber-300">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
         </div>}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="iw-tools flex flex-wrap items-center gap-x-3 gap-y-1">
         <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} maxLength={PROMPT_CHARACTER_LIMIT}
           onImage={!referencesDisabled && onReferenceAdd ? async file=>{
             if(!await onReferenceAdd([file]))throw new Error('未添加参考图，请检查是否重复或超过当前模型的素材限制。');
@@ -171,7 +163,7 @@ export default function PromptEditor({
         </div>
       </div>
 
-        <div className="mb-4" role="group" aria-label="参考图片管理">
+        <div className="iw-references mb-4" role="group" aria-label="参考图片管理">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-medium text-text-secondary"><Paperclip size={16} />参考素材</span>
             <ImageToolButton label="图片工具箱" source={files.length === 1 ? {file:files[0]} : null} />
@@ -191,7 +183,7 @@ export default function PromptEditor({
             type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={preparingReferences || referenceLimitReached}
-            className="flex min-h-12 w-full items-center justify-center rounded-lg border border-dashed border-border-default bg-bg-tertiary/70 p-3 text-text-muted transition hover:border-accent/45 hover:bg-bg-elevated disabled:cursor-not-allowed disabled:opacity-55"
+            className="iw-upload flex min-h-12 w-full items-center justify-center rounded-lg border border-dashed border-border-default bg-bg-tertiary/70 p-3 text-text-muted transition hover:border-accent/45 hover:bg-bg-elevated disabled:cursor-not-allowed disabled:opacity-55"
           >
             {referencesDisabled ? <span className="text-sm">当前模型不支持上传参考图</span> : files.length ? <span className="inline-flex items-center gap-2 text-sm"><Plus size={17} />{referenceLimitReached ? `已达 ${referenceLimit} 张上限` : "继续添加参考图"}</span> : (
               <div className="flex items-center gap-2 text-text-muted">
@@ -227,15 +219,16 @@ export default function PromptEditor({
               清空全部参考图
             </button>
           )}
-          <p className="mt-1 text-xs leading-5 text-text-muted">{referencesDisabled ? "仅按文字生成。已选素材暂不参与本次生成，切回支持参考图的模型后可继续使用。" : "可分次添加，点击缩略图插入 @图1 等引用。"}</p>
+          {(referencesDisabled || files.length>0) && <p className="mt-1 text-xs leading-5 text-text-muted">{referencesDisabled ? "仅按文字生成。已选素材暂不参与本次生成，切回支持参考图的模型后可继续使用。" : "可分次添加，点击缩略图插入 @图1 等引用。"}</p>}
           {tooManyReferences && <p className="mt-1 text-xs text-gold" role="alert">当前模型最多支持 {referenceLimit} 张，请先删除多余参考图。</p>}
           {referenceFeedback?.text && <p className={`mt-2 break-words text-xs leading-5 ${referenceFeedback.warning ? "text-gold" : "text-text-muted"}`} role={referenceFeedback.warning ? "alert" : "status"}>{referenceFeedback.text}</p>}
           {mentionHint && <p className="mt-1 text-xs text-mint" role="status">{mentionHint}</p>}
         </div>
 
+      {submitBar && createPortal(<>
       {!providerConfigured && (
-        <p className="mb-3 rounded-lg border border-gold/30 bg-gold/10 px-3 py-2 text-xs leading-5 text-gold" role="status">
-          还没有图片服务配置。点击下方按钮选择平台积分，或填写自己的 Key 和中转站。
+        <p className="iw-setup mb-3 text-xs leading-5 text-text-muted" role="status">
+          首次生成请选择平台积分，或配置自己的 API Key。
         </p>
       )}
       <button
@@ -248,7 +241,7 @@ export default function PromptEditor({
             : "bg-accent text-white shadow-lg shadow-accent/20 hover:bg-accent-hover active:scale-[0.99]"
         }`}
       >
-        {isGenerating ? <Loader2 size={18} className="animate-spin-soft" /> : <Send size={18} />}
+        {isGenerating ? <Loader2 size={18} className="animate-spin-soft" /> : <Sparkles size={18} />}
         {generationLimitReached ? "任务已满（3/3）" : isGenerating
           ? "正在生成"
           : !providerConfigured
@@ -259,6 +252,7 @@ export default function PromptEditor({
                 ? "生成首张参考图"
                 : activeTaskCount ? `继续生成（${activeTaskCount} 个进行中）` : "生成图片"}
       </button>
+      </>, submitBar)}
     </div>
   );
 }

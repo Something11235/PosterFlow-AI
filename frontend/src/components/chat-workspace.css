@@ -1,3 +1,7 @@
+.ai-chat,
+:root[data-theme="dark"][data-backdrop="original"] .studio-workspace[data-studio-area="agent"] > .studio-scroll {
+  background: radial-gradient(ellipse at 50% 45%, #16284385, transparent 64%), #0a101a;
+}
 .ai-chat {
   --chat-line: #2a3c54;
   position: relative;
@@ -6,7 +10,6 @@
   height: calc(100dvh - 58px);
   min-height: 480px;
   color: #eef4ff;
-  background: radial-gradient(ellipse at 50% 45%, #16284385, transparent 64%), #0a101a;
   font-size: 14px;
 }
 .ai-chat header, .ai-chat h1, .ai-chat button, .ai-chat aside div, .chat-actions {
@@ -82,7 +85,7 @@
   .chat-composer .chat-actions { display: grid; grid-template-columns: auto minmax(0,1fr) minmax(0,1fr) auto; }
   .chat-composer .chat-actions select { max-width: 100%; min-width: 0; }
   .chat-composer .chat-web-reference { grid-column: 1; grid-row: 2; }
-  .chat-composer button[aria-label="上传附件"] { justify-content: center; }
+  .chat-composer button.chat-upload { justify-content: center; }
   .chat-composer .chat-model { grid-column: 2 / 4; }
   .chat-composer .chat-effort { grid-column: 2; }
   .chat-composer .chat-submit { grid-column: 4; grid-row: 1 / 3; }
@@ -197,3 +200,7 @@
   .chat-actions .chat-submit, button.chat-primary { background: var(--color-accent); color: white; }
   .chat-submit:hover:not(:disabled), button.chat-primary:hover:not(:disabled) { background: var(--color-accent-hover); color: white; }
 }
+
+.ai-chat button.pa-chat-request {display:inline-flex;align-items:center;min-height:32px;padding:3px 8px;border:1px solid var(--chat-line);border-radius:8px;color:inherit;background:transparent;font-size:12px;margin-inline-start:8px}
+.ai-chat .chat-composer button.pa-chat-request {margin:0 0 4px}
+.ai-chat button.pa-chat-request:hover {background:#619adc22}

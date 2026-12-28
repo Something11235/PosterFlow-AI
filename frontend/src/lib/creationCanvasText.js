@@ -36,12 +36,12 @@ export function canvasTextPayload(input, requestId) {
   };
 }
 
-export async function fetchCanvasText(headers, task, submit = false) {
+export async function fetchCanvasText(headers, task, submit = false, signal) {
   const action = task.input?.action;
   const route = action === "image-analysis" ? action : action === "split" ? "storyboard" : "prompt";
   const path = submit ? route : "requests/" + encodeURIComponent(task.id);
   const res = await generationFetch("/api/canvas-ai/" + path, {
-    method: submit ? "POST" : "GET",
+    method: submit ? "POST" : "GET", signal,
     headers: submit ? { ...headers, "Content-Type": "application/json" } : headers,
     body: submit ? JSON.stringify(canvasTextPayload(task.input, task.id)) : undefined,
     // Model failover can use the full 300-second function window. A status lookup only reads the stored row.

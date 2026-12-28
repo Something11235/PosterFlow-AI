@@ -2,16 +2,22 @@
 // is loaded. The worker and its temporary count cache expire together.
 let deepSeek;
 async function loadDeepSeek() {
-  const url = new URL("../../../backend/token_data/deepseek-v4.1.bin", import.meta.url);
   const [{Tokenizer}, {gunzipSync}] = await Promise.all([import("@huggingface/tokenizers"), import("fflate")]);
   let bytes;
-  if (url.protocol === "file:") {
+  if (import.meta.url.startsWith("file:")) {
     const {readFile} = await import("node:fs/promises");
-    bytes = await readFile(url);
+    const path = "../../../backend/token_data/deepseek-v4.1.bin";
+    bytes = await readFile(new URL(path,import.meta.url));
   } else {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("Vocabulary unavailable");
-    bytes = new Uint8Array(await response.arrayBuffer());
+    // Desktop download managers may take over .bin requests before they
+    // reach the worker. This module loads only for the DeepSeek tokenizer.
+    const {default:encoded} = await import("virtual:posterflow-deepseek-vocabulary");
+    if (Uint8Array.fromBase64) bytes = Uint8Array.fromBase64(encoded);
+    else {
+      const data = atob(encoded);
+      bytes = new Uint8Array(data.length);
+      for (let i=0;i<data.length;i++) bytes[i]=data.charCodeAt(i);
+    }
   }
   const data = JSON.parse(new TextDecoder().decode(gunzipSync(bytes)));
   const tokenizer = new Tokenizer(data, {clean_up_tokenization_spaces:false});

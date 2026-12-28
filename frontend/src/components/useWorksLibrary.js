@@ -1,3 +1,4 @@
+import {creativeWorks} from "../lib/creativeProjects.js";
 import { audioWorks, recentAudio } from "../lib/audioLibrary";
 import { loadPersonalProjects, projectWorks } from "../lib/spatial/records";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -91,7 +92,7 @@ export default function useWorksLibrary(userId, authHeaders, includeProjects) {
     setReading(true);
     setDraftError("");
     const projects = Promise.allSettled([
-      listCanvasProjects(owner), listPptDrafts(owner),
+      listCanvasProjects(owner), listPptDrafts(owner), creativeWorks(owner),
       ...["3d", "game"].map(kind => loadPersonalProjects(owner, kind).then(rows => projectWorks(kind, rows)))
     ]).then(results => {
       if (signal.aborted) return;

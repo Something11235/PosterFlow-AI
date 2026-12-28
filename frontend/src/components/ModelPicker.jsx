@@ -1,6 +1,6 @@
 import {useContext, useEffect, useId, useLayoutEffect, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
-import {Check, ChevronDown, Clock3, Columns2, Search, Star, X} from 'lucide-react';
+import {Check, ChevronDown, Clock3, Search, Star, X} from 'lucide-react';
 import ModelBadge from './ModelBadge';
 import {useAccountFavorites} from '../lib/accountFavorites';
 import {orderModels} from '../lib/modelOrder';
@@ -26,7 +26,7 @@ function positionMenu(dialog, trigger) {
     maxHeight:available + 'px', transform:flip && !floating ? 'translateY(-100%)' : 'none'});
 }
 
-function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onSelect, onClose, initial, onCompare}) {
+function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onSelect, onClose, initial}) {
   const popup = useRef(null), input = useRef(null), list = useRef(null);
   const [query, setQuery] = useState(initial.query);
   const [scope, setScope] = useState('all');
@@ -119,9 +119,6 @@ function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onS
           <input type="search" ref={input} aria-label="搜索模型" placeholder="搜索模型名称" autoComplete="off"
             value={query} onChange={e => {setQuery(e.target.value); list.current.scrollTop = 0;}}/>
         </div>
-        {onCompare && <button type="button" className="mp-compare" onClick={() => {onClose(); onCompare();}}>
-          <Columns2 size={15} aria-hidden="true"/>多模型对比
-        </button>}
         <button type="button" className="mp-close" aria-label="关闭模型选择器" onClick={onClose}><X size={17}/></button>
       </header>}
       {showTabs && <div className="mp-tabs" role="group" aria-label="筛选模型">
@@ -158,7 +155,7 @@ function ModelMenu({trigger, id, title, owner, mode, badges, options, value, onS
 }
 
 export default function ModelPicker({id, options, value, onChange, disabled=false, className='', badges,
-  billingMode='platform', 'aria-label':ariaLabel, onCompare}) {
+  billingMode='platform', 'aria-label':ariaLabel}) {
   const generated = useId();
   const trigger = useRef(null);
   const owner = useContext(ModelOwnerContext);
@@ -220,6 +217,6 @@ export default function ModelPicker({id, options, value, onChange, disabled=fals
     </button>
     {open && createPortal(<ModelMenu trigger={trigger} id={generated} owner={owner} mode={mode} badges={badges}
       title={ariaLabel || trigger.current?.labels?.[0]?.textContent || '选择模型'} options={options} initial={menu}
-      onCompare={onCompare} value={value} onSelect={select} onClose={() => setMenu(null)}/>, document.body)}
+      value={value} onSelect={select} onClose={() => setMenu(null)}/>, document.body)}
   </>;
 }

@@ -1,0 +1,101 @@
+const {run,create,assert}=require('./base.cjs')
+run(async b=>{
+ for(const width of [1650,1440,390,320]){
+  const {p,go,btn,errors,posts,snap}=await create(b,width)
+  try{
+   await go('home')
+   const card=p.locator('.studio-canvas-feature')
+   const glint=card.locator('.studio-canvas-glint')
+   await glint.waitFor({state:'attached'})
+   assert.equal(await glint.count(),1)
+   const geometry=()=>card.locator('.studio-canvas-ribbon').evaluate(el=>
+     [...el.querySelectorAll('*:not(.studio-canvas-glint)')].map(node=>
+       [node.getAttribute('d'),node.getAttribute('transform'),getComputedStyle(node).transform,
+        node.classList.contains('studio-canvas-frame')?null:getComputedStyle(node).translate]))
+   await p.evaluate(()=>document.fonts.ready)
+   const labels=await card.locator('.studio-canvas-stage-label').evaluateAll(nodes=>nodes.map(label=>{
+     const text=label.getBoundingClientRect(),dot=label.previousElementSibling.getBoundingClientRect()
+     return [text.top-dot.bottom,Math.abs(text.left+text.width/2-dot.left-dot.width/2),label.ownerSVGElement.getBoundingClientRect().bottom-text.bottom]
+   }))
+   assert.equal(labels.length,3)
+   for(const [gap,offset,space] of labels)assert(gap>=2&&offset<1.2&&space>=0, JSON.stringify({width,labels}))
+   const base=await geometry()
+   assert(base.filter(([d])=>d).length>60)
+   const nav=p.locator(width<1024?'.studio-phone-links':'.studio-primary-nav').first()
+   if(width<1024)await btn('创作',p.locator('.studio-phone-dock')).click()
+   const agent=nav.locator('[data-area="agent"]'),canvas=nav.locator('[data-area="canvas"]')
+   await agent.waitFor()
+   const styles=el=>el.evaluate(node=>{
+     const c=getComputedStyle(node)
+     return [c.color,c.backgroundColor,c.backgroundImage,c.fontWeight,c.borderColor]
+   })
+   assert.deepEqual(await styles(agent),await styles(canvas))
+   assert.equal(await agent.locator('svg path').count(),5)
+   assert.equal(await agent.locator('svg').getAttribute('aria-hidden'),'true')
+   if(width<1024){
+     await snap('phone-agent-nav')
+     await p.keyboard.press('Escape')
+     await btn('AI 创作画布',card).click()
+   }else{
+     await nav.screenshot({path:__dirname+'/assistant-nav-'+width+'.png'})
+     await card.scrollIntoViewIfNeeded()
+     const box=await card.boundingBox()
+     const move=async()=>p.mouse.move(box.x+box.width*.75,box.y+box.height*.56)
+     const leave=async()=>p.mouse.move(box.x-18,box.y-6)
+     const sweeping=()=>glint.evaluate(e=>e.getAnimations().filter(a=>a.playState==='running').length)
+     const x=()=>glint.evaluate(el=>new DOMMatrix(getComputedStyle(el).transform).m41)
+     const heights=()=>card.locator('.studio-canvas-frame').evaluateAll(els=>els.map(e=>e.getBoundingClientRect().top))
+     const bottoms=await heights()
+     assert.equal(bottoms.length,6)
+     const checkLift=async(raised)=>{
+       const offsets=(await heights()).map((v,i)=>bottoms[i]-v)
+       assert(Math.max(...offsets)-Math.min(...offsets)<.01)
+       assert(raised?offsets[0]>.8&&offsets[0]<4:Math.abs(offsets[0])<.01)
+     }
+     const start=await x()
+     assert.equal(await sweeping(),0)
+     await move()
+     await p.waitForTimeout(300)
+     assert.equal(await sweeping(),1)
+     const first=await x()
+     assert(first>start)
+     await checkLift(true)
+     assert.deepEqual(await geometry(),base)
+     assert.deepEqual(await card.boundingBox(),box)
+     await card.screenshot({path:__dirname+'/canvas-pass-'+width+'.png'})
+     await p.waitForTimeout(520)
+     assert((await x())>first)
+     await checkLift(true)
+     assert.deepEqual(await geometry(),base)
+     await glint.evaluate(el=>el.getAnimations()[0].finished)
+     assert.deepEqual(await geometry(),base)
+     assert.equal(await sweeping(),0)
+     await leave()
+     assert.equal(await x(),start)
+     await p.waitForTimeout(500)
+     await checkLift(false)
+     for(let i=0;i<3;i++){
+       await move();await p.waitForTimeout(60)
+       assert.equal(await sweeping(),1)
+       await leave()
+     }
+     assert.deepEqual(await geometry(),base)
+     await p.locator('.studio-agent-open').focus()
+     await p.keyboard.press('Tab')
+     assert(await p.locator('.studio-canvas-feature-open').evaluate(e=>e===document.activeElement))
+     assert.equal(await sweeping(),1)
+     await p.emulateMedia({reducedMotion:"reduce"})
+     await move()
+     await p.waitForTimeout(340)
+     assert.deepEqual(await geometry(),base)
+     assert.equal(await x(),start)
+     await checkLift(false)
+     assert.equal(await card.evaluate(el=>el.getAnimations({subtree:true}).filter(a=>a.playState==='running').length),0)
+     await p.keyboard.press('Enter')
+   }
+   await p.locator('.cc-project-bar').waitFor()
+   assert.deepEqual(posts,[]);assert.deepEqual(errors,[])
+   console.log('Neutral assistant nav, interactive canvas card and reduced motion PASS',width)
+  }finally{await p.close()}
+ }
+})

@@ -4,7 +4,7 @@ import { FLUX3, FLUX_RATIOS } from './flux3.js';
 import { isHappyWan } from './happywan.js';
 import { isMinimaxH3, MINIMAX_H3_MAX } from './minimaxH3.js';
 import { OMNI_FLASH } from './omniFlash.js';
-import { IMAGE_RATIOS, imageRatioKeys, imageResolutionSpec, isMidjourney, MAX_REFERENCE_IMAGES, usesApimartImageRatios } from './provider.js';
+import { IMAGE_RATIOS, PROMPT_ASPECT_LABEL, imageRatioKeys, imageResolutionSpec, isMidjourney, MAX_REFERENCE_IMAGES, usesApimartImageRatios } from './provider.js';
 import { SEEDANCE20, SEEDANCE20_FAST } from './seedance20.js';
 import { SEEDANCE25, isSeedanceFlash, isSeedanceOmni, seedanceOmniResolutions } from './seedance25.js';
 import { defaultVideoForModel, VIDEO_SIZES } from './video.js';
@@ -27,9 +27,9 @@ export function canvasModelCapabilities(kind, model, params = {}, service = {}) 
     const usesRatios = usesApimartImageRatios(model,service);
     const directGpt = model.startsWith('gpt-image-2.6-') && usesRatios;
     const ratios = imageRatioKeys(model,service);
-    const allowAuto = usesRatios && !ext;
+    const allowAuto = !ext && (usesRatios || model.startsWith('gpt-image-2.'));
     const defaults = { ...(spec.resolutions.length && {resolution:spec.resolutions[0]}), size:allowAuto ? '' : 'square_1_1' };
-    const controls = [select('size', '画幅', allowAuto ? ['', ...ratios] : ratios, { ...IMAGE_RATIOS, '': '自动' })];
+    const controls = [select('size', '画幅', allowAuto ? ['', ...ratios] : ratios, { ...IMAGE_RATIOS, '': PROMPT_ASPECT_LABEL })];
     if (isMidjourney(model)) {
       Object.assign(defaults, { mj_speed: 'relax', mj_action: 'imagine', mj_raw:false, mj_tile:false, mj_hd:false });
       controls.unshift(select('mj_speed', '速度', ['relax', 'fast'], { relax: 'Relax 悠闲', fast: 'Fast 快速' }));

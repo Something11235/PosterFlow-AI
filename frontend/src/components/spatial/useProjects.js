@@ -24,14 +24,16 @@ export function useProjects({owner,kind,incoming,onImported,notify,showBlender})
 
   useEffect(()=>{
     let live=true;
-    fetchProjects(owner,kind).then(rows=>{
+    const token=new URLSearchParams(location.search).get("refine");
+    const project=token?import("../../lib/agent/refine.js").then(mod=>mod.refineSession(owner,token,kind)).catch(()=>null):null;
+    Promise.all([fetchProjects(owner,kind),project]).then(([rows,editing])=>{
       if(!live) return;
       const valid=rows.filter(entry=>{
         try { checkProject(kind,entry.project,true);return true; } catch { return false; }
       });
       const projects=restoreDemos(kind,valid);
       setList(projects);
-      setState(reset(projects[0] || blankProject(kind,true)));
+      setState(reset((editing&&projects.find(p=>p.id===editing.project.id)) || projects[0] || blankProject(kind,true)));
       if (valid.length<rows.length) notify('已跳过无法读取的本地工程。');
     }).catch(()=>{if(live) setState(reset(blankProject(kind,true)));});
     return ()=>{live=false;};

@@ -1,6 +1,7 @@
 import { getStoryboard, setShotReference } from "./creationCanvasStoryboard.js";
 
-export const PROJECT_ASSET_TYPES = {character:"角色", scene:"场景", prop:"道具", reference:"参考素材"};
+import {categoryFields} from "./libraryCategories.js";
+export {PROJECT_ASSET_TYPES} from "./libraryCategories.js";
 
 export function getProjectLibrary(project) {
   return project?.projectLibrary || [];
@@ -19,13 +20,13 @@ function updateAsset(project,id,update) {
 
 export function saveProjectLibraryImage(project, assetId, {id, name, category, filename}) {
   const title = String(name || "").trim();
-  if (!assetId || !title || title.length > 64 || !Object.hasOwn(PROJECT_ASSET_TYPES,category)) {
+  if (!assetId || !title || title.length > 64 || !category) {
     throw new Error("请填写素材名称和分类，并选择一张参考图。");
   }
   const version={id:crypto.randomUUID(),assetId,filename,createdAt:Date.now()};
   if (id) return updateAsset(project,id,item=>({...item,versions:[...item.versions,version]}));
   return {...project,projectLibrary:[...getProjectLibrary(project),{
-    id:crypto.randomUUID(),title,category,versions:[version],primaryId:version.id,
+    id:crypto.randomUUID(),title,...categoryFields(project,category),versions:[version],primaryId:version.id,
   }]};
 }
 
@@ -36,10 +37,17 @@ export function setProjectLibraryPrimary(project,id,versionId) {
   });
 }
 
-export function renameProjectLibraryAsset(project,id,title) {
+export function renameProjectLibraryAsset(project,id,title,category) {
   const name=String(title).trim();
   if (!name || name.length>64) throw new Error("素材名称须为 1–64 字。");
-  return updateAsset(project,id,item=>({...item,title:name}));
+  return updateAsset(project,id,item=>{
+    const next={...item,title:name};
+    if(category!==undefined){
+      delete next.categoryId;
+      Object.assign(next,categoryFields(project,category));
+    }
+    return next;
+  });
 }
 
 export function removeProjectLibraryAsset(project,id) {
@@ -65,7 +73,7 @@ export function bindProjectLibraryAsset(project,id,versionId,shotIds,kind,contex
   let node=project.nodes.find(row=>row.libraryItemId===id&&row.libraryVersionId===version.id&&row.assetId===version.assetId);
   if (!node) {
     node = {id:crypto.randomUUID(),type:"reference",assetKind:"image",assetId:version.assetId,
-      title:entry.title,filename:version.filename,libraryItemId:id,libraryVersionId:version.id,x:0,
+      title:entry.title,filename:version.filename,libraryItemId:id,libraryVersionId:version.id,...(version.personal&&{personal:version.personal}),x:0,
       y:project.nodes.reduce((top,row)=>Math.max(top,Number(row.y || 0)+235),0)};
     next={...project,nodes:[...project.nodes,node]};
   }

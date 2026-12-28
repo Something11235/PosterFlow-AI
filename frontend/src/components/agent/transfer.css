@@ -1,0 +1,16 @@
+.pa-transfer{box-sizing:border-box;width:min(480px,calc(100% - 24px));max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:1px solid #7596bb48;border-radius:18px;margin:auto;color:var(--pa-fg,#e5efff);background:var(--pa-bg,#121f30);padding:clamp(16px,4vw,26px);line-height:1.6;font-size:14px;box-shadow:0 14px 60px #02081360;overflow-wrap:anywhere}
+[data-theme=light] .pa-transfer{--pa-fg:#203858;--pa-bg:white}
+.pa-transfer::backdrop{background:#03102090}
+.pa-transfer h2{font-size:20px;font-weight:650}
+.pa-transfer p,.pa-transfer small{display:block;margin:8px 0 12px;opacity:.8}
+.pa-transfer label{display:grid;gap:6px;margin:10px 0;font-size:14px}
+.pa-transfer :is(input:not([type=checkbox]),textarea),.pa-transfer-card,.pa-transfer pre{width:100%;min-width:0;padding:10px;border:1px solid #789abe50;border-radius:10px;background:#789abe0c;color:inherit;font-size:16px}
+.pa-transfer .pa-transfer-check{display:flex;gap:10px;align-items:center}
+.pa-transfer input[type=checkbox]{appearance:auto;min-width:18px;height:18px;accent-color:#407ec9}
+.pa-transfer img{width:76px;height:76px;object-fit:contain}
+.pa-transfer pre{white-space:pre-wrap;max-height:200px;overflow:auto;font-size:13px}
+.pa-transfer footer{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:16px}
+.pa-transfer button{border-radius:9px;border:1px solid #779abe55;min-height:42px;padding:8px 15px}
+.pa-transfer button:last-child{background:#276bc1;color:white}
+.pa-transfer button:disabled{opacity:.55}
+.pa-transfer [role=alert]{color:#ea784c}

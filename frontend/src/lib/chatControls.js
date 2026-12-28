@@ -32,3 +32,7 @@ export function moveToFront(queue, id) {
 export function waitingDraft(request, effort, custom, generation) {
   return {id:crypto.randomUUID(), request, effort, custom, generation};
 }
+
+export function shouldSendMessage(event) {
+  return event.key==="Enter"&&!event.shiftKey&&!event.repeat&&!event.isComposing&&event.keyCode!==229;
+}

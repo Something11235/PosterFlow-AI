@@ -71,3 +71,27 @@ export async function exportSlices(bitmap, slices, {archive, signal, onProgress}
   signal.throwIfAborted();
   return zip ? zip.close() : files;
 }
+
+async function readSource(file) {
+  if (globalThis.createImageBitmap && file.type !== 'image/svg+xml') return createImageBitmap(file);
+  const image = new Image();
+  const url = URL.createObjectURL(file);
+  try {
+    image.src = url;
+    await image.decode();
+    return image;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+export async function readGridImage(file) {
+  let image;
+  try { image = await readSource(file); }
+  catch { throw new Error('图片无法读取，请换用完整的 PNG、JPEG 或 WebP 图片。'); }
+  if (!image.width || !image.height || image.width * image.height > 40000000 || Math.max(image.width, image.height) > 16384) {
+    image.close?.();
+    throw new Error('图片尺寸超出本机切分范围，请使用不超过 4000 万像素、单边不超过 16384 像素的图片。');
+  }
+  return image;
+}

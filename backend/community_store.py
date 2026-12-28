@@ -29,6 +29,11 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
+if __package__:
+    from . import community_discovery as discovery
+else:
+    import community_discovery as discovery
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS community_posts (
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, author_name TEXT NOT NULL,
@@ -94,7 +99,7 @@ class CommunityStore:
             if not self.initialized:
                 with self.lock:
                     if not self.initialized:
-                        conn.executescript(SCHEMA)
+                        conn.executescript(SCHEMA+discovery.SCHEMA)
                         self.initialized = True
             if write:
                 conn.execute('BEGIN IMMEDIATE')
@@ -298,14 +303,24 @@ class CommunityStore:
 
     def withdraw(self, post_id, owner):
         with self.connect(write=True) as conn:
-            row = conn.execute("SELECT media_url FROM community_posts WHERE id=? AND owner=? AND status IN ('published','withdrawn')",
-                               (post_id, owner)).fetchone()
-            if not row:
-                raise missing()
-            conn.execute("UPDATE community_posts SET status='withdrawn',document='{}' WHERE id=?", (post_id,))
-            if row['media_url']:
-                conn.execute("""INSERT OR IGNORE INTO community_copy_assets(claim,post_id,media_url,revision)
-                    VALUES(?,?,?,?)""", ('withdraw:'+post_id, post_id, row['media_url'], post_id))
+            return self.withdraw_in_transaction(conn, post_id, owner)
+
+    def discover(self, *args):
+        return discovery.discover(self, *args)
+
+    def curate(self, viewer, action, **options):
+        return discovery.curate(self, viewer, action, **options)
+
+    @staticmethod
+    def withdraw_in_transaction(conn, post_id, owner):
+        row = conn.execute("SELECT media_url FROM community_posts WHERE id=? AND owner=? AND status IN ('published','withdrawn')",
+                           (post_id, owner)).fetchone()
+        if not row:
+            raise missing()
+        conn.execute("UPDATE community_posts SET status='withdrawn',document='{}' WHERE id=?", (post_id,))
+        if row['media_url']:
+            conn.execute("""INSERT OR IGNORE INTO community_copy_assets(claim,post_id,media_url,revision)
+                VALUES(?,?,?,?)""", ('withdraw:'+post_id, post_id, row['media_url'], post_id))
         return row['media_url']
 
     def clear_withdrawn_url(self, post_id):

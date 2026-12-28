@@ -4,6 +4,7 @@ import { ArrowDownToLine, Check, ChevronDown, ChevronLeft, ChevronRight, FileTex
 import { saveBrowserFile } from "../../lib/browserSave";
 import { userCredits } from "../../lib/credits";
 import { tokenBillingHint } from "../../lib/textBilling";
+import {useRecentProject} from "../../lib/recentCreations.js";
 import { useTaskSource } from "../../lib/taskCenter";
 import { pptTaskRows } from "../../lib/localCenter";
 import { accessPptProject, continueGuestOriginal, createPptPresentation, deletePptPresentation, finishPptRequest, getPptChat, isPptPreflightError, LEGACY_PPT_PROJECT_ID, newPptChatSession, newPptProject, openPptLibrary, pptChatContext, PPT_MODEL_NAMES, requestPpt, selectPptPresentation, setPptChatDraft } from "../../lib/pptProject";
@@ -371,6 +372,7 @@ function PptEditor({ active: visible = true, taskTarget, owner, signedIn, authHe
     } finally { submitting.current = false; if (mounted.current) setBusy(""); }
   }
   const currentTitle = project.name || project.deck?.title || project.topic.trim() || library.projects.find(item => item.id === projectId)?.title;
+  useRecentProject(owner,"ppt",projectId,currentTitle,ready&&visible);
   async function regeneratePages(selection, requirements) {
     if (paused) throw new Error(MODEL_WARNINGS.paused.detail);
     if (!signedIn) { onLogin(); return; }

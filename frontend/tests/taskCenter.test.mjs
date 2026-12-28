@@ -118,3 +118,21 @@ test("discovery badge clears on open for this owner without affecting task notif
   temporary.open();
   assert.equal(temporary.getSnapshot().unseen, false);
 });
+
+test("removing one canvas project forgets its navigation and notification, not another project or the media receipt", () => {
+  const env=environment();
+  const hub=createTaskCenter("owner",env);
+  const deleted={projectId:"a",type:"image",nodeId:"n"};
+  const other=job("completed",{id:"other",projectId:"b",type:"video"});
+  hub.sync("canvas",[job("running",deleted),other]);
+  hub.sync("canvas",[job("completed",deleted),other]);
+  assert.equal(hub.getSnapshot().notice.row.projectId,"a");
+  hub.sync("image",[job("completed")]);
+  hub.openProject("canvas","a");
+  hub.forgetCanvasProject("a");
+  assert.equal(hub.getSnapshot().command,null);
+  assert.equal(hub.getSnapshot().notice,null);
+  assert.ok(hub.getSnapshot().rows.some(r=>r.source==="image"&&r.id==="request-1"));
+  assert.ok(hub.getSnapshot().rows.some(r=>r.projectId==="b"));
+  assert.ok(!createTaskCenter("owner",env).getSnapshot().rows.some(r=>r.projectId==="a"));
+});

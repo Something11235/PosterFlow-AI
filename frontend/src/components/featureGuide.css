@@ -1,0 +1,13 @@
+button.pf-guide.pf-guide {
+  display:inline-flex;align-items:center;justify-content:center;gap:4px;
+  height:auto;min-height:34px;min-width:34px;width:max-content;max-width:100%;flex:none;
+  background:transparent;border:1px solid transparent;
+  color:var(--pf-blue,#8fbfff);box-shadow:none;cursor:pointer;
+  font-family:inherit;font-size:12px;font-weight:500;line-height:1.5;
+  border-radius:8px;padding:5px 7px;vertical-align:middle;white-space:nowrap
+}
+[data-theme="light"] button.pf-guide.pf-guide {color:var(--pf-blue,#225da4)}
+button.pf-guide.pf-guide:is(:hover,:focus-visible) {border-color:currentColor;background:color-mix(in srgb,currentColor 8%,transparent)}
+button.pf-guide.pf-guide:focus-visible {outline:2px solid currentColor;outline-offset:1px}
+button.pf-guide.pf-guide.is-compact {padding-inline:6px}
+@media(max-width:600px){button.pf-guide.pf-guide{min-height:40px;min-width:40px}}

@@ -28,16 +28,26 @@ function connectionIssue(model, input) {
   return "";
 }
 
-function referenceIssue(model, files, limit) {
+// All selected models receive the same files, in the same order.
+export function comparisonReferenceLimits(models) {
+  const ids = models.length ? models : [undefined];
+  const limits = ids.map(imageReferenceLimits);
+  return {
+    limit: Math.min(...ids.map(id => imageResolutionSpec(id)?.maxReferences ?? MAX_REFERENCE_IMAGES)),
+    maxBytes: Math.min(...limits.map(item => item.maxBytes)),
+    maxTotalBytes: Math.min(...limits.map((item, i) =>
+      ids[i] === "gemini-nano-banana-2.1" ? 50 * MB : item.maxTotalBytes)),
+  };
+}
+
+function referenceIssue(model, files) {
   if (!files.length) return "";
+  const {limit, maxBytes, maxTotalBytes} = comparisonReferenceLimits([model]);
   if (!limit) return "仅支持文生图，请移除参考图或更换模型。";
   if (files.length > limit) return `已选 ${files.length} 张参考图，最多支持 ${limit} 张。`;
-  const {maxBytes, maxTotalBytes} = imageReferenceLimits(model);
   const index = files.findIndex(file => file.size > maxBytes);
   if (index !== -1) return `第 ${index + 1} 张参考图超过 ${maxBytes / MB} MB，请压缩后重试。`;
-  // The 2.1 API has a separate total upload limit, even for valid single files.
-  const totalLimit = model === "gemini-nano-banana-2.1" ? 50 * MB : maxTotalBytes;
-  if (files.reduce((sum, file) => sum + file.size, 0) > totalLimit) return `参考图合计不能超过 ${totalLimit / MB} MB。`;
+  if (files.reduce((sum, file) => sum + file.size, 0) > maxTotalBytes) return `参考图合计不能超过 ${maxTotalBytes / MB} MB。`;
   return "";
 }
 
@@ -74,14 +84,14 @@ function dimensions(model, spec, input) {
   return ratios.includes(ratio) ? {label:ratio + "（按比例）"} : {reason:"不支持当前自定义宽高比，请选择预设比例。"};
 }
 
-function describeModel(input, model) {
+export function describeModel(input, model) {
   const {billingMode, outputFormat, resolution, referenceFiles} = input;
   const spec = imageResolutionSpec(model);
   const item = {model, label:spec?.label || model, price:null, config:"", reason:""};
   const custom = billingMode === "own_key" && model && model === customImageModelId(input.customModel);
   if ((!spec && !custom) || isRetiredImageModel(model)) return {...item, reason:"模型不可用，请重新选择。"};
   const frame = dimensions(model, spec, input);
-  let reason = connectionIssue(model, input) || referenceIssue(model, referenceFiles, spec?.maxReferences ?? MAX_REFERENCE_IMAGES);
+  let reason = connectionIssue(model, input) || referenceIssue(model, referenceFiles);
   if (!reason && input.negativePrompt?.trim() && !isMidjourney(model) && !(custom && input.negativeModel === model)) {
     reason = "请取消「带入负面提示词」后再选用此模型。";
   }

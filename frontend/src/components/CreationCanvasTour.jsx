@@ -57,7 +57,7 @@ function findTargets(steps, workspace) {
   });
 }
 
-export default function CreationCanvasTour({ steps, onDismiss, label = "画布新手指引", scope = ".cc-workspace" }) {
+export default function CreationCanvasTour({ steps, onDismiss, onShown, label = "画布新手指引", scope = ".cc-workspace" }) {
   const dialog = useRef(null), card = useRef(null), highlight = useRef(null);
   const [targets, setTargets] = useState([]);
   const [page, setPage] = useState(0);
@@ -74,7 +74,7 @@ export default function CreationCanvasTour({ steps, onDismiss, label = "画布�
   }, []);
 
   useLayoutEffect(() => {
-    const workspace = document.querySelector(scope);
+    const workspace = typeof scope === 'string' ? document.querySelector(scope) : scope;
     if (!workspace) return;
     const refresh = () => {
       const found = findTargets(steps, workspace);
@@ -89,9 +89,19 @@ export default function CreationCanvasTour({ steps, onDismiss, label = "画布�
   }, [steps, scope]);
 
   useLayoutEffect(() => {
+    if (targets.length && dialog.current?.open) onShown?.();
+  }, [onShown, targets.length]);
+
+  useLayoutEffect(() => {
     if (!current) return;
     const { anchor } = current;
-    anchor.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+    const { top, bottom } = viewBounds();
+    const rect = anchor.getBoundingClientRect();
+    // A small control scrolled exactly to the edge can sit under the mobile
+    // navigation or lose its focus ring. Keep large workspaces in place.
+    const edge = Math.min(96, (bottom - top) / 5);
+    const center = rect.height < (bottom - top) / 2 && (rect.top < top + edge || rect.bottom > bottom - edge);
+    anchor.scrollIntoView({ block: center ? "center" : "nearest", inline: "nearest", behavior: "instant" });
     const view = window.visualViewport;
     const place = () => positionStep(anchor, highlight.current, card.current);
     place();
@@ -112,7 +122,8 @@ export default function CreationCanvasTour({ steps, onDismiss, label = "画布�
   }, [current]);
 
   return createPortal(<dialog ref={dialog} className="cc-tour" aria-labelledby={titleId} aria-describedby={bodyId}
-    onCancel={event => { event.preventDefault(); onDismiss(); }} onKeyDown={event => {
+    onClick={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); event.stopPropagation(); onDismiss(); }} onKeyDown={event => {
+      event.stopPropagation();
       if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
         event.preventDefault(); event.stopPropagation();
         setPage(clamp(index + (event.key === "ArrowLeft" ? -1 : 1), 0, targets.length - 1));

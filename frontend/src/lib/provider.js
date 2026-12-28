@@ -32,6 +32,7 @@ export const APIMART_IMAGE_MODELS = [
 ];
 export const apimartImageModel = model => APIMART_IMAGE_MODELS.find(item => item.value === model);
 
+export const PROMPT_ASPECT_LABEL = '由提示词决定';
 export const IMAGE_RATIOS = { square_1_1: '1:1', landscape_16_9: '16:9', portrait_9_16: '9:16',
   landscape_4_3: '4:3', portrait_3_4: '3:4', landscape_3_2: '3:2', portrait_2_3: '2:3', wide_21_9: '21:9', ...NANO_BANANA_3_RATIOS };
 

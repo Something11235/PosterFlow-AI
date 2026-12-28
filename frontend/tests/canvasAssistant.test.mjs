@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {shortFilmProject,applyShortFilmShots} from "../src/lib/canvasShortFilm.js";
+import {canvasTextPayload,finishCanvasText} from "../src/lib/creationCanvasText.js";
+import {previewCanvasEdit,scopedTextInput,applyCanvasEdit,undoCanvasEdit} from "../src/lib/canvasAssistant.js";
+import {initialCanvasFields} from "../src/components/creationCanvasLayout.js";
+
+const fixture=()=>applyShortFilmShots({id:"original",nodes:[],edges:[],...shortFilmProject({name:"雨天",brief:"绝不发送私有剧本",style:"",ratio:"16:9"})});
+test("third shot only, reversible, no stale scope or change to locked or unrelated shots",()=>{
+  const p=fixture(), before=structuredClone(p);
+  const draft=previewCanvasEdit(p,{instruction:"仅将第三镜改成特写"});
+  assert.deepEqual(p,before);
+  assert.equal(draft.index,2);
+  const next=applyCanvasEdit(p,draft);
+  assert.equal(next.storyboard.shots[2].camera,"特写");
+  assert.deepEqual(next.nodes,p.nodes);
+  assert.deepEqual(next.storyboard.shots.filter((_,i)=>i!==2),before.storyboard.shots.filter((_,i)=>i!==2));
+  assert.deepEqual(undoCanvasEdit(next).storyboard,before.storyboard);
+  assert.throws(()=>applyCanvasEdit(next,draft),/变化/);
+  assert.throws(()=>applyCanvasEdit({...p,id:"other"},draft),/项目/);
+  assert.throws(()=>previewCanvasEdit(p,{target:p.storyboard.shots[0].id,instruction:"第3镜改为全景"}),/范围/);
+  assert.throws(()=>previewCanvasEdit(p,{instruction:"第二镜和第三镜改为近景"}),/一个/);
+  p.storyboard.shots[2].frame={locked:true};
+  assert.throws(()=>applyCanvasEdit(p,draft),/锁定/);
+});
+test("remote billing request contains only the selected field, out-of-order responses cannot apply",()=>{
+  const p=fixture(),instruction="仅将第三镜改成特写";
+  p.storyboard.shots[2].camera="平视";
+  p.storyboard.shots[1].description="其他镜头";
+  const input=scopedTextInput(p,{instruction});
+  const body=canvasTextPayload(input,"req");
+  assert.equal(body.text,"平视");
+  assert.doesNotMatch(JSON.stringify(body),/其他镜头|original|私有|scopedEdit|nodeId/);
+  const task={input,id:"req"};
+  const pending={...p,textRequest:task};
+  const done={request_id:"req",status:"succeeded",prompt:"特写",billing:{charged_credits:0.15}};
+  assert.equal(finishCanvasText(pending,task,{...done,request_id:"other"}),pending);
+  const result=finishCanvasText(pending,task,done);
+  assert.equal(finishCanvasText(result,task,done),result);
+  assert.equal(result.textProposal.billing.charged_credits,.15);
+});
+test("only a selected prompt is editable and shared-node impact is rejected",()=>{
+  const p={...initialCanvasFields(),id:"project"};
+  const prompt=p.nodes[1];prompt.text="蓝色的天";
+  const opts={target:prompt.id,instruction:"把蓝色换成金色"};
+  const edit=previewCanvasEdit(p,opts);
+  assert.equal(applyCanvasEdit(p,edit).nodes[1].text,"金色的天");
+  p.edges.push({from:prompt.id,to:p.nodes[3].id});
+  assert.throws(()=>applyCanvasEdit(p,edit),/多个/);
+});

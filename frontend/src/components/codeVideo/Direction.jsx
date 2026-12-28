@@ -1,5 +1,6 @@
+import CinematicPreset from "../CinematicPreset.jsx";
 import { useRef, useState } from 'react';
-import { ChevronDown, FileText, Paperclip, Music2, Sparkles, Square, X, WandSparkles } from 'lucide-react';
+import { ChevronDown, FileText, Film, Paperclip, Music2, Sparkles, Square, X, WandSparkles } from 'lucide-react';
 import { isChatImage, pastedChatImages, chatImageTypes } from '../../lib/chatImages.js';
 import { audioFile, picture } from '../../lib/codeVideo/project.js';
 import { effortHint, effortLabels } from '../../lib/reasoningEffort.js';
@@ -16,8 +17,8 @@ const demoPrompt='为 PosterFlow AI 制作一支品牌宣传片。以海上灯�
 const isAudio=file=>file.type.startsWith('audio/')||/\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(file.name);
 const isPhoto=file=>!file.name?.toLowerCase().endsWith('.svg')&&isChatImage(file);
 
-export default function Direction({project,patch,modify,setModify,session,generate,stop,busy,generating,pending,forget,problem,disabled,reading,setReading,service,identity,onLogin,active,plan,setPlan,notice}) {
-  const uploads=useRef(null);
+export default function Direction({project,patch,modify,setModify,session,generate,stop,busy,generating,pending,forget,problem,disabled,reading,setReading,service,identity,onLogin,active,plan,setPlan,notice,revision,openMotion}) {
+  const uploads=useRef(null),input=useRef(null);
   const [error,setError]=useState('');
   const {models,model,label,custom,profile,paused,configured,unsupported,efforts,effort}=service;
   const {images,track,scripts=[]}=project;
@@ -66,7 +67,7 @@ export default function Direction({project,patch,modify,setModify,session,genera
       <div className="cv-prompt" onDragOver={e=>e.preventDefault()} onDrop={e=>{
         if(e.dataTransfer.files.length){e.preventDefault();load([...e.dataTransfer.files]);}
       }}>
-        <textarea id="cv-prompt" value={project.prompt} onChange={e=>patch({prompt:e.target.value})}
+        <textarea id="cv-prompt" ref={input} title={Array.from(project.prompt).length+" 字符"} value={project.prompt} onChange={e=>patch({prompt:e.target.value})}
           placeholder={modify?'想改哪个镜头？可以指定秒数、文字、配色和转场。':'例如，为我的品牌做一支开场动画。星光汇聚成标志，跟着鼓点切换画面，最后浮现品牌名。'}
           onPaste={e=>{const files=pastedChatImages(e.clipboardData);if(files.length){e.preventDefault();load(files);}}}/>
         {images.length>0&&<div className="cv-images">{images.map((img,i)=><button type="button" key={i}
@@ -81,13 +82,18 @@ export default function Direction({project,patch,modify,setModify,session,genera
           <button type="button" aria-label="移除音乐" onClick={()=>patch({track:null,music:'score',bpm:120})}><X size={15}/></button>
         </div>}
         <div className="cv-flex">
-          <button type="button" onClick={()=>uploads.current.click()}><Paperclip size={16}/>上传附件</button>
-          <small>也可粘贴截图</small>
+          <button type="button" title="最多 4 张图片、4 份脚本和 1 首音乐，支持粘贴截图" onClick={()=>uploads.current.click()}><Paperclip size={16}/>上传附件</button>
         </div>
         <input ref={uploads} hidden type="file" aria-label="上传图片、音乐或脚本" accept={[chatImageTypes,'audio/*',scriptAccept].join(',')} multiple
           onChange={e=>{load([...e.target.files]);e.target.value='';}}/>
       </div>
-      <small>{hasAttachments?'生成时发送图片、脚本文本和节拍信息。音乐原件留在本机。':'可添加 4 张图片、4 份脚本和 1 首音乐。AI 根据素材安排画幅、时长和节奏。'}</small>
+      {!modify&&<CinematicPreset key={identity+":"+revision} input={input} value={project.prompt} controls="cv-prompt" showCount={false} disabled={blocked} onChange={prompt=>patch({prompt})}/>}
+      <div className="cv-motion-entry">
+        <div className="cv-flex">
+          <button type="button" className="cv-btn" title={project.source?"保留当前画面，按时间分成多个镜头并另存副本":"按主题新建分镜，或逐镜填写画面、字幕和时长"} onClick={()=>openMotion("new")}><Film size={16}/>分镜剪辑</button>
+          {!modify&&<button className="cv-link" type="button" onClick={()=>openMotion("sample")}>体验六镜样例</button>}
+        </div>
+      </div>
       <div className="cv-service">
         <div className="cv-flex">
           <label htmlFor="cv-model">创作模型</label>
@@ -117,6 +123,7 @@ export default function Direction({project,patch,modify,setModify,session,genera
       onClose={()=>service.setSettings(false)}/>}
     {(error||reading||issue)&&<small className="cv-message" role="status">{reading?'正在处理素材…':error||issue}</small>}
     <div className="cv-submit">
+      {hasAttachments&&<small>生成时发送图片、脚本文本和节拍信息。音乐原件留在本机。</small>}
       <small>{custom?'由自定义服务商计费，不扣平台积分。':needsResearch(model,project.prompt)?assistedSearchHint:'按实际 Token 计费。'}预览与导出免费。</small>
       {generating&&plan&&<small>{notice}</small>}
       {generating?<button type="button" className="cv-btn" onClick={stop}><Square size={15}/>停止生成</button>

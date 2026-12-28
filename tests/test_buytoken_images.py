@@ -79,6 +79,23 @@ class BuyTokenImagesTests(unittest.TestCase):
             result = self.client.get('/api/buytoken-images/tasks/' + RID, headers=headers)
         return result
 
+    def test_implicit_size_follows_prompt_on_pixel_only_service_and_explicit_choice_wins(self):
+        for prompt, options, pixels in (
+            ("一辆车，横屏 16:9", {}, "1024x576"),
+            ("竖版夜景", {"resolution": "2K"}, "1152x2048"),
+            ("拍摄时间 19:16，画幅 4：3", {}, "1024x768"),
+            ("横屏 21∶9", {}, "1024x440"),
+            ("9:16 竖屏", {"size": "landscape_16_9"}, "1024x576"),
+            ("竖屏 9:16", {"size": "square_1_1"}, "1024x1024"),
+            ("中景，时间 19:16", {}, "1024x1024"),
+            ("不要竖屏，选择横屏", {}, "1024x576"),
+            ("一盏灯", {}, "1024x1024"),
+        ):
+            with self.subTest(prompt=prompt, options=options):
+                body = provider.build_request(server, MODEL, {"prompt": prompt, **options}, [])
+                self.assertEqual(body["payload"]["size"], pixels)
+                self.assertEqual(body["payload"]["prompt"], prompt)
+
     def test_both_models_send_one_standard_json_post_and_preserve_prices_count(self):
         for model in provider.MODELS:
             self.job.update(status='submitting', provider_result_urls=[], image_keys=[])

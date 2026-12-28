@@ -13,12 +13,15 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.local import LocalProxy
 
 if __package__:
-    from . import community_sources as sources, spatial_projects as spatial
+    from . import community_sources as sources, spatial_projects as spatial, community_discovery as discovery
+    from . import community_workflow as workflow
     from .image_analysis import prepare_jpeg
     from .community_store import CommunityError, CommunityStore, encoded
     from .community_supabase import SupabaseCommunityStore
     from .supabase_service import SupabaseGateway
 else:
+    import community_discovery as discovery
+    import community_workflow as workflow
     import community_sources as sources
     import spatial_projects as spatial
     from image_analysis import prepare_jpeg
@@ -27,7 +30,7 @@ else:
     from supabase_service import SupabaseGateway
 
 
-KINDS = sources.MEDIA | {'character','worldbook','prompt', *spatial.KINDS}
+KINDS = sources.MEDIA | {'character','worldbook','prompt','workflow', *spatial.KINDS}
 COOKIE = 'community_local_session'
 ACCOUNTS = {'creator': '本地创作者', 'reader': '本地读者', 'admin': '本地管理员'}
 MAX_BODY = 384 * 1024
@@ -177,6 +180,16 @@ def public_book_file(post_id, kind, title, content, credit):
 
 
 def publication(raw):
+    if isinstance(raw, dict) and raw.get('kind') == 'workflow':
+        checked_object(raw, {'kind', 'title', 'description', 'content', 'request_id'})
+        title = text_field(raw.get('title'), 120, '标题', required=True)
+        desc = text_field(raw.get('description', ''), 1600, '简介')
+        try:
+            return dict(kind='workflow', request_id=identifier(raw.get('request_id')),
+                        title=workflow.public_text(title, 120), description=workflow.public_text(desc, 1600),
+                        content=workflow.check_workflow(raw.get('content')))
+        except ValueError as exc:
+            raise invalid(str(exc)) from None
     if isinstance(raw, dict) and raw.get("kind") in spatial.KINDS:
         checked_object(raw, {"kind", "title", "description", "content", "request_id", "cover", "remix_of", "public_prompt"})
         kind = raw["kind"]
@@ -448,6 +461,31 @@ def create_community_blueprint(server):
         store.moderate(kind, identifier(target_id), who['id'], hidden, reason)
         return jsonify(success=True)
 
+    @bp.get('/discover')
+    def discover():
+        info = discovery.validate_options(request.args, identifier, text_field, invalid)
+        private = info['feed'] in ('private', 'notices', 'following')
+        who = viewer(required=private, profile=private)
+        kind = request.args.get('kind') or None
+        if kind and kind not in KINDS:
+            raise invalid('请选择作品分类。')
+        offset, limit = pagination(24)
+        return jsonify(store.discover(who['id'] if who else '', info, kind,
+                                      text_field(request.args.get('q',''),160,'搜索词'), offset, limit))
+
+    @bp.put('/curation')
+    def curate():
+        who = viewer(required=True, profile=True)
+        raw = checked_object(body(), {'action','title','deadline','post','group','active'})
+        info = discovery.validate_options(raw, identifier, text_field, invalid, write=True)
+        if info['action'] in ('theme','feature') and not who['can_moderate']:
+            raise CommunityError('ADMIN_REQUIRED', '此操作需要社区管理员权限。', 403)
+        server.enforce_rate_limit('community-curate', who['id'], 60, 60)
+        result = store.curate(who, **info)
+        if info['action'] == 'private':
+            return finish_withdrawal(info['post'], result.get('url'))
+        return jsonify(result)
+
     @bp.get('/posts')
     def get_posts():
         kind, scope, sort = request.args.get('kind'), request.args.get('scope','all'), request.args.get('sort','latest')
@@ -548,7 +586,9 @@ def create_community_blueprint(server):
     @bp.delete('/posts/<post_id>')
     def withdraw(post_id):
         who = viewer(required=True, profile=True)
-        url = store.withdraw(post_id,who['id'])
+        return finish_withdrawal(post_id, store.withdraw(post_id,who['id']))
+
+    def finish_withdrawal(post_id, url):
         if url:
             try:
                 media_adapter().delete_public_media(url, post_id=post_id)

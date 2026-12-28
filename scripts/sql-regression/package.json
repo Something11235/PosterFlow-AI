@@ -1,0 +1,10 @@
+{
+  "name": "posterflow-sql-regression",
+  "private": true,
+  "scripts": {
+    "test": "node check.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "0.6.3"
+  }
+}

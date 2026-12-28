@@ -100,3 +100,23 @@ test("restoring a deleted prompt or disconnected link preserves existing results
   assert.equal(repairStoryboardShot(fixed, shot.id).nodes.length, fixed.nodes.length);
   assert.match(storyboardPlan(fixed, ["removed"], "video").items[0].error, /已移除/);
 });
+
+test("a plain shot follows the image prompt by default without touching the video or an explicit aspect", () => {
+  const project = withShots(), shot = getStoryboard(project).shots[0];
+  const read = p => getShotQuote(p,shot,"image");
+  const quote = read(project);
+  const aspect = quote.controls.find(field=>field.key==="size");
+  assert.equal(quote.params.size,"");
+  assert.deepEqual(aspect.options[0],{value:"",label:"由提示词决定"});
+  assert.equal(aspect.effectiveValue,"");
+  const video = getShotNodes(project,shot).video;
+  const fixed = setShotParam(project,shot.id,"image","size","portrait_9_16");
+  assert.equal(read(fixed).params.size,"portrait_9_16");
+  assert.deepEqual(getShotNodes(fixed,shot).video,video);
+  const square = setShotParam(fixed,shot.id,"image","size","square_1_1");
+  assert.equal(read(JSON.parse(JSON.stringify(square))).params.size,"square_1_1");
+  const reset = setShotParam(square,shot.id,"image","size","");
+  assert.equal(read(reset).params.size,"");
+  assert.equal(read(fixed).credits,quote.credits);
+  assert.equal(read(setShotModel(reset,shot.id,"image","grok-imagine-2.0-ext")).params.size,"square_1_1");
+});

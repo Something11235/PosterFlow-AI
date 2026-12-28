@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { imageComparePlan } from "../src/lib/imageComparePlan.js";
+import { comparisonReferenceLimits, imageComparePlan } from "../src/lib/imageComparePlan.js";
 import { IMAGE_MODEL_OPTIONS, NANO_BANANA_3, imageCreditCost } from "../src/lib/provider.js";
 
 const gpt = "gpt-image-2.6-flare", legacy = "gpt-image-2.5-flare";
@@ -39,6 +39,17 @@ test("single-image totals reuse the creation quote for every platform model and 
   assert.deepEqual(result.items.map(row => row.price),[2,2.5,1.5]);
   assert.equal(result.total,6);
   assert.match(item(ext).config,/自动清晰度/);
+});
+
+test("the comparison picker uses the strictest count, file and total limits of selected models", () => {
+  const MB = 1024 * 1024;
+  const mj = "midjourney-v8.2";
+  assert.deepEqual(comparisonReferenceLimits([]), {limit:8,maxBytes:16*MB,maxTotalBytes:Infinity});
+  assert.deepEqual(comparisonReferenceLimits([nano,nano21,mj,grok]), {limit:3,maxBytes:12*MB,maxTotalBytes:50*MB});
+  assert.equal(comparisonReferenceLimits([gpt,ext]).limit,0);
+  assert.equal(comparisonReferenceLimits([gpt,"my-custom-model"]).limit,8);
+  assert.equal(plan([gpt,mj],{referenceFiles:refs(4,12)}).reason,"");
+  assert.match(plan([gpt,mj],{referenceFiles:refs(4,13)}).reason,/12 MB/);
 });
 
 test("unsupported references never get silently dropped or charged", () => {

@@ -58,12 +58,13 @@
 }
 .cc-project-actions .cc-export-trigger span { display:inline; }
 .cc-project-actions .cc-tool-button:hover { background:#233247; }
-@container canvas-workspace (max-width:1180px) {
+@container canvas-workspace (max-width:1330px) {
+  .cc-workspace-modes button { padding-inline:6px; gap:5px; }
   .cc-workspace-modes button svg { display:none; }
   .cc-workspace .cc-workspace-modes { gap:3px; }
   .cc-project-actions [data-canvas-guide=projects] span { display:none; }
 }
-@container canvas-workspace (max-width:940px) {
+@container canvas-workspace (max-width:1020px) {
   .cc-workspace .cc-project-bar { grid-template-columns:minmax(0,1fr) auto; padding:9px 10px 0; gap:5px; }
   .cc-workspace .cc-workspace-modes { grid-area:2/1/3/-1; justify-self:stretch; justify-content:center; }
   .cc-workspace-modes button { flex:1; max-width:156px; padding:0; }
@@ -86,12 +87,29 @@
   .cc-saved:has(.lucide-x) { color:#ff9999; }
   .cc-saved .lucide-x { color:inherit; }
 }
-/* Keep sockets and saved node coordinates independent of the toolbar. */
-.cc-graph .cc-board {
-  background-color:#101925;
-  background-image:radial-gradient(circle at 1px 1px,#39495b 0.75px,transparent 1px);
-  background-size:18px 18px;
+.cc-assistant-open svg { color: var(--studio-blue); }
+@container canvas-workspace (max-width:1100px) {
+  .cc-project-actions .cc-assistant-open span { display:none; }
 }
+@container canvas-workspace (max-width:440px) {
+  .cc-workspace .cc-project-actions .cc-export-trigger { width:38px; padding:0; }
+  .cc-workspace .cc-project-actions .cc-export-trigger span { display:none; }
+}
+dialog.cc-assistant {
+  width:min(410px,100%); max-width:100%; height:100dvh; max-height:100dvh; inset:0 0 0 auto; margin:0;
+  background:var(--pf-bg); color:var(--pf-ink); border:0; border-left:1px solid var(--pf-edge);
+  padding:20px 18px max(24px,env(safe-area-inset-bottom)); overflow:auto; overscroll-behavior:contain;
+}
+dialog.cc-assistant[open] { display:flex; flex-direction:column; gap:15px; }
+.cc-assistant::backdrop { background:#060d1761; }
+.cc-assistant>header { color:var(--pf-blue); }
+.cc-assistant header strong { font-size:18px; flex:1; }
+.cc-assistant label, .cc-assistant section { display:grid; grid-template-columns:minmax(0,1fr); gap:7px; }
+.cc-assistant section { border-top:1px solid var(--pf-edge); padding-top:14px; }
+.cc-assistant p { margin:0; font-size:14px; }
+.cc-assistant blockquote { margin:0; padding:9px; white-space:pre-wrap; border:1px solid var(--pf-edge); border-radius:8px; max-height:25dvh; overflow:auto; }
+.cc-assistant blockquote.cc-new-copy { border-color:var(--pf-blue); }
+/* Keep sockets and saved node coordinates independent of the toolbar. */
 .cc-board .cc-node { background:var(--studio-raised); border-color:#47586d; box-shadow:var(--studio-shadow); }
 .cc-board .cc-node.cc-selected { border-color:var(--studio-blue); box-shadow:0 0 0 2px #84bbff29,0 8px 24px #03080e80; }
 .cc-node-header { flex-basis:35px; background:transparent; }

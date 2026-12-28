@@ -3,6 +3,7 @@ import { Check, FileUp, Send } from 'lucide-react';
 import { COMMUNITY_KINDS, communityDate, communityPostUrl, communityRequest, isCommunityBook, isCommunityMedia, isCommunityProject } from '../../lib/community.js';
 import { AccessControls, BookPreview, CommunityDialog, PromptParameters } from './CommunityParts';
 import GalleryImagePreview from '../GalleryImagePreview';
+import WorkflowPreview from './WorkflowPreview';
 import './community.css';
 
 async function prepareBook(kind, {value, file}) {
@@ -108,10 +109,14 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     if (lock.current) return;
     setError('');
     const body = {kind,title:title.trim(),description:description.trim()};
+    if (draft.fromAgent && !permission) {setError('请先核对素材授权和公开范围。');return;}
     if (!body.title) {setError('请填写作品名称。');return;}
     if (media) {
       if (!selected || assetIndex >= selected.asset_count) {setError('请选择要公开的创作结果。');return;}
       Object.assign(body,{source_id:sourceId,asset_index:assetIndex});
+    } else if (kind === 'workflow') {
+      if (!draft.content || !permission) {setError('请核对工作流预览后确认分享。');return;}
+      body.content=draft.content;
     } else if (project) {
       if (!draft.content || !draft.cover) {setError('请从创作工作台选择作品。');return;}
       if (sharePrompt && !prompt.trim()) {setError('请填写公开提示词，或取消勾选。');return;}
@@ -135,15 +140,25 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     } catch (cause) {setError(cause.message);}
     finally {lock.current = false; setBusy(false);}
   }
+  if (kind === 'workflow' && !draft.content) return <div className="community-gate">
+    <p>在画布项目中打开「批量导出 → 分享工作流」，选择公开内容。</p>
+    <a className="community-secondary" href="/?area=canvas">前往画布</a>
+  </div>;
   if (project && !draft.content) return <div className="community-gate">
     <p>在创作页打开项目，点击「分享到社区」即可发布可复刻的作品。</p>
     <a className="community-secondary" href={'/?area='+kind}>前往{kind==='3d'?'3D 创作':'游戏创作'}</a>
   </div>;
   return <form className="community-form" onSubmit={submit}>
     <fieldset disabled={busy}>
+    {kind==='workflow'&&<>
+      <WorkflowPreview value={draft.content}/>
+      <label className="community-checkbox"><input type="checkbox" required checked={permission} onChange={e=>setPermission(e.target.checked)}/>已核对预览，确认可公开分享以上内容</label>
+    </>}
+    {draft.fromAgent && kind!=='workflow' && <label className="community-checkbox"><input type="checkbox" required checked={permission}
+      onChange={e=>setPermission(e.target.checked)}/>已核对公开范围、署名与授权，确认作品及包含的素材可以公开</label>}
     {project && <figure className="community-project-card">
       <img alt="即将发布的工程封面" src={draft.cover}/>
-      <figcaption>将公开封面和可编辑的完整工程{['html','three'].includes(draft.content.mode)?'（含全部源码，请检查是否有私人信息）':kind==='3d'?'（含隐藏部件）':''}，其他人可{kind==='game'?'在线试玩和':''}一键复刻。参考附件和本地记录不会上传。</figcaption>
+      <figcaption>将公开封面和可编辑的完整工程{['html','three'].includes(draft.content.mode)?'（含全部源码，请检查是否有私人信息）':kind==='3d'?'（含隐藏部件）':''}，其他人可{kind==='game'?'在线试玩和':''}一键复刻。{draft.fromAgent?'工程内嵌的图片、文字和数据也会公开，请逐项核对。':'参考附件和本地记录不会上传。'}</figcaption>
       {draft.remix_of && <a href={communityPostUrl(draft.remix_of)} target="_blank" rel="noopener noreferrer">保留原作署名 · 查看原作 ↗</a>}
     </figure>}
     {media && <>
@@ -194,7 +209,7 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     </fieldset>
     {error && <p className="community-error" role="alert">{error}</p>}
     <footer className="community-form-footer"><span>发布后，访客可以查看此作品。</span>
-      <button className="community-primary" disabled={busy || preparing || (media && !selected) || (book && !content)} type="submit"><Send size={15}/>{busy ? '发布中…' : '确认发布'}</button></footer>
+      <button className="community-primary" disabled={busy || preparing || (media && !selected) || (book && !content) || (draft.fromAgent && !permission)} type="submit"><Send size={15}/>{busy ? '发布中…' : '确认发布'}</button></footer>
   </form>;
 }
 
@@ -209,7 +224,7 @@ export default function CommunityPublisher({draft, headers, access, onLogin, onC
   </div></CommunityDialog>;
   return <CommunityDialog title="发布到作品广场" onClose={onClose} busy={busy}><div className="community-dialog-body">
     {!access.viewer ? <div className="community-gate"><p>登录后可以选择自己的作品，或发布提示词、角色卡和世界书。</p><AccessControls access={access} onLogin={onLogin}/></div> : <>
-      <label className="community-kind-field">作品类型<select disabled={busy || isCommunityProject(draft.kind)} value={kind} onChange={event => setKind(event.target.value)}>
+      <label className="community-kind-field">作品类型<select disabled={busy || draft.fromAgent || draft.kind==='workflow' || isCommunityProject(draft.kind)} value={kind} onChange={event => setKind(event.target.value)}>
         {Object.entries(COMMUNITY_KINDS).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <PublicationForm key={kind + ':' + access.viewer.id} kind={kind} draft={kind === draft.kind ? draft : {}} headers={headers} busy={busy} setBusy={setBusy} onPublished={stayInWorkspace ? setReceipt : onPublished}/>
     </>}

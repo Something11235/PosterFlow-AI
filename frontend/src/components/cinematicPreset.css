@@ -1,0 +1,11 @@
+.pf-cinema-fill { display:grid; justify-items:start; gap:2px; min-width:0; }
+.pf-cinema-fill small { font-size:12px; color:var(--studio-hint,var(--color-text-muted)); }
+.pf-cinema-fill .music-preset-actions { display:flex; justify-content:flex-start; flex-wrap:wrap; gap:2px 14px; }
+.pf-cinema-fill .studio-example {
+  margin:0; padding:3px 2px; min-height:32px; display:inline-flex; align-items:center; gap:5px;
+  background:transparent; border:0; font-size:13px; color:var(--studio-blue,var(--color-text-secondary)); border-radius:6px; cursor:pointer;
+}
+.pf-cinema-fill .studio-example:hover:not(:disabled) { background:color-mix(in srgb,currentColor 8%,transparent); }
+.pf-cinema-fill .studio-example:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
+.pf-cinema-fill .studio-example:disabled { opacity:.45; cursor:not-allowed; }
+@media (max-width:600px) { .pf-cinema-fill .studio-example { min-height:42px; } }

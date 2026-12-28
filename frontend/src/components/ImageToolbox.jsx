@@ -1,5 +1,5 @@
 import WebReference from "./WebReference";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, BookOpen, Brush, Camera, Clapperboard, Columns3,
   Grid3X3, Image as ImageIcon, Loader2, Maximize2, Palette, ScanFace, ScanSearch, Shirt, Sparkles, X,
@@ -14,6 +14,7 @@ import ImageAnalysis from "./ImageAnalysis";
 import ModelPicker from "./ModelPicker";
 import ImageGridSplitter from "./ImageGridSplitter";
 
+const LocalTools=lazy(()=>import("./LocalTools"));
 const icons = { turnaround: Columns3, emotions: ScanFace, costume: Shirt, design: BookOpen,
   angles: Camera, storyboard: Clapperboard, background: ImageIcon, style: Palette, expand: Maximize2, detail: Sparkles };
 const tile = "flex min-h-12 items-center gap-2 rounded-lg border border-border-subtle bg-bg-tertiary/70 px-3 text-sm font-medium transition hover:border-accent/50 hover:bg-bg-elevated focus-visible:outline-accent";
@@ -72,6 +73,7 @@ function ToolMenu({ choose, onEdit, canvasAllowed }) {
   return <section>
     <h3 className="mb-3 text-sm text-text-secondary">处理图片</h3>
     <div className="grid grid-cols-2 gap-2">
+      <button type="button" className={tile} onClick={()=>choose("local")}>裁剪、压缩与格式</button>
       <button type="button" className={tile} onClick={() => choose("split")}>
         <Grid3X3 size={17} className="text-accent"/>图片切分<span aria-hidden="true" className="ml-auto hidden text-xs text-text-muted sm:inline">本机</span>
       </button>
@@ -149,6 +151,7 @@ export default function ImageToolbox({ source, authHeaders, authenticated, onClo
         <p>{failure}</p>
         <button className={tile} type="button" onClick={() => { setImage(null); setFailure(""); setAttempt(a => a + 1); }}>重新读取原图</button>
       </div> : !image ? <div role="status" className="flex items-center gap-2 p-8"><Loader2 className="animate-spin" size={18}/>正在读取原图…</div>
+        : tool === "local" ? <Suspense fallback={<p>正在打开本机工具…</p>}><LocalTools initialFile={image.file} onBack={goBack} onSendToCanvas={onSendToCanvas}/></Suspense>
         : tool === "split" ? <ImageGridSplitter file={image.file} onSendToCanvas={onSendToCanvas} onBack={goBack}/>
         : <div className="grid gap-4 p-4 sm:gap-6 sm:p-6 md:grid-cols-[minmax(0,4fr)_minmax(0,5fr)]">
           <figure className="flex min-w-0 flex-col gap-2">

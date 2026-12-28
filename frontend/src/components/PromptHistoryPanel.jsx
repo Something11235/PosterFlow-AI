@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, AudioLines, Box, Gamepad2, Archive, Check, Download, FolderHeart, Image, ImageOff, Music2, Presentation,
+import { ArrowLeft, AudioLines, Box, Clapperboard, Sparkles, Gamepad2, Archive, Check, Download, FolderHeart, Image, ImageOff, Music2, Presentation,
   RefreshCw, Search, Star, Video, Workflow, X } from "lucide-react";
 import { getLocalWorkBlob, deleteLocalWork, getLocalWorksLocation } from "../lib/localWorksStore";
 import { notifyLocalWorks } from "../lib/localWorksCapture";
@@ -13,7 +13,7 @@ import useWorksLibrary from "./useWorksLibrary";
 import WorkDetails from "./WorkDetails";
 import "./myWorks.css";
 
-const kinds = { image:Image, music:Music2, video:Video, audio:AudioLines, "3d":Box, game:Gamepad2, ppt:Presentation, canvas:Workflow };
+const kinds = { motion:Clapperboard, agent:Sparkles, image:Image, music:Music2, video:Video, audio:AudioLines, "3d":Box, game:Gamepad2, ppt:Presentation, canvas:Workflow };
 const scopes = { all:"全部", starred:"收藏", local:"本机原件", temp:"临时预览", history:"历史记录", draft:"项目草稿" };
 const defaults = { query:"", scope:"all", type:"", date:"" };
 const clock = new Intl.DateTimeFormat("zh-CN", { timeZone:"Asia/Shanghai", hour12:false, hour:"2-digit", minute:"2-digit" });

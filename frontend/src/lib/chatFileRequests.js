@@ -45,11 +45,13 @@ const spreadsheet = /预算表|考勤表|排班表|收支表|明细表|数据表
 
 // [] means regular chat, null lets the model pick a file type for an explicit
 // download request. Never inspect attachment text or previous replies for intent.
-export function fileIntent({text = "", format}) {
+export function fileIntent({text = "", format, discussion}) {
   if (isPromptEdit({text, format})) return [];
   if (Object.hasOwn(formats,format)) return [format]; // old saved turns
   const sample = text.trim();
   const prompt = sample.length > 2400 ? sample.slice(0,1200) + "\n" + sample.slice(-1200) : sample;
+  if (discussion && /还没想好|尚未确定|可能做|先聊|先讨论|先分析|从哪(?:里)?入手|给些?思路|有什么建议|该选哪|是否适合|可以做什么|只写提纲|只要大纲/.test(prompt) &&
+      !/下载|导出|打包|另存/.test(prompt)) return [];
   if (!action.test(prompt) ||
       /(?:不要|不需要|不用)(?:生成|导出|下载|文件)|只(?:需|要)?(?:给|看|输出)?(?:代码|文字|文本)|\b(?:how (?:to|can)|do not (?:create|generate|export))\b/i.test(prompt)) return [];
   if (/能生成哪些|支持哪些|(?:告诉我|说说|教我|解释|讲讲)[^。！？\n]{0,24}(?:如何|怎么|怎样)/.test(prompt)) return [];

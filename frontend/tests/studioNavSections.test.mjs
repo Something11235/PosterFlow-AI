@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { CREATION_LINKS, CREATION_SECTIONS, SHORTCUTS, restoreNavSections } from "../src/components/studio/studioNavSections.js";
 
 test("the always-visible shortcuts and grouped sections expose every creation destination once on mobile", () => {
-  assert.deepEqual(SHORTCUTS.map(item => item.id), ["home", "canvas"]);
+  assert.deepEqual(SHORTCUTS.map(item => item.id), ["home", "agent", "canvas"]);
   assert.deepEqual(CREATION_SECTIONS.map(({ number, label, items }) => [number, label, items.map(item => item.id)]), [
     ["01", "多媒体创作", ["image", "video", "music", "audio", "3d", "game"]],
     ["02", "AI 应用", ["chat", "tavern", "ppt"]],
   ]);
-  assert.deepEqual(CREATION_LINKS.map(item => item.label), ["创作总览", "创作画布", "图像创作", "视频创作", "音乐创作",
+  assert.deepEqual(CREATION_LINKS.map(item => item.label), ["创作总览", "Agent", "创作画布", "图像创作", "视频创作", "音乐创作",
     "音频创作", "3D 创作", "游戏创作", "AI 对话", "AI 酒馆", "一键 PPT"]);
   assert.ok(CREATION_LINKS.every(item => item.icon));
 });

@@ -1,7 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 export const TaskCenterContext = createContext(null);
-export const taskNames = { image: "图像", video: "视频", music: "音乐", audio: "音频", "3d": "3D 创作", game: "游戏创作", ppt: "PPT", canvas: "画布" };
+export const taskNames = { motion:"分镜工程", agent:"Agent", image: "图像", video: "视频", music: "音乐", audio: "音频", "3d": "3D 创作", game: "游戏创作", ppt: "PPT", canvas: "画布" };
 const states = ["running", "unknown", "failed", "completed"];
 const terminal = row => row.status === "completed" || row.status === "failed";
 const validId = value => typeof value === "string" && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value);
@@ -23,6 +23,7 @@ export function mergeCenterRows(groups) {
     else {
       const next = rank(prev) >= rank(row) ? prev : row;
       byId.set(key, { ...next,
+        agentProject: prev.agentProject || (prev.source==="agent" ? prev.projectId : row.source==="agent" ? row.projectId : undefined),
         fromCanvas: prev.source === "canvas" || row.source === "canvas" || prev.fromCanvas,
         ...(next.status === "failed" && [prev, row].some(item => item.refund === "refunded") ? { refund: "refunded" } : {}),
       });
@@ -35,7 +36,7 @@ function normalize(source, raw, now) {
   if (!validId(raw?.id) || !validType(source) || !states.includes(raw.status)) return null;
   const when = typeof raw.createdAt === "string" ? Date.parse(raw.createdAt) : raw.createdAt;
   const createdAt = Number.isFinite(when) && when > 0 && when <= now + 60000 ? when : now;
-  const type = source === "canvas" && validType(raw.type) ? raw.type : source;
+  const type = (source === "canvas" || source === "agent") && validType(raw.type) ? raw.type : source;
   return { source, type, id:raw.id, createdAt, status:raw.status,
     title:text(raw.title, 90), model:text(raw.model, 80), error:text(raw.error, 180), hint:text(raw.hint, 180),
     canRetry:raw.canRetry === true && raw.status === "failed",
@@ -145,12 +146,20 @@ export function createTaskCenter(owner, env = globalThis) {
       const time = Date.now(), old = groups.get(source) || [];
       const previous = new Map(old.map(row => [row.id, row]));
       const next = rows.map(row => normalize(source, row, previous.get(row?.id)?.createdAt || time)).filter(Boolean);
-      if (!["image", "3d", "game"].includes(source)) {
+      if (!["image", "3d", "game", "motion", "agent"].includes(source)) {
         const ids = new Set(next.map(keyOf));
         for (const item of old) if (!ids.has(keyOf(item)) && item.createdAt > time - WEEK) next.push(detach(item));
       }
       const group = next.sort((a,b) => Number(terminal(a)) - Number(terminal(b)) || b.createdAt - a.createdAt).slice(0, MAX_PER_SOURCE);
       if (JSON.stringify(old) !== JSON.stringify(group)) update(source, group);
+    },
+    forgetCanvasProject(projectId) {
+      if (!projectId) return;
+      const matches = row => row?.source === "canvas" && row.projectId === projectId;
+      const existing = groups.get("canvas") || [];
+      if (existing.some(matches)) update("canvas", existing.filter(row => !matches(row)));
+      if (matches(state.notice?.row)) publish({notice:null});
+      if (matches(state.command?.row)) publish({command:null});
     },
     openProject(source, projectId, billing) {
       if (source === "audio" && projectId) {

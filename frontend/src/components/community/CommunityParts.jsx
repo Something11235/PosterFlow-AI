@@ -3,7 +3,7 @@ import { AudioLines, Box, Gamepad2, BookOpen, Bookmark, Heart, Image, Layers3, M
 import { CommunityArtwork } from './CommunityArtwork';
 import { COMMUNITY_KINDS, communityDate, communitySourceUrl, isCommunityProject } from '../../lib/community.js';
 
-const KIND_ICONS = {'3d':Box,game:Gamepad2,image: Image, music: AudioLines, video: Video, character: Users, worldbook: BookOpen, prompt: Quote};
+const KIND_ICONS = {workflow:Layers3,'3d':Box,game:Gamepad2,image: Image, music: AudioLines, video: Video, character: Users, worldbook: BookOpen, prompt: Quote};
 
 export function KindIcon({kind, ...props}) {
   const Icon = KIND_ICONS[kind] || Layers3;
@@ -63,6 +63,7 @@ export function WorkCover({post, detail = false}) {
     </div>}
     {media}
     {detail && media && dimensions && <small className="community-image-size">原图 {dimensions.width} × {dimensions.height} px</small>}
+    {!detail&&post.rank>0&&<span className="cq-rank">第 {post.rank} 名 · {post.score} 分</span>}
     {!detail && <span className="community-kind"><Icon size={13}/>{post.kind==='game'?'游戏 · 在线试玩':COMMUNITY_KINDS[post.kind]}</span>}
     {detail && post.kind === 'music' && url && !failed && <audio aria-label={post.title} controls preload="none" src={url} onError={() => setFailed(true)}/>}
     {detail && failed && <div className="community-media-error" role="status">

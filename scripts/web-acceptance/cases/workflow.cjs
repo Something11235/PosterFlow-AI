@@ -1,0 +1,45 @@
+const {actor,api}=require('./community.cjs')
+const {run,assert}=require('./base.cjs')
+const {board}=require('./board.cjs')
+const file='[data-canvas-node-type=reference] input[type=file]'
+run(async b=>{
+ for (const width of [1440,390,320]){
+  const title='耳机分镜 '+String(Date.now()).slice(-6)
+  const c=await actor(b,'creator',width),r=await actor(b,'reader',width)
+  const {p,btn}=c
+  await c.go('canvas')
+  await p.locator(file).setInputFiles(__dirname+'/samples/six.png')
+  await p.getByLabel('节点提示词').fill('私有测试 sk-123456789 https://private.invalid/token=123456')
+  await p.getByLabel('节点提示词').blur(); await p.waitForTimeout(450)
+  const original=await board(p);assert(original.nodes[0].assetId)
+  await btn('批量导出').click();await p.getByText('分享工作流',{exact:true}).click()
+  await btn('预览并分享到广场').click()
+  await p.getByPlaceholder('给作品起个名字').fill(title)
+  await p.getByLabel(/已核对预览/).check()
+  await c.snap('14-preview')
+  const resp=p.waitForResponse(api+'posts')
+  await btn('确认发布').click()
+  const sent=await resp
+  assert.doesNotMatch(sent.request().postData(),/sk-|invalid|token|私有|six.png|assetId|asset_name|voice_id/)
+  const data=await sent.json()
+  assert.ok(sent.ok(),JSON.stringify(data).slice(0,300));await btn('返回工作区').click()
+  await r.go('community');await r.btn('工作流').click();await r.open(title)
+  if(process.env.TEST_REPLAY)await require('./tours.cjs').tour(r,'workflow');
+  await r.btn('复制为独立画布').click()
+  await r.p.locator(file).setInputFiles(__dirname+'/samples/six.png')
+  await r.p.getByLabel('节点提示词').fill('复制后改为特写');await r.p.getByLabel('节点提示词').blur()
+  await r.p.waitForTimeout(520)
+  assert.match(await r.p.locator('[data-canvas-node-type=image]').first().innerText(),/积分/)
+  const copy=await board(r.p)
+  assert.notEqual(copy.id,original.id);assert(copy.nodes[0].assetId);assert.notEqual(copy.nodes[0].assetId,original.nodes[0].assetId)
+  assert.equal(copy.nodes[1].text,'复制后改为特写');assert.equal(copy.edges.length,original.edges.length)
+  assert.deepEqual(await board(p),original)
+  await r.snap('14-copy')
+  await r.go('community');await r.open(title);await r.btn('复制为独立画布').waitFor()
+  const del=await p.request.delete(api+'posts/'+data.post.id);assert(del.ok())
+  await r.btn('复制为独立画布').click();await r.p.getByText(/作者已撤销/).waitFor()
+  assert.equal((await board(r.p)).id,copy.id)
+  for (let t of [r,c]){assert.deepEqual(t.posts,[]);assert.deepEqual(t.errors,[]);await t.p.close()}
+  console.log('14 OK public payload, independent copy, current quote and stale post protection',width)
+ }
+})

@@ -1,8 +1,14 @@
+import FeatureGuide from "./FeatureGuide.jsx";
+import NamedAssets from "./NamedAssets";
+import {numberProblem} from "../lib/namedReferences.js";
 import WebReference from "./WebReference";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, ChevronRight, Columns2, LoaderCircle, Minus, Plus, RotateCcw, Star, X } from "lucide-react";
+import { ArrowLeft, Check, ChevronRight, Columns2, ImagePlus, LoaderCircle, Minus, Plus, RotateCcw, Star, X } from "lucide-react";
 import { isMidjourney, IMAGE_RATIOS, imagePickerOptions } from "../lib/provider";
-import { imageComparePlan } from "../lib/imageComparePlan";
+import { comparisonReferenceLimits, imageComparePlan } from "../lib/imageComparePlan";
+import { prepareReferenceBatch, referenceBatchFeedback, referenceFileKey, REFERENCE_FILE_ACCEPT, removeReferenceMentions } from "../lib/referenceSelection";
+import { pastedChatImages } from "../lib/chatImages";
+import ReferenceThumbnail from "./ReferenceThumbnail";
 import { comparisonRequest, comparisonRows, imageServiceFor, lowBalance, nextComparisons, retryComparison } from "../lib/imageCompareJobs";
 import { imageFavoriteId } from "../lib/myWorks";
 import useWorkFavorites from "../lib/useWorkFavorites";
@@ -19,7 +25,13 @@ const originChanged = "图片服务已变更，请用当前配置重新对比。
 const center = {scale:1, x:0, y:0};
 
 function Setup({limit,form, models, constraints, access, balance, onConfirm, onBack, onSetup, activeCount, previous}) {
-  const [draft, setDraft] = useState(() => form);
+  const initial = previous?.draft ?? form;
+  const [draft, setDraft] = useState(() => initial);
+  const [negativeText, setNegativeText] = useState(initial.negativePrompt);
+  const promptRef = useRef(null), picker = useRef(null), pending = useRef(null);
+  const [reading, setReading] = useState(false);
+  const [feedback, setFeedback] = useState(null);
+  useEffect(() => () => pending.current?.abort(), []);
   const [selected, setSelected] = useState(() => {
     const retained = previous?.jobs.map(job => job.model).filter(model => models.includes(model));
     return retained?.length ? retained : form.model ? [form.model] : [];
@@ -30,17 +42,91 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
   const outputCount = selected.reduce((total, id) => total + (isMidjourney(id) ? 4 : 1), 0);
   const short = platform && lowBalance(balance,plan.total);
   const conflict = plan.items.some(item => item.reason);
-  const issue = form.source !== draft.source ? originChanged : access || plan.reason || (short ? "积分不足，请减少模型数量或先补充积分。" : "");
+  const issue = form.source !== draft.source ? originChanged : access || numberProblem(draft.prompt,draft.referenceFiles.length) || plan.reason || (short ? "积分不足，请减少模型数量或先补充积分。" : "");
   const patch = next => setDraft(old => ({...old,...next}));
-  const enabled = !issue && selected.length >= 2 && selected.length <= 4 && !conflict;
+  const enabled = !reading && !issue && selected.length >= 2 && selected.length <= 4 && !conflict;
+  const files = draft.referenceFiles;
+  const limits = comparisonReferenceLimits(selected);
+  const full = files.length >= limits.limit;
+
+  async function addReferences(incoming) {
+    if (!incoming.length || pending.current) return;
+    if (full) {
+      setFeedback({warning:true,text:limits.limit ? "已达参考图上限，请先移除部分图片。" : "请先取消选择仅支持文生图的模型。"});
+      return;
+    }
+    const controller = new AbortController();
+    pending.current = controller;
+    setReading(true);
+    setFeedback(null);
+    try {
+      const batch = await prepareReferenceBatch(files, incoming, limits.limit, controller.signal, limits);
+      if (controller.signal.aborted) return;
+      if (batch.files.length) patch({referenceFiles:[...files,...batch.files]});
+      setFeedback(referenceBatchFeedback({...batch,added:batch.files.length},limits));
+    } catch {
+      if (!controller.signal.aborted) setFeedback({warning:true,text:"参考图读取失败，请重新选择。"});
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) setReading(false);
+    }
+  }
+  function removeReference(index) {
+    setNegativeText(removeReferenceMentions(negativeText,index,files.length));
+    patch({
+      referenceFiles:index === null ? [] : files.filter((_,i)=>i !== index),
+      prompt:removeReferenceMentions(draft.prompt,index,files.length),
+      negativePrompt:removeReferenceMentions(draft.negativePrompt,index,files.length),
+    });
+    setFeedback(null);
+  }
+  function mention(index) {
+    const field = promptRef.current;
+    const tag = "@图" + (index + 1);
+    if (field.value.length - (field.selectionEnd-field.selectionStart) + tag.length > field.maxLength) {
+      setFeedback({warning:true,text:"提示词已达字数上限，请先删减后再插入引用。"});
+      return;
+    }
+    field.setRangeText(tag,field.selectionStart,field.selectionEnd,"end");
+    patch({prompt:field.value});
+    field.focus();
+  }
   return <>
-    <div className="ic-body">
+    <div className="ic-body" onPaste={e=>{
+      const images=pastedChatImages(e.clipboardData);
+      if (images.length) {e.preventDefault();addReferences(images);}
+    }} onDragOver={e=>{if (e.dataTransfer.types.includes("Files")) e.preventDefault();}}
+      onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();addReferences(Array.from(e.dataTransfer.files));}}}>
       <div className="ic-caption">
         <label htmlFor="ic-prompt">共用提示词</label>
         <WebReference value={draft.prompt} onChange={prompt=>patch({prompt})} maxLength={6000} plain/>
-        <span>{draft.referenceFiles.length ? draft.referenceFiles.length + " 张参考图" : "文生图"} · {selected.some(isMidjourney) ? "Midjourney 每组 4 张，其余各 1 张" : "每个模型 1 张"}</span>
+        <span>{selected.some(isMidjourney) ? "Midjourney 每组 4 张，其余各 1 张" : "每个模型 1 张"}</span>
       </div>
-      <textarea id="ic-prompt" rows={2} maxLength={6000} placeholder="描述你想对比的画面" value={draft.prompt} onChange={e => patch({prompt:e.target.value})}/>
+      <textarea ref={promptRef} id="ic-prompt" rows={2} maxLength={6000} placeholder="描述你想对比的画面" value={draft.prompt} onChange={e => patch({prompt:e.target.value})}/>
+      <NamedAssets owner={form.source.owner} prompt={draft.prompt} field={promptRef} files={files} limits={limits} onChange={patch} disabled={reading}/>
+      <div className="ic-refs" role="group" aria-label="共用参考图">
+        <div className="ic-ref-controls">
+          <input hidden ref={picker} type="file" multiple accept={REFERENCE_FILE_ACCEPT} aria-label="选择参考图"
+            onChange={e=>{addReferences(Array.from(e.target.files));e.target.value="";}}/>
+          <button type="button" disabled={reading || full} onClick={()=>picker.current.click()}>
+            <ImagePlus size={16}/>{files.length ? "继续添加" : "上传参考图"}
+          </button>
+          <small>{limits.limit ? <>{files.length}/{limits.limit} 张 · 单张 ≤ {limits.maxBytes/1048576} MB
+            {Number.isFinite(limits.maxTotalBytes) && ` · 合计 ≤ ${limits.maxTotalBytes/1048576} MB`}</> : "请先取消选择仅支持文生图的模型"}</small>
+          {files.length > 0 && <button className="ic-clear" type="button" disabled={reading} onClick={()=>removeReference(null)}>清空</button>}
+        </div>
+        {files.length > 0 && <div className="ic-thumbs">
+          {files.map((file,i)=><div key={referenceFileKey(file)}>
+            <button type="button" aria-label={`插入 @图${i+1}`} title={file.name} onClick={()=>mention(i)}>
+              <ReferenceThumbnail file={file} number={i+1}/><span>图{i+1}</span>
+            </button>
+            <button type="button" disabled={reading} aria-label={`移除参考图${i+1}`} onClick={()=>removeReference(i)}><X size={16}/></button>
+          </div>)}
+        </div>}
+        {limits.limit > 0 && <small>所有模型共用参考图，可拖入或粘贴。{files.length > 0 && "点击缩略图插入 @图 引用。"}</small>}
+        {reading ? <small role="status">正在读取参考图…</small> : feedback?.text &&
+          <small role={feedback.warning ? "alert" : "status"} className={feedback.warning ? "ic-warn" : ""}>{feedback.text}</small>}
+      </div>
       <div className="ic-settings">
         {selected.some(isMidjourney) && <select aria-label="Midjourney 速度" value={draft.mjSettings?.mj_speed || "relax"}
           onChange={e=>patch({mjSettings:{...draft.mjSettings,mj_speed:e.target.value}})}>
@@ -52,13 +138,13 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
         <select aria-label="对比画幅" value={draft.size} onChange={e=>patch({size:e.target.value})}>
           <option value="">自动画幅</option>
           {Object.entries(IMAGE_RATIOS).map(([key,label])=><option key={key} value={key}>{label}</option>)}
-          {form.size === "custom" && <option value="custom">{form.customSize.width} × {form.customSize.height}</option>}
+          {initial.size === "custom" && <option value="custom">{initial.customSize.width} × {initial.customSize.height}</option>}
         </select>
-        {form.outputFormat !== "png" && <select aria-label="对比格式" value={draft.outputFormat} onChange={e=>patch({outputFormat:e.target.value})}>
-          <option value={form.outputFormat}>{form.outputFormat.toUpperCase()}</option><option value="png">PNG</option>
+        {initial.outputFormat !== "png" && <select aria-label="对比格式" value={draft.outputFormat} onChange={e=>patch({outputFormat:e.target.value})}>
+          <option value={initial.outputFormat}>{initial.outputFormat.toUpperCase()}</option><option value="png">PNG</option>
         </select>}
-        {form.negativePrompt.trim() && <label><input type="checkbox" checked={Boolean(draft.negativePrompt.trim())}
-          onChange={e=>patch({negativePrompt:e.target.checked ? form.negativePrompt : ""})}/>带入负面提示词</label>}
+        {negativeText.trim() && <label><input type="checkbox" checked={Boolean(draft.negativePrompt.trim())}
+          onChange={e=>patch({negativePrompt:e.target.checked ? negativeText : ""})}/>带入负面提示词</label>}
       </div>
       <div className="ic-caption"><h3>选择模型</h3><span>已选 {selected.length} / 4</span></div>
       <div className="ic-picks">
@@ -66,8 +152,8 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
           const item = imageComparePlan(input,[id]).items[0];
           const index = selected.indexOf(id);
           const blocked = index < 0 && Boolean(item.reason || selected.length === 4);
-          return <button className="ic-pick" key={id} type="button" aria-label={item.label} aria-pressed={index >= 0} disabled={blocked}
-            onClick={()=>setSelected(index >= 0 ? selected.filter(model=>model !== id) : [...selected,id])}>
+          return <button className="ic-pick" key={id} type="button" aria-label={item.label} aria-pressed={index >= 0} disabled={reading || blocked}
+            onClick={()=>{setFeedback(null);setSelected(index >= 0 ? selected.filter(model=>model !== id) : [...selected,id]);}}>
             <span className="ic-tick">{index >= 0 && <Check size={14}/>}</span>
             <span className="ic-model"><strong>{item.label}</strong>
               {item.reason ? <small className="ic-warn">{item.reason}</small> : <small>{item.config}</small>}
@@ -263,7 +349,7 @@ export default function ImageComparison({limit,open,owner,form,configured,servic
     onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>e.stopPropagation()}>
     {open && <>
       <header className="ic-head">
-        <div className="ic-title"><Columns2 size={20}/><h2 id="ic-heading">多模型对比</h2></div>
+        <div className="ic-title"><Columns2 size={20}/><h2 id="ic-heading">多模型对比</h2><FeatureGuide name="compare" title="多模型对比" active={editing} compact/></div>
         <button type="button" aria-label="关闭多模型对比" onClick={close}><X size={19}/></button>
       </header>
       {editing ? <Setup {...{limit,form,models,constraints,access,balance,onSetup,activeCount}} previous={!changed ? batch : null}

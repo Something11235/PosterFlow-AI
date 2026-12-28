@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Archive, Download, ExternalLink, X } from "lucide-react";
 import { saveBrowserFile } from "../lib/browserSave";
 import { CANVAS_MEDIA_LABELS, canvasBackupUrl, canvasBatchDownloads, canvasDownloadName, createCanvasArchive, readCanvasDownload, safeCanvasName } from "../lib/creationCanvasDownloads";
@@ -38,7 +38,10 @@ export function CanvasDownloadAction({ item, scope }) {
   </>;
 }
 
-export default function CreationCanvasExport({ project, scope, onClose }) {
+const CanvasWorkflowShare = lazy(()=>import("./CanvasWorkflowShare.jsx"));
+
+export default function CreationCanvasExport({ project, scope, onClose, quote }) {
+  const [sharing,setSharing]=useState(false);
   const [items] = useState(() => canvasBatchDownloads(project));
   const [selected, setSelected] = useState(() => new Set(items.map(item => item.id)));
   const [progress, setProgress] = useState("");
@@ -65,6 +68,9 @@ export default function CreationCanvasExport({ project, scope, onClose }) {
   }
   return <dialog className="cc-dialog cc-export-dialog" ref={dialog} aria-label="批量导出" onCancel={e => { e.preventDefault(); if (!progress) onClose(); }}>
     <header><h2>批量导出</h2><button type="button" disabled={Boolean(progress)} onClick={onClose} aria-label="关闭导出窗口"><X size={18}/></button></header>
+    <details className="cc-share-graph" onToggle={e=>setSharing(e.currentTarget.open)}><summary>分享工作流</summary>
+      {sharing&&<Suspense fallback={<small>正在读取节点…</small>}><CanvasWorkflowShare project={project} owner={scope.owner} quote={quote} onClose={onClose}/></Suspense>}
+    </details>
     {items.length ? <><p>选择要打包到 ZIP 的画布素材。</p>
       <div className="cc-export-list">{items.map(item => <label key={item.id}>
         <input type="checkbox" checked={selected.has(item.id)} disabled={Boolean(progress)} onChange={() => setSelected(current => {

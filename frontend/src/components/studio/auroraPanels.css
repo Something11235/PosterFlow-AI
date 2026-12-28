@@ -1,0 +1,90 @@
+/* Paint interface surfaces only. Media players, exports, user backgrounds,
+   canvas artwork, slide previews and embedded documents keep their own colors. */
+:root[data-backdrop="aurora"] .studio-app {
+  /* Give each feature its native tokens so nested states continue to work. */
+  .cv-layout {
+    --cv-line:var(--aurora-edge);--cv-bg:var(--aurora-solid);--cv-control:var(--aurora-input);
+    --cv-accent:var(--aurora-link);--cv-fg:var(--aurora-ink);--cv-sub:#d4e6fa;--cv-muted:var(--aurora-muted);
+  }
+  :is(.seed-audio,.seed-form,.seed-disclosure) {
+    --seed-line:var(--aurora-edge);--seed-paper:var(--aurora-solid);--seed-text:var(--aurora-ink);
+    --seed-sub:var(--aurora-muted);--seed-focus:var(--aurora-link);
+  }
+  .mv-studio {--mv-panel:var(--aurora-solid)}
+  .cc-workspace {
+    background:transparent;--cc-panel:var(--aurora-solid);--cc-line:var(--aurora-edge);--cc-muted:var(--aurora-muted);
+    --studio-surface:#102140;--studio-raised:var(--aurora-control);--studio-line:var(--aurora-edge);
+    --studio-ink:var(--aurora-ink);--studio-hint:var(--aurora-muted);--studio-blue:var(--aurora-link);
+  }
+  .pfsp {
+    --sp-text:var(--aurora-ink);--sp-soft:#d0e2fc;--sp-dim:var(--aurora-muted);--sp-accent:var(--aurora-link);
+    --sp-border:var(--aurora-edge);--sp-panel:var(--aurora-solid);--sp-control:var(--aurora-control);--sp-well:#0c1e3c;
+    background:transparent;
+  }
+  .tavern-workspace {
+    --tavern-bg:#102141;--tavern-raised:var(--aurora-control);--tavern-panel:var(--aurora-solid);
+    --tavern-border:var(--aurora-edge);--tavern-blue:var(--aurora-link);--tavern-muted:var(--aurora-muted);
+    --tavern-text:var(--aurora-ink);--tavern-secondary:#d3e5fa;
+  }
+  .community-page.studio-page {
+    --cq-ink:var(--aurora-ink);--cq-muted:var(--aurora-muted);--cq-blue:var(--aurora-link);
+    --cq-line:var(--aurora-edge);--cq-panel:var(--aurora-solid);
+  }
+  .ai-chat {--chat-line:var(--aurora-edge)}
+  .ppt-workspace {--ppt-edge:var(--aurora-edge);--ppt-highlight:var(--aurora-link);--ppt-action:#2d60c8}
+
+  /* Main panels share the same wash as the image prompt editor. */
+  :is(.studio-start-pair>section,.studio-media-card,.studio-feature-entry,.studio-model-card,
+      .home-composer,.home-resource,.pf-recent,.studio-editor-panel,.studio-result-panel,.music-output,
+      .music-editor,.seed-console,.seed-monitor,.cv-left,.cv-right,.mv-start,.mv-view,.mv-inspector,
+      .pa-compose,.pa-goal,.pa-step,.pa-board,.chat-composer,.tavern-character-card,
+      .tavern-conversations,.tavern-context-sidebar,.ppt-brief,.ppt-editor,.ppt-extension,
+      .pfsp-sidebar,.community-card,.companion-zone,.style-prompt-zone,.personal-style-form,
+      .creative-materials .surface,.cc-board .cc-node:not(.cc-selected)) {
+    background:var(--aurora-panel);
+    border-color:var(--aurora-edge);
+    box-shadow:var(--aurora-shadow);
+  }
+  .cc-board .cc-node.cc-selected {background:var(--aurora-panel)}
+  .studio-creation-grid .studio-media-card .studio-card-bottom {background:#0a1a385e}
+  :is(.studio-start-pair>section,.studio-media-card,.studio-feature-entry,.studio-model-card,
+      .home-resource,.community-card,.tavern-character-card):hover {border-color:#77a9e7}
+  .studio-start-pair :is(.studio-agent-copy,.studio-canvas-feature-copy) p {color:#c1d7f2}
+  .studio-page .studio-eyebrow {color:var(--aurora-link)}
+  .studio-scroll {scrollbar-color:#739ed06e transparent}
+  .studio-github-support {background:#0a1a3761;color:#c3dfff;border-color:var(--aurora-line)}
+  .studio-top-drafts,.studio-credit-card {background:var(--aurora-control)}
+  :is(.pa-compose,.chat-composer,.pfsp-composer,.cv-prompt,.video-prompt-editor):focus-within {
+    border-color:var(--aurora-link);box-shadow:0 0 0 3px #91cfff24;
+  }
+  .pfsp-view {background-color:#0c1d3952}
+  .tavern-message-list[data-background=none] {background-color:#0c1d3970}
+  :is(.video-references,.video-prompt-editor,.video-model-settings,.video-generation-controls,
+      .music-reference-empty,.music-reference-card,.music-track,.studio-form-footer,.ppt-preview-header,
+      .pfsp-composer,.pfsp-dock,.chat-persistent,.tavern-composer-area,.tavern-chat-layout,
+      .creative-materials .pf-asset-drawer>summary,.community-search,.community-sort) {
+    background:var(--aurora-soft);border-color:var(--aurora-line);
+  }
+  :is(.studio-segments,.seed-categories,.video-mode-switch,.cv-tabs,.pfsp-segment,.ppt-segments,
+      .cc-workspace-modes,.tavern-search,.cv-prompt,.cv-code textarea,.iw-rail>div>.surface select,
+      .studio-field :is(textarea,select,input:not([type])),
+      .seed-form :is(textarea,select),.video-prompt-editor textarea,
+      .ppt-field :is(textarea,select),.ppt-brief textarea,
+      .mv-create textarea,.mv-inspector textarea,.pa-step textarea,.creative-materials textarea) {
+    background:var(--aurora-input);border-color:var(--aurora-edge);color:var(--aurora-ink);
+  }
+  :is(.video-mode-switch,.cv-tabs,.pfsp-segment,.studio-segments,.seed-categories,.ppt-segments,
+      .cc-workspace-modes) button[aria-pressed=true] {
+    color:#dff4ff;background:#25497a;border-color:#79b7ff99;
+  }
+  :is(.studio-primary,.seed-audio .studio-primary,.cv-layout .cv-primary,.mv-studio .pf-primary,
+      .pa-workspace .pf-primary,.pfsp button.pfsp-primary,.tavern-button.is-primary,.community-primary,
+      .ppt-primary,.chat-submit,.home-composer-start,.cc-primary):enabled {
+    color:white;background:var(--aurora-button);border-color:#8fcaff66;
+    box-shadow:inset 0 1px #cef6ff36,0 4px 15px #11295c2e;
+  }
+  :is(.studio-primary,.cv-primary,.pf-primary,.pfsp-primary,.tavern-button.is-primary,
+      .community-primary,.ppt-primary,.chat-submit,.home-composer-start,.cc-primary):enabled:hover {
+    filter:brightness(1.1);
+  }
+}

@@ -1,14 +1,18 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,ImagePlus,Layers3,Plus,Sparkles,Trash2,Upload} from 'lucide-react';
 import {AI_COMPANIONS,AI_COMPANION_IMAGE_COUNT} from '../../lib/aiCompanions';
+import {AssetDrawer} from "../AssetShelf";
 import {addPersonalImages,createMaterialGroup,deletePersonalImage,personalMaterialFile,personalMaterials} from '../../lib/personalMaterials';
+import MaterialZone from './MaterialZone';
 import StylePromptZone from './StylePromptZone';
 import './materials.css';
+const LocalTools=React.lazy(()=>import("../LocalTools"));
 
 export default function CreativeMaterials({identity,presetLibrary,onImportCompanion,onUseStylePrompt}){
   const [groupId,setGroupId]=useState(AI_COMPANIONS[0].id),[choices,setChoices]=useState({}),[busy,setBusy]=useState(''),[message,setMessage]=useState(''),[failed,setFailed]=useState(false);
   const [personal,setPersonal]=useState({images:[],groups:[]}),[loading,setLoading]=useState(true),[newGroup,setNewGroup]=useState(false),[groupName,setGroupName]=useState(''),[preview,setPreview]=useState(null);
   const upload=useRef(null);
+  const [tools,setTools]=useState(false);
   const groups=[...AI_COMPANIONS,...personal.groups.map(g=>({...g,images:[]}))].map(g=>({...g,images:[...g.images,...personal.images.filter(i=>i.groupId===g.id)]}));
   const group=groups.find(g=>g.id===groupId) || groups[0],index=Math.min(choices[group.id] || 0,Math.max(0,group.images.length-1)),image=group.images[index];
   const previewUrl=image?.blob?(preview?.id===image.id?preview.url:''):image?.url;
@@ -33,8 +37,13 @@ export default function CreativeMaterials({identity,presetLibrary,onImportCompan
   }
   return <div className="studio-page creative-materials">
     <div className="studio-page-title"><div><p className="studio-eyebrow">YOUR CREATIVE MATERIALS</p><h1>创作素材</h1><p>角色素材、风格提示词与常用预设，随时加入下一次创作。</p></div><span className="studio-outline-badge">角色素材 · 风格提示词 · 预设</span></div>
-    <section className="companion-zone" aria-labelledby="companion-zone-title">
-      <header className="studio-section-heading"><div><Sparkles size={20} /><h2 id="companion-zone-title">AI娘专区</h2></div><span>{groups.length} 类 · {AI_COMPANION_IMAGE_COUNT+personal.images.length} 张</span></header>
+    <AssetDrawer label="我的资产 · 跨项目引用" owner={identity} personal={image}/>
+    <details className="pf-tools pf-asset-drawer" onToggle={e=>{if(e.currentTarget.open)setTools(true);}}>
+      <summary>免费实用工具箱 · 图片、视频与音频</summary>
+      {tools&&<React.Suspense fallback={<p>正在打开本机工具…</p>}><LocalTools key={identity}/></React.Suspense>}
+    </details>
+    <MaterialZone zone="companion-zone" owner={identity} icon={Sparkles} title="AI娘专区"
+      count={<>{groups.length} 类 · {AI_COMPANION_IMAGE_COUNT+personal.images.length} 张</>}>
       <div className="companion-layout"><div className="companion-preview">{failed?<p role="alert">图片未能加载，请重新选择或刷新页面。</p>:previewUrl?<img key={image.id} src={previewUrl} alt={`${group.name} AI娘 · ${image.label}`} width={image.width} height={image.height} decoding="async" onError={()=>setFailed(true)} />:<div className="companion-empty"><ImagePlus size={36} /><p>{image?'正在读取图片…':'这个分类还没有图片'}</p><button type="button" className="studio-secondary" disabled={Boolean(busy) || loading} onClick={()=>upload.current?.click()}>上传自己的图片</button></div>}<span className="companion-caption">{group.name} <small>{image?index+1:0} / {group.images.length}</small></span></div>
         <div className="companion-details"><p className="studio-eyebrow">CHARACTER COLLECTION</p><h3>{group.name}</h3><p>选择角色和图片版本，一键加入参考图，或带到无限画布继续创作。</p>
           <div className="companion-manage"><button type="button" className="studio-secondary" disabled={Boolean(busy) || loading} onClick={()=>upload.current?.click()}><Upload size={16} />上传图片</button><button type="button" className="studio-secondary" disabled={Boolean(busy) || loading} onClick={()=>{setNewGroup(p=>!p);setMessage('');}}><Plus size={16} />新建分类</button></div>
@@ -49,7 +58,7 @@ export default function CreativeMaterials({identity,presetLibrary,onImportCompan
           <small className="companion-note">浏览和导入素材不扣积分；开始生成后按所选模型计费。</small>{message && <p role="status" className="companion-message">{message}</p>}
         </div>
       </div>
-    </section>
+    </MaterialZone>
     <StylePromptZone key={identity} identity={identity} onUsePrompt={onUseStylePrompt} />
     <section className="creative-presets" aria-label="提示词预设库">{presetLibrary}<p className="companion-note">自定义预设继续保存在此浏览器中，可使用“导出”备份。</p></section>
   </div>;

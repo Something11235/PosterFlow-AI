@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, Clapperboard, FileText, Film, Image as ImageIcon, ListChecks, Plus, RotateCcw, Sparkles, Trash2, WandSparkles, X } from "lucide-react";
 import { displayCredits } from "../lib/credits";
 import { tokenBillingHint } from "../lib/textBilling";
@@ -18,6 +18,7 @@ import WebReference from "./WebReference";
 import useCanvasNodeMedia from "./useCanvasNodeMedia";
 import "./creationCanvasStoryboard.css";
 
+const StoryboardFrames = lazy(()=>import("./StoryboardFrames"));
 const modes = { image: "分镜图", video: "视频" };
 const assistLabels = { draft: "AI 助写", polish: "润色", complete: "补全" };
 const seq = value => String(value).padStart(2, "0");
@@ -231,7 +232,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
 }
 
 export default function CreationCanvasStoryboard({
-  project, owner, generationContext, textConfigured, onEdit, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack, onAddToFilm, onShowLibrary,
+  project, owner, generationContext, textConfigured, onEdit, onFrameEdit, onFrameRun, onGenerate, onTextAction, onApplyProposal, onDismissProposal, onBack, onAddToFilm, onShowLibrary,
 }) {
   const { script, shots } = getStoryboard(project);
   const shortFilm = project.workflowTemplate?.id === SHORT_FILM.id;
@@ -243,6 +244,7 @@ export default function CreationCanvasStoryboard({
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const [removeId, setRemoveId] = useState(null);
+  const [framesOpen, setFramesOpen] = useState(false);
   const [scriptOpen, setScriptOpen] = useState(!shots.length);
   const gate = useRef(false);
   const active = (activeId === "last" ? shots.at(-1) : shots.find(shot => shot.id === activeId)) || shots[0];
@@ -252,7 +254,7 @@ export default function CreationCanvasStoryboard({
   const reviewLatest = review && storyboardPlan(project, review.shotIds, review.kind, generationContext);
   const problem = plan.items.some(item => item.error);
   const proposal = project.textProposal;
-  const boardProposal = proposal && !proposal.input?.nodeId;
+  const boardProposal = proposal && !proposal.input?.nodeId && !proposal.input?.scopedEdit;
   const aiBusy = textConfigured === false || Boolean(working || project.textRequest || proposal);
   const summary = problem ? "待核价" : plan.items.length && plan.items.every(item => item.quote?.billingMode === "own_key")
     ? "自带 Key" : displayCredits(plan.credits) + " 积分";
@@ -319,6 +321,12 @@ export default function CreationCanvasStoryboard({
               onClick={() => requestText({action:"split",script,...(shotCount && {shot_count:Number(shotCount)})})}><Sparkles size={15}/>AI 拆镜</button></div></div>}
         </div>}
       </section>
+      {shots.length>0 && <section className="cs-script">
+        <button type="button" className="cs-script-toggle" aria-expanded={framesOpen} onClick={()=>setFramesOpen(value=>!value)}>
+          <ImageIcon size={17}/><strong>分镜预览与切分</strong><span>已绑定 {shots.filter(s=>s.frame).length} / {shots.length}</span><ChevronDown size={16}/></button>
+        {framesOpen && <Suspense fallback={<small>正在打开分镜图…</small>}><StoryboardFrames project={project} owner={owner} active={active}
+          context={generationContext} onSelect={setActiveId} onEdit={onFrameEdit} onRun={onFrameRun} /></Suspense>}
+      </section>}
       {boardProposal && <PromptProposal proposal={proposal} project={project} context={generationContext}
         onApply={mutate => perform("apply", async () => { await onApplyProposal(mutate); if (proposal.input.action === "split") setScriptOpen(false); })}
         onDismiss={() => perform("discard", onDismissProposal)} busy={Boolean(working)}/>}
@@ -338,7 +346,7 @@ export default function CreationCanvasStoryboard({
                 <button type="button" className="cs-select-shot" aria-current={active?.id === shot.id ? "true" : undefined}
                   onClick={() => { setActiveId(shot.id); setRemoveId(null); }}>
                   <span className="cs-number">{seq(i + 1)}</span>
-                  {shotNodes.image?.run?.status === "completed" && <ShotThumbnail owner={owner} projectId={project.id} node={shotNodes.image}/>}
+                  {(shot.frame || shotNodes.image?.run?.status === "completed") && <ShotThumbnail owner={owner} projectId={project.id} node={shot.frame || shotNodes.image}/>}
                   <span className="cs-shot-name"><strong>{shot.title || "未命名镜头"}</strong>
                     <small>{shot.suggestedDuration > 0 && shot.suggestedDuration + " 秒 · "}图{runLabel(shotNodes.image)} · 视频{runLabel(shotNodes.video)}</small></span>
                 </button>

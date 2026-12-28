@@ -118,3 +118,37 @@
   .cl-top > div:first-child span { display:none; }
   .cl-workbench .cl-folders { padding-bottom:0; }
 }
+
+/* Categories belong to this project. Long names stay within the folder rail. */
+.cl-folder-heading {display:flex;align-items:center;justify-content:space-between;gap:4px;min-width:0;padding:0 4px;color:var(--cf-muted);font-size:12px}
+.cl-workbench .cl-folders .cl-folder-heading button {gap:2px;font-size:12px;padding:0 3px;color:var(--cf-accent)}
+.cl-workbench .cl-folders .cl-folder-heading button:hover {background:var(--cf-panel)}
+.cl-workbench .cl-folders>button {min-width:0}
+.cl-folders>button span {min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.cl-collection-heading h3 {overflow-wrap:anywhere;flex:1;min-width:0}
+.cl-collection-heading span {white-space:nowrap}
+.cl-workbench .cl-collection-heading button {min-height:32px;padding:4px 7px;font-size:13px;color:var(--cf-muted)}
+.cl-category-editor {display:flex;align-items:end;flex-wrap:wrap;gap:10px;padding:12px;margin-bottom:10px;border:1px solid var(--cf-border);background:var(--cf-panel);border-radius:10px}
+.cl-category-editor label {flex:1 1 180px;display:grid;gap:6px;font-size:13px;min-width:0}
+.cl-category-editor div {display:flex;gap:6px;flex-wrap:wrap}
+.cl-category-editor p {flex-basis:100%;overflow-wrap:anywhere;margin:0;font-size:13px}
+.cl-category-editor button.cl-danger,.cl-category-editor [role=alert] {color:var(--color-error,#fda4a4)}
+.cl-new-fields {align-items:end}
+.cl-new-fields label small {display:none}
+.cl-workbench .cl-new-fields :is(input,select),.cl-workbench .cl-name :is(input,select) {width:100%;max-width:100%}
+.cl-workbench .cl-name label:first-child {grid-column:1/-1}
+@container canvas-workspace (min-width:1031px) {
+  .cl-workbench .cl-folders {grid-template-columns:minmax(0,1fr);max-height:max(520px,calc(100dvh - 160px));overflow-y:auto}
+}
+@container canvas-workspace (max-width:1030px) {
+  .cl-folder-heading {flex:none;padding:0}
+  .cl-folder-heading>span {display:none}
+  .cl-workbench .cl-folders .cl-folder-heading button {font-size:13px;min-height:42px;padding-inline:7px}
+  .cl-workbench .cl-folders>button span {max-width:min(210px,53vw)}
+  .cl-workbench .cl-collection-heading button {min-height:40px}
+}
+@container canvas-workspace (max-width:540px) {
+  .cl-new-fields {grid-template-columns:minmax(0,1fr)}
+  .cl-workbench .cl-top {gap:6px}
+  .cl-workbench .cl-category-editor button {padding-inline:8px;min-height:42px}
+}

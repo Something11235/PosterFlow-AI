@@ -1,3 +1,4 @@
+import {creativeTasks,openCreativeProject} from "../lib/creativeProjects.js";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { CircleCheck, CircleX, ListChecks, X } from "lucide-react";
 import { TaskCenterContext, taskNames, useTaskSource } from "../lib/taskCenter";
@@ -56,6 +57,20 @@ export default function TaskCenter({ area, navigate, onHistory, onImages, onNoti
   const hub = useContext(TaskCenterContext);
   const state = useSyncExternalStore(hub.subscribe, hub.getSnapshot);
   const { command, notice } = state;
+  useEffect(()=>{
+    const jobs=new Map();
+    let closed=false;
+    function changed({detail}){
+      if(detail?.owner!==owner||!["motion","motion-export","agent"].includes(detail.kind))return;
+      const source=detail.kind==="agent"?"agent":"motion";
+      const token={};jobs.set(source,token);
+      creativeTasks(owner,source).then(rows=>{
+        if(!closed&&jobs.get(source)===token)hub.sync(source,rows);
+      }).catch(()=>{});
+    }
+    window.addEventListener("posterflow:creative-change",changed);
+    return ()=>{closed=true;window.removeEventListener("posterflow:creative-change",changed);};
+  },[hub,owner]);
   const active = useRef(false);
   useEffect(() => {
     active.current = true;
@@ -92,6 +107,7 @@ export default function TaskCenter({ area, navigate, onHistory, onImages, onNoti
   }, [area, hub, command, state, onNotice]);
 
   function act(action, row) {
+    if(openCreativeProject(row.source,row.projectId)){hub.close();return;}
     if (hub.request(action, row)) navigate(row.source);
     else { hub.close(); onNotice("任务状态已更新，请重新查看。"); }
   }

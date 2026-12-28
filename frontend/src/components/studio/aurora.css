@@ -1,0 +1,139 @@
+/* Shared surfaces for all dark workspaces, including the overview.
+   Blue-white labels are for text, the darker action gradient is for buttons. */
+:root[data-backdrop="aurora"] {
+  --aurora-panel:radial-gradient(85% 40% at 4% 0%,#1b79ae26,transparent 96%),
+    radial-gradient(80% 50% at 100% 100%,#624bbd29,transparent 98%),
+    linear-gradient(142deg,#152c50ed,#122444ed 32%,#151e41ed 85%);
+  --aurora-solid:#152849;
+  --aurora-control:#1b3358;
+  --aurora-soft:#28457473;
+  --aurora-input:#0a1a37c7;
+  --aurora-edge:#567fafa1;
+  --aurora-line:#96c3ff38;
+  --aurora-ink:#f1f7ff;
+  --aurora-muted:#b3cae9;
+  --aurora-link:#9ddcff;
+  --aurora-button:linear-gradient(108deg,#1366c5,#2e61d6 43%,#6054d3);
+  --aurora-shadow:0 14px 34px #00071d26, inset 0 1px 0 #cbf2ff0f;
+}
+:root[data-backdrop="aurora"] .studio-app {
+  --studio-panel:var(--aurora-solid);
+  --studio-bg:#0d1a35;
+  --studio-raised:var(--aurora-control);
+  --studio-line:var(--aurora-edge);
+  --studio-text:var(--aurora-ink);
+  --studio-muted:var(--aurora-muted);
+  --color-text-muted:var(--aurora-muted);
+  --color-text-secondary:#d4e6fa;
+  --color-border-subtle:var(--aurora-line);
+  --color-border-default:var(--aurora-edge);
+  --color-bg-primary:#0c1d3a;
+  --color-bg-secondary:var(--aurora-solid);
+  --color-bg-tertiary:#1b3257;
+  --color-bg-elevated:#203b64;
+  --color-bg-hover:#234773;
+  --day-bg-primary:var(--color-bg-primary);
+  --day-bg-secondary:var(--aurora-solid);
+  --day-bg-tertiary:var(--aurora-control);
+  --day-bg-hover:var(--color-bg-hover);
+  --day-accent-dim:#25487b;
+  --day-border-default:var(--aurora-edge);
+  --day-border-subtle:var(--aurora-line);
+  --day-text-primary:var(--aurora-ink);
+  --day-text-secondary:var(--color-text-secondary);
+  --day-text-muted:var(--aurora-muted);
+  --aurora-traces: url("./aurora.svg") top center / 100% 100% no-repeat;
+  --aurora-scene:
+    var(--aurora-traces),
+    radial-gradient(ellipse 47% 51% at -3% 27%, #1b74aab5, transparent 80%),
+    radial-gradient(ellipse 42% 70% at 101% 63%, #5038a1ba, transparent 78%),
+    radial-gradient(ellipse 45% 40% at 54% 114%, #123f85, transparent),
+    linear-gradient(135deg, #111f40, #0f1831 65%, #201d4a);
+  /* One viewport-sized scene for the side rail and workspace. Only the top
+     toolbar carries the horizontal blue-to-violet ribbon. */
+  isolation:isolate;
+  &::before {
+    content:"";position:fixed;inset:0;pointer-events:none;z-index:-1;
+    background:linear-gradient(115deg,#06173e29,#0e183963),
+      var(--aurora-scene);
+  }
+  .studio-workspace, .studio-workspace > .studio-scroll, .studio-image-workspace {background:transparent}
+  .pf-tools {
+    --pf-bg:var(--aurora-control); --pf-blue:var(--aurora-link); --pf-edge:var(--aurora-edge);
+    --pf-ink:var(--aurora-ink); --pf-mute:var(--aurora-muted);
+  }
+  :is(.pa-intro,.pa-samples,.pa-top,.creative-materials .studio-page-title) { text-shadow:0 2px 13px #00132c52; }
+  .studio-workspace .ai-chat, .tavern-workspace:has(> .tavern-lobby) { background:transparent; }
+}
+@media(max-width:1023px) {
+  :root[data-backdrop="aurora"] .studio-app {
+    --aurora-traces:url("./aurora.svg") top center / 116% min(100%,110svh) no-repeat;
+  }
+}
+@media(max-width:650px) {
+  :root[data-backdrop="aurora"] .studio-app {
+    --aurora-traces:url("./aurora.svg") top center / 135% 100svh no-repeat;
+  }
+}
+
+@media(min-width:1024px) {
+  .studio-app .studio-nav:not(.is-collapsed) .studio-nav-divider:has(.pf-task-top) { gap:4px; }
+  .studio-app .studio-nav:not(.is-collapsed) .studio-nav-divider .pf-task-top { font-size:13px; gap:3px; padding-inline:4px; }
+  .studio-app .studio-nav:not(.is-collapsed) .studio-nav-divider:has(.pf-task-top) .studio-nav-toggle { width:32px; }
+  .studio-app .studio-nav:not(.is-collapsed) .studio-nav-divider .pf-task-top b {
+    position:absolute;right:1px;top:-9px;min-width:17px;height:17px;padding-inline:5px;
+    font-size:10px;pointer-events:none;
+  }
+}
+
+/* A dark translucent rail, a separate ribbon across the top, and a clear work area. */
+:root[data-backdrop="aurora"] .studio-app[data-studio-page] {
+  --aurora-nav-line:#96bcf445;
+  --aurora-rail:#020b1e91;
+  --aurora-bar:
+    linear-gradient(90deg,#07122752,transparent 22%,transparent 70%,#0a102457),
+    url("./aurora-rim.svg") center / 100% 100% no-repeat,
+    radial-gradient(ellipse 46% 190% at 19% 135%,#145c91a8,transparent 84%),
+    radial-gradient(ellipse 52% 200% at 92% -34%,#50369b9e,transparent 83%),
+    linear-gradient(115deg,#0e203c,#101c3e 52%,#1b1c44);
+  --aurora-underbar:0 7px 19px -6px #00071b75,0 2px 5px -2px #02091e6b;
+  .studio-nav.studio-with-mobile-dock {
+    background:var(--aurora-rail);
+    box-shadow:8px 0 24px -8px #00071ba3,2px 0 6px -2px #00051c66;
+    border-color:var(--aurora-nav-line);--studio-muted:#bcd0ed;
+    scrollbar-color:#7da7df52 transparent;scrollbar-width:thin;
+  }
+  .studio-nav nav>button { color:#dbe8fa; }
+  .studio-nav nav>button:hover { background-color:#6a9cff21;color:white; }
+  .studio-nav nav>button[aria-current] {
+    background:linear-gradient(102deg,#1c487cdb,#283766d6);
+    border-color:#639ff688;color:#e1f3ff;
+  }
+  .studio-nav nav>button[aria-current] .studio-nav-dot { background:#8fddff; }
+  /* Extend inset page headers to the scrollport edges without moving their controls. */
+  .studio-workspace:is([data-studio-area="agent"],[data-studio-area="tavern"],[data-studio-area="community"])>.studio-scroll {
+    container-type:inline-size;
+  }
+  :is(.pa-workspace,.tavern-lobby) {padding-top:0}
+  :is(.pa-top,.tavern-page-bar,.community-heading) {
+    margin-inline:calc(50% - 50cqi);padding-inline:calc(50cqi - 50%);
+    border-bottom:1px solid var(--aurora-nav-line);
+  }
+  :is(.pa-top,.tavern-page-bar) {padding-block:12px;margin-bottom:16px}
+  .community-heading {margin-bottom:14px}
+  :is(.workspace-topbar,.cc-project-bar,.pfsp-header,.tavern-chat-header,.pa-top,.tavern-page-bar,
+      .community-heading,.studio-workspace[data-studio-area="chat"] .ai-chat>header) {
+    background:var(--aurora-bar);border-color:var(--aurora-nav-line);
+    box-shadow:var(--aurora-underbar);
+  }
+  .workspace-topbar-content>header {background:none;backdrop-filter:none}
+  .studio-topbar .studio-breadcrumb {color:#bcd1ee}
+  @media(max-width:1023px) {
+    .studio-nav.studio-with-mobile-dock {
+      background:var(--aurora-bar);box-shadow:var(--aurora-underbar);
+    }
+    .studio-phone-dock {background:#0d1e3dfc;border-color:var(--aurora-edge)}
+    .studio-phone-dock button {color:#bad0ed}
+    .studio-phone-dock button.is-active {color:#a7e1ff}
+  }
+}

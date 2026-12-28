@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { appendReferenceFiles, MAX_REFERENCE_FILE_BYTES, referenceFileKey, removeReferenceMentions } from "../src/lib/referenceSelection.js";
+import { appendReferenceFiles, MAX_REFERENCE_FILE_BYTES, referenceBatchFeedback, referenceFileKey, removeReferenceMentions } from "../src/lib/referenceSelection.js";
 
 const image = (name, extra = {}) => ({ name, size: 100, lastModified: 1, type: "image/png", ...extra });
+
+test("reference picker feedback explains skipped files and the active limits", () => {
+  const limits = {limit:3, maxBytes:12*1024*1024, maxTotalBytes:50*1024*1024};
+  const mixed = referenceBatchFeedback({added:2, duplicates:1, oversized:1, overflow:2, totalOverflow:1}, limits);
+  assert.equal(mixed.warning, true);
+  for (const part of ["已添加 2 张","1 张重复","12 MB","最多支持 3 张","50 MB"]) assert.ok(mixed.text.includes(part));
+  assert.equal(referenceBatchFeedback({added:1}, limits).warning, false);
+});
 
 test("separate selections append in order and never replace existing File objects", () => {
   const a = image("a.png"), b = image("b.png"), c = image("c.png");

@@ -18,7 +18,8 @@ function waitForVideo(video, eventName, start) {
 
 // Reading an already downloaded Blob keeps the canvas origin-clean, including
 // after reloading a project. No network or generation request runs here.
-export async function extractCanvasTailFrame(blob) {
+export async function extractCanvasTailFrame(blob, seconds, signal) {
+  signal?.throwIfAborted();
   if (!(blob instanceof Blob) || !blob.size) throw new Error("请先取得视频文件，再抽取尾帧。");
   const url = URL.createObjectURL(blob);
   const video = document.createElement("video");
@@ -32,10 +33,13 @@ export async function extractCanvasTailFrame(blob) {
     }
     // Seeking to the nominal endpoint can expose an empty/end-of-stream
     // surface. Pick the last millisecond inside the presentation interval.
-    const target = Math.max(0, video.duration - 0.001);
+    signal?.throwIfAborted();
+    if(seconds!=null && (!Number.isFinite(seconds)||seconds<0||seconds>video.duration))throw new Error("请选择 0 至 "+video.duration.toFixed(2)+" 秒内的画面。");
+    const target = Math.max(0,Math.min(seconds??video.duration,video.duration - 0.001));
     if (target > 0 && Math.abs(video.currentTime - target) > 0.0001) {
       await waitForVideo(video, "seeked", () => { video.currentTime = target; });
     }
+    signal?.throwIfAborted();
     const canvas = document.createElement("canvas");
     canvas.width = video.videoWidth;
     canvas.height = video.videoHeight;

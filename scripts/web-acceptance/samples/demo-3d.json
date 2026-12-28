@@ -1,0 +1,1 @@
+{"format":"posterflow","kind":"3d","title":"素材样例","project":{"version":1,"world":"mist","light":1,"objects":[{"kind":"round","name":"圆角方块","color":"#7f6ccc","position":[0,1,0],"rotation":[0,23,0],"scale":[2,1,2],"material":"matte"},{"kind":"torus","name":"圆环","color":"#87bb37","position":[0,2,0],"rotation":[0,0,0],"scale":[1,1,1],"material":"matte"}]}}

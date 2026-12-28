@@ -93,7 +93,19 @@
 .cf-lane { display:grid; grid-template-columns:var(--rail) minmax(0,1fr); align-items:center; margin-top:6px; }
 .cf-lane > span { display:flex; align-items:center; gap:7px; }
 .cf-lane ol { display:flex; padding:0; margin:0; list-style:none; }
-.cf-lane li { min-width:0; }
+.cf-lane li { min-width:0; position:relative; }
+.cf-transition { position:absolute; z-index:1; height:100%; top:0; left:100%; pointer-events:none; background:repeating-linear-gradient(120deg,#95bdf44d 0 3px,transparent 3px 7px); border-inline:1px solid #b7d7ff; }
+.cf-row { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.cf-row button { font-size:13px; padding:5px 8px; }
+.cf-row button[aria-pressed=true],.cf-workbench button[aria-pressed=true]:not(.cf-clip-title) { border-color:var(--cf-accent); background:color-mix(in srgb,var(--cf-accent) 17%,transparent); }
+.cf-edit { min-width:0; }
+.cf-edit summary { cursor:pointer; color:var(--cf-accent); padding-block:8px; }
+.cf-edit textarea { grid-column:1/-1; resize:vertical; color:var(--cf-text); padding:7px; background:var(--cf-bg); border-radius:6px; border:1px solid var(--cf-border); }
+.cf-edit>select { width:100%; margin:5px 0 9px; }
+.cf-edit small { display:block; margin-block:6px; }
+.cf-track-file { flex-wrap:nowrap; }
+.cf-track-file button { font-size:13px; }
+.cf-tracks>section { grid-template-columns:minmax(0,1fr); }
 .cf-timeline .cf-clip-title {
   display:block; width:100%; height:76px; position:relative; overflow:hidden;
   padding:0; border-radius:6px; border:1px solid var(--cf-border); text-align:left;
@@ -106,8 +118,8 @@
   font-size:12px; padding:14px 6px 5px; background:linear-gradient(transparent,#030913e6); }
 .cf-voice { color:#81d9df; }
 .cf-music { color:#b2adfa; }
-.cf-audio-row { height:32px; border-radius:6px; background:#101925; overflow:hidden; line-height:32px; }
-.cf-audio-row > div { height:100%; position:relative; background:color-mix(in srgb,currentColor 14%,transparent); }
+.cf-audio-row { position:relative; height:32px; border-radius:6px; background:#101925; overflow:hidden; line-height:32px; }
+.cf-audio-row > div { height:100%; position:absolute; overflow:hidden; border-inline-start:1px solid var(--cf-accent); background:color-mix(in srgb,currentColor 14%,transparent); }
 .cf-audio-row canvas { object-fit:fill; }
 .cf-audio-row small { margin-left:10px; font-size:12px; }
 .cf-audio-row > div small { position:absolute; inset:0; }

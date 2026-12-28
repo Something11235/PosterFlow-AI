@@ -19,6 +19,9 @@ class SupabaseCommunityStore:
             return gateway.rpc('pf_community_' + name, {'p_' + k: v for k, v in arguments.items()})
         except SupabaseError as exc:
             errors = {
+                'PFC06': ('COMMUNITY_FORBIDDEN', '没有权限修改这项内容。', 403),
+                'PFC07': ('THEME_CLOSED', '活动已截止。', 409),
+                'PFC08': ('SELF_FOLLOW', '不能关注自己。', 400),
                 'PFC05': ('INVALID_MODERATION', '无效的管理操作或处理原因。', 400),
                 'PFC01': ('POST_NOT_FOUND', '作品不存在或已撤回。', 404),
                 'PFC02': ('REQUEST_CONFLICT', '此发布编号已经用于另一份作品。', 409),
@@ -57,6 +60,14 @@ class SupabaseCommunityStore:
         posts = self._rpc('list', viewer=viewer or None, kind=kind, query=query, scope=scope, sort=sort,
                           offset=offset, limit=limit+1)
         return posts[:limit], len(posts) > limit
+
+    def discover(self, viewer, options, kind, query, offset, limit):
+        return self._rpc('discover', viewer=viewer or None, opts=options, kind=kind, query=query,
+                         offset=offset, limit=limit)
+
+    def curate(self, viewer, action, **options):
+        return self._rpc('curate', actor=viewer['id'], name=viewer['name'], admin=viewer['can_moderate'],
+                         opts={**options, 'action':action})
 
     def detail(self, post_id, viewer):
         result = self._rpc('detail', post=post_id, viewer=viewer or None)

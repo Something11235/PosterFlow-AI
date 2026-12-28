@@ -1,0 +1,41 @@
+button.pf-watch[data-tutorial] {
+  --watch-fg:#a3d6ff;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:5px;
+  flex:none;
+  padding:5px 9px;
+  width:auto;
+  min-width:34px;
+  min-height:34px;
+  color:var(--watch-fg);
+  background:rgba(83,156,255,.095);
+  border:1px solid rgba(127,190,255,.3);
+  box-shadow:none;
+  border-radius:9px;
+  font-family:inherit;
+  font-weight:500;
+  font-size:13px;
+  line-height:1.5;
+  cursor:pointer;
+  white-space:nowrap;
+  vertical-align:middle;
+}
+button.pf-watch[data-tutorial] :is(svg,span) {color:inherit;font-size:inherit}
+[data-theme="light"] button.pf-watch[data-tutorial] {--watch-fg:#15549b;border-color:#a0c2e8}
+button.pf-watch[data-tutorial]:is(:hover,:focus-visible) {background:rgba(83,156,255,.2);border-color:currentColor}
+button.pf-watch[data-tutorial]:focus-visible {outline:2px solid currentColor;outline-offset:2px}
+button.pf-watch[aria-busy=true] {cursor:progress}
+.mv-help {display:inline-flex;align-items:center;gap:4px}
+@container canvas-workspace (max-width:1150px) {
+  .cc-project-actions button.pf-watch[data-tutorial] {padding-inline:5px}
+  .cc-project-actions .pf-watch span {display:none}
+}
+@media(max-width:600px) {
+  button.pf-watch[data-tutorial] {min-height:40px;min-width:40px}
+}
+@media(max-width:520px) {
+  :is(.pa-top,.mv-head,.mv-help,.cv-actions) button.pf-watch[data-tutorial] {padding-inline:5px}
+  :is(.pa-top:has([aria-label="新建任务"]),.mv-head,.mv-help,.cv-actions) button.pf-watch[data-tutorial] span {display:none}
+}

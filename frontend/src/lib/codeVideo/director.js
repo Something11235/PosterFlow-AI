@@ -45,7 +45,7 @@ function reviewBrief({feedback,sheet,usable}) {
 }
 
 // A recovery action may only query the receipt. It must never create a paid request.
-export async function directVideo({project, modify, model=astra, inputTokenLimit, profile, headers, signal, recovery, checkpoint, status, stream, onRequest, run, review, checkService}) {
+export async function directVideo({project, modify, model=astra, inputTokenLimit, profile, headers, signal, recovery, checkpoint, status, stream, onRequest, run, review, checkService, singleShot=false}) {
   const {images, prompt}=project;
   // Freeze the service for this run. Custom credentials belong only to the live
   // request, never to a receipt, a saved project, or a platform search.
@@ -65,10 +65,10 @@ export async function directVideo({project, modify, model=astra, inputTokenLimit
   const flags=run?{continuous:true,approval:!!review?.usable}:{};
   let turn=recovery ? {...recovery,model:recovery.model||astra} : {
     ...flags,rid:crypto.randomUUID(),model:connection?.model||model,effort:custom?undefined:project.effort,
-    search:!review && !custom && premiumTextModels.includes(model) ? searchIntent(prompt) : undefined,incomplete:'',
+    search:!singleShot && !review && !custom && premiumTextModels.includes(model) ? searchIntent(prompt) : undefined,incomplete:'',
   };
   let reference;
-  if(!recovery && !review && !custom && needsResearch(model,prompt)){
+  if(!singleShot && !recovery && !review && !custom && needsResearch(model,prompt)){
     status('正在联网查找参考');
     try {
       const lookup=await researchContext(headers,prompt,request);
@@ -130,6 +130,7 @@ export async function directVideo({project, modify, model=astra, inputTokenLimit
     stream(part.reply);
     if(result.stop_requested || part.stopped)throw new Error(run?.reason || (part.stopped ? textBalanceMessage('AI_CHAT_BALANCE_EXHAUSTED') : '已停止生成。'));
     if(!part.interrupted)return {source:extractSource(part.reply),charge:part.charge};
+    if(singleShot)throw new Error('单镜源码未完整返回。已保留原画面，本次不会自动续费。');
     if(recovery || !part.advanced || attempt>=MAX_AUTO_CONTINUATIONS)throw new Error('源码未完整返回，可以编辑已保留的片段。');
     turn={...flags,model:turn.model,effort:turn.effort,rid:await continuationId(turn.rid),incomplete:part.reply,charge:part.charge};
   }

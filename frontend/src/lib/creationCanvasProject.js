@@ -83,6 +83,22 @@ export function createCanvasProject(owner, initial = {}) {
   return access(owner, [PROJECTS, LAST], "readwrite", tx => insertProject(tx, owner, initial));
 }
 
+// Restore in one transaction. A corrupt graph must not leave a blank project or replace the last open one.
+export function importCanvasProject(owner, blobs, restore) {
+  return access(owner, [PROJECTS, ASSETS, LAST], "readwrite", async tx => {
+    const project = makeProject(owner, {});
+    const ids = [];
+    for (const blob of blobs) {
+      if (!(blob instanceof Blob) || !blob.size) throw new Error("画布工程的素材不完整。");
+      ids.push(await storeBlob(tx, owner, project.id, blob));
+    }
+    const row = { ...restore(ids), id: project.id, owner, createdAt: project.createdAt, updatedAt: project.updatedAt, revision: 0 };
+    await request(tx.objectStore(PROJECTS).add(row));
+    await request(tx.objectStore(LAST).put(row.id, owner));
+    return row;
+  });
+}
+
 export function loadCanvasProject(owner, id) {
   return access(owner, PROJECTS, "readonly", async tx =>
     (await request(tx.objectStore(PROJECTS).get(projectKey(owner, id)))) ?? null);
@@ -114,8 +130,41 @@ export function setLastCanvasProject(owner, id) {
 export function listCanvasProjects(owner) {
   return access(owner, PROJECTS, "readonly", async tx => {
     const all = await request(tx.objectStore(PROJECTS).index("owner").getAll(owner));
-    return all.map(({ id, name, updatedAt }) => ({ id, name, updatedAt }))
+    return all.map(row => ({
+      id: row.id, name: row.name, updatedAt: row.updatedAt, revision: row.revision ?? 0,
+      pending: hasPendingWork(row), shots: row.storyboard?.shots?.length || 0,
+      materials: row.projectLibrary?.length || 0, nodes: row.nodes?.length || 0,
+    }))
       .sort((a, b) => b.updatedAt - a.updatedAt);
+  });
+}
+
+function hasPendingWork(project) {
+  return Boolean(project.textRequest || project.nodes?.some(node => node.run?.status === "pending"));
+}
+
+// The confirmation covers exactly the revision shown. Race a generation claim or
+// another editor in a single transaction, including the last-project pointer.
+export function deleteCanvasProject(owner, id, revision, currentId, initial = {}) {
+  return access(owner, [PROJECTS, ASSETS, LAST], "readwrite", async tx => {
+    const projects = tx.objectStore(PROJECTS), assets = tx.objectStore(ASSETS), last = tx.objectStore(LAST);
+    const key = projectKey(owner, id);
+    const row = assertProject(await request(projects.get(key)));
+    if (hasPendingWork(row)) throw new Error("项目还有未结束的任务，请先查看任务状态。");
+    if ((row.revision ?? 0) !== revision) throw new Error("项目内容已变化，请核对后再删除。");
+
+    const assetKeys = await request(assets.index("project").getAllKeys(key));
+    await Promise.all(assetKeys.map(assetKey => request(assets.delete(assetKey))));
+    await request(projects.delete(key));
+
+    const previous = await readLast(tx, owner);
+    if (previous) return previous;
+    const current = currentId && currentId !== id && await request(projects.get([owner, currentId]));
+    const next = current || (await request(projects.index("owner").getAll(owner)))
+      .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+    if (!next) return insertProject(tx, owner, initial);
+    await request(last.put(next.id, owner));
+    return next;
   });
 }
 
@@ -137,9 +186,13 @@ function projectAssetIds(project) {
   for (const entry of project.projectLibrary || []) {
     for (const version of entry.versions) if (version.assetId) ids.add(version.assetId);
   }
-  const film = project.film;
-  for (const item of [...(film?.clips || []), film?.voice, film?.music, film?.captions]) {
-    if (item?.source?.assetId) ids.add(item.source.assetId);
+  for (const shot of [...(project.storyboard?.shots || []), ...(project.storyboard?.previous || [])]) {
+    if (shot.frame?.assetId) ids.add(shot.frame.assetId);
+  }
+  for (const film of [project.film,...(project.filmUndo||[])]) {
+    for (const item of [...(film?.clips || []), ...(film?.layers || []), film?.voice, film?.music, film?.captions]) {
+      if (item?.source?.assetId) ids.add(item.source.assetId);
+    }
   }
   return ids;
 }

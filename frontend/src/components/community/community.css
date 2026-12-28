@@ -462,3 +462,7 @@
   /* Media retains a neutral dark surround and white overlay labels. */
   .community-cover { --cq-muted: #dae5f3; --cq-blue: #a8caff; color: white; }
 }
+
+.cq-discover {margin:12px 0 18px;padding:10px 0;border-block-end:1px solid var(--cq-line)}
+.cq-author-link{min-height:36px;color:var(--cq-blue);font-weight:600;text-decoration:underline;text-underline-offset:4px}
+.cq-rank{position:absolute;bottom:10px;right:10px;border-radius:7px;padding:4px 9px;font-size:12px;color:#ebf4ff;background:#0b2038df}

@@ -19,7 +19,7 @@ PATTERNS = {
     "tavern": re.compile(r"[a-zA-Z0-9_-]{1,100}"),
     "works": re.compile(
         rf"file:(?:image|audio|video):{UUID}:[1-9][0-9]*"
-        rf"|(?:history:(?:image|music|video)|audio|3d|game|canvas):{UUID}"
+        rf"|(?:history:(?:image|music|video)|audio|3d|game|canvas|motion|agent):{UUID}"
         rf"|ppt:(?:guest-original-)?{UUID}", re.ASCII | re.IGNORECASE,
     ),
 }

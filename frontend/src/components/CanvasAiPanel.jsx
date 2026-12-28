@@ -31,7 +31,10 @@ function ReferenceThumbnail({ image }) {
   return <canvas ref={thumbnail} width={80} height={80} aria-hidden="true" className="h-9 w-9 rounded bg-bg-primary" />;
 }
 
+import NamedAssets from "./NamedAssets";
+
 export default function CanvasAiPanel({
+  owner,
   imageModel,
   mjSettings,
   onMjSettingsChange,
@@ -269,6 +272,7 @@ export default function CanvasAiPanel({
             placeholder={isFrameWorkflow ? "描述需要生成的完整画面" : "描述需要修改的区域与最终效果"}
             className="mt-2 w-full resize-y rounded-md border border-border-default bg-bg-primary px-3 py-3 text-base leading-6 text-text-primary placeholder:text-text-muted focus:border-accent/65"
           />
+          {!isFrameWorkflow && owner && <NamedAssets key={owner} owner={owner} field={promptRef} prompt={prompt} append={onWebImage} count={selection.imageCount} limits={{limit:referenceLimit}} disabled={busy} onChange={next=>onPromptChange(next.prompt)}/>}
           {!isFrameWorkflow && selection.images?.length > 0 && (
             <div className="mt-2 rounded-md border border-border-subtle bg-bg-primary/60 p-2">
               <div className="flex items-center justify-between gap-2">

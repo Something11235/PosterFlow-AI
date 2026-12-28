@@ -1,4 +1,4 @@
-﻿import { defineConfig } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { createHash } from "node:crypto";
@@ -27,6 +27,22 @@ function threeFrame() {
         const { output } = await bundle.generate({ format: "iife", minify: true });
         return "export default " + JSON.stringify("/*!\n" + license + "\n*/\n" + output[0].code);
       } finally { await bundle.close(); }
+    },
+  };
+}
+
+// Keep the browser and API on the exact same compressed vocabulary without
+// exposing an independent binary download. Vite splits this dynamic import.
+function deepSeekVocabulary() {
+  const source = fileURLToPath(new URL("../backend/token_data/deepseek-v4.1.bin", import.meta.url));
+  const id = "virtual:posterflow-deepseek-vocabulary";
+  return {
+    name: "posterflow-deepseek-vocabulary",
+    resolveId(request) { if (request === id) return "\0" + id; },
+    async load(moduleId) {
+      if (moduleId !== "\0" + id) return;
+      this.addWatchFile(source);
+      return "export default " + JSON.stringify(await readFile(source, "base64"));
     },
   };
 }
@@ -73,11 +89,12 @@ export default defineConfig({
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": '""',
     },
   } : {}),
-  plugins: [react(), tailwindcss(), offlineLibrary(), threeFrame()],
-  worker: {format:"es"},
+  plugins: [react(), tailwindcss(), offlineLibrary(), threeFrame(), deepSeekVocabulary()],
+  worker: {format:"es", plugins: () => [deepSeekVocabulary()]},
   server: {
     fs: {allow:[fileURLToPath(new URL(".", import.meta.url)),fileURLToPath(new URL("../backend/token_data", import.meta.url)),
-      fileURLToPath(new URL("../backend/seed_tts_languages.json", import.meta.url))]},
+      fileURLToPath(new URL("../backend/seed_tts_languages.json", import.meta.url)),
+      fileURLToPath(new URL("../backend/agent_catalog.json", import.meta.url))]},
     port: 3001,
     proxy: {
       "/api": {

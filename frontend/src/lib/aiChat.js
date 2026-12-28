@@ -400,7 +400,7 @@ export function chatConnection({apiKey="",endpoint="",model=""}) {
 export async function chatRequest(headers, rid, body, onDelta, connection, onCheckpoint, onStudioDelta, signal) {
   const own = Boolean(connection);
   const requestHeaders = new Headers(headers);
-  requestHeaders.set("Accept","application/x-ndjson");
+  requestHeaders.set("Accept",own&&requestHeaders.has("X-PosterFlow-Agent")?"application/json":"application/x-ndjson");
   requestHeaders.set("Content-Type","application/json");
   if (own) {
     if (!body) throw new Error("自定义服务不支持查询原消息。");
@@ -426,7 +426,7 @@ export async function chatRequest(headers, rid, body, onDelta, connection, onChe
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
     if (own || response.status < 500 || data.code === "AI_CHAT_MODEL_UNAVAILABLE") {
-      throw Object.assign(new Error(data.message || "请求未完成，请检查登录状态。"), {rejected:true, code:data.code});
+      throw Object.assign(new Error(data.message || data.error || "请求未完成，请检查登录状态。"), {rejected:true, code:data.code});
     }
     throw new Error("暂时无法确认结果。");
   }

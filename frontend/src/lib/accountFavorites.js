@@ -5,7 +5,7 @@ import { canRememberModel } from './modelChoices.js';
 export const FavoritesContext = createContext(null);
 const uuid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
 const chat = new RegExp('^' + uuid + '$', 'i');
-const work = new RegExp('^(?:file:(?:image|audio|video):' + uuid + ':[1-9][0-9]*|(?:history:(?:image|music|video)|audio|3d|game|canvas|ppt):' + uuid + '|ppt:guest-original-' + uuid + ')$', 'i');
+const work = new RegExp('^(?:file:(?:image|audio|video):' + uuid + ':[1-9][0-9]*|(?:history:(?:image|music|video)|audio|3d|game|canvas|motion|agent|ppt):' + uuid + '|ppt:guest-original-' + uuid + ')$', 'i');
 
 export function syncableId(scope, id) {
   if (typeof id !== 'string') return false;

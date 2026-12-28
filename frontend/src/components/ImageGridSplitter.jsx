@@ -1,24 +1,11 @@
 import {useEffect, useRef, useState} from 'react';
 import {Archive, ArrowLeft, ChevronLeft, ChevronRight, Download, PanelsTopLeft, RotateCcw} from 'lucide-react';
 import {saveBrowserFile} from '../lib/browserSave.js';
-import {evenStops, exportSlices, GRID_LIMIT, gridSlices, moveStop, splitName} from '../lib/imageGridSplitter.js';
+import {readGridImage, evenStops, exportSlices, GRID_LIMIT, gridSlices, moveStop, splitName} from '../lib/imageGridSplitter.js';
 import './ImageGridSplitter.css';
 
 const percent = (part, total) => (100 * part / total) + '%';
 const sizeText = item => item.width + ' × ' + item.height;
-
-async function readSource(file) {
-  if (globalThis.createImageBitmap && file.type !== 'image/svg+xml') return createImageBitmap(file);
-  const image = new Image();
-  const url = URL.createObjectURL(file);
-  try {
-    image.src = url;
-    await image.decode();
-    return image;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 function Preview({bitmap}) {
   const canvas = useRef(null);
@@ -214,15 +201,12 @@ export default function ImageGridSplitter({file, onSendToCanvas, onBack}) {
   const [source, setSource] = useState(null);
   useEffect(() => {
     let disposed = false, bitmap;
-    readSource(file).then(image => {
+    readGridImage(file).then(image => {
       if (disposed) { image.close?.(); return; }
       bitmap = image;
-      if (!image.width || !image.height || image.width * image.height > 40000000 || Math.max(image.width, image.height) > 16384) {
-        image.close?.();
-        setSource({file, error:'图片尺寸超出本机切分范围，请使用不超过 4000 万像素、单边不超过 16384 像素的图片。'});
-      } else setSource({file, bitmap});
-    }).catch(() => {
-      if (!disposed) setSource({file, error:'图片无法读取，请换用完整的 PNG、JPEG 或 WebP 图片。'});
+      setSource({file, bitmap});
+    }).catch(error => {
+      if (!disposed) setSource({file, error:error.message});
     });
     return () => { disposed = true; bitmap?.close?.(); };
   }, [file]);

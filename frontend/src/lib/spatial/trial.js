@@ -1,3 +1,4 @@
+import {exportFrameAsset} from './frameExport.js';
 import {bundleGame} from './gameFiles.js';
 import {framePermissions,frameSandbox,previewPage} from './previewPage.js';
 import {checkProject} from './projects.js';
@@ -32,7 +33,7 @@ function hiddenSurface(tag) {
   return el;
 }
 
-async function testSource(kind,project,signal) {
+async function testSource(kind,project,signal,asset) {
   const page=await previewPage(project,kind,true);
   if(signal?.aborted)return cancelled;
   return new Promise(resolve=>{
@@ -49,9 +50,18 @@ async function testSource(kind,project,signal) {
       resolve(result);
     }
     const abort=()=>finish(cancelled);
-    function receive(event) {
+    async function receive(event) {
       if(event.origin!=='null'||event.source!==frame.contentWindow)return;
       const result=trialObservation(project,event.data);
+      if(asset && result?.detail){
+        clearTimeout(timer);
+        window.removeEventListener('message',receive);
+        try{
+          const blob=await exportFrameAsset(frame.contentWindow,asset,signal);
+          finish({...result,blob});
+        }catch(e){finish({error:e.message});}
+        return;
+      }
       if(result)finish(result.detail && kind==='game'?{detail:'已模拟空格和方向键。'+result.detail}:result);
     }
     const timer=setTimeout(()=>finish({pause:'试跑超时，已暂停持续模式。'}),12000);
@@ -64,7 +74,7 @@ async function testSource(kind,project,signal) {
 
 // The structured demos are validated data, rendered by our own game
 // simulation and Three.js stage, and contain no executable user source.
-async function testDemo(kind,project,signal) {
+async function testDemo(kind,project,signal,asset) {
   const canvas=document.createElement('canvas');
   if(kind==='game'){
     const {createRun,advanceRun}=await import('./play.js');
@@ -75,6 +85,7 @@ async function testDemo(kind,project,signal) {
     for(let i=0;i<60;i++)advanceRun(run,project,1/60,{x:1,y:0,action:i===0,pointer:null});
     canvas.width=600;canvas.height=360;
     renderGame(canvas,project,createArt(project),run);
+    if(asset==='png')return {blob:await png(canvas)};
     return {detail:'引擎完成 60 帧模拟输入及渲染，目标数 '+run.count+'。'};
   }
   const {createStage}=await import('./stage.js');
@@ -86,6 +97,7 @@ async function testDemo(kind,project,signal) {
   try {
     stage=createStage(canvas);
     stage.redraw(project);
+    if(asset==='png')return {blob:await png(stage.capture(1600,900))};
     stage.capture(400,225);
     return {detail:'已渲染场景，共 '+project.objects.length+' 个部件。'};
   } finally {
@@ -94,11 +106,13 @@ async function testDemo(kind,project,signal) {
   }
 }
 
-export async function trialProject(kind,project,signal) {
+const png=canvas=>new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+
+export async function trialProject(kind,project,signal,asset) {
   if(signal?.aborted)return cancelled;
   checkProject(kind,project);
   try {
-    return await (isFree(project)?testSource:testDemo)(kind,project,signal);
+    return await (isFree(project)?testSource:testDemo)(kind,project,signal,asset);
   } catch {
     return unavailable;
   }

@@ -1,25 +1,58 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Box, Check, Pencil, FolderOpen, ImagePlus, Layers, LayoutGrid, Link2, List, Mountain, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import {
-  PROJECT_ASSET_TYPES, bindProjectLibraryAsset, getProjectLibrary, libraryShotUsage, removeProjectLibraryAsset,
+  bindProjectLibraryAsset, getProjectLibrary, libraryShotUsage, removeProjectLibraryAsset,
   renameProjectLibraryAsset, saveProjectLibraryImage, setProjectLibraryPrimary,
 } from "../lib/canvasProjectLibrary.js";
+import {CATEGORY_LIMIT,libraryCategory,projectCategories,removeCategory,saveCategory} from "../lib/libraryCategories.js";
+import FeatureGuide from "./FeatureGuide.jsx";
 import { canvasBatchDownloads, readCanvasDownload } from "../lib/creationCanvasDownloads.js";
 import { prepareReferenceImage, REFERENCE_FILE_ACCEPT } from "../lib/referenceImage.js";
 import { getStoryboard } from "../lib/creationCanvasStoryboard.js";
 import useCanvasAssetUrl from "./useCanvasAssetUrl.js";
 import "./creationCanvasFinish.css";
 import "./creationCanvasLibrary.css";
+import {AssetDrawer} from "./AssetShelf";
+import {promoteAsset} from "../lib/personalAssets.js";
 
-const categoryIcons = { all: FolderOpen, character: UserRound, scene: Mountain, prop: Box, reference: ImagePlus };
-const categoryLabels = { all: "全部素材", ...PROJECT_ASSET_TYPES };
+const categoryIcons = { style: Layers, all: FolderOpen, character: UserRound, scene: Mountain, prop: Box, reference: ImagePlus };
 
-function LibraryCard({entry,scope,active,onSelect}) {
+function CategoryEditor({id,name,count,onSave,onClose,busy}) {
+  const [value,setValue]=useState(name||"");
+  const [confirm,setConfirm]=useState(false);
+  const [error,report]=useState("");
+  const input=useRef(null);
+  useEffect(()=>{input.current?.focus();input.current?.select();},[]);
+  return <form className="cl-category-editor" aria-label={id?"管理分类":"新建分类"} onKeyDown={event=>{
+    if(event.key==="Escape"&&!busy&&!event.nativeEvent.isComposing){event.stopPropagation();onClose();}
+  }} onSubmit={event=>{
+    event.preventDefault();
+    if(!confirm&&!busy)onSave(value,false,report);
+  }}>
+    {confirm?<div className="cl-category-note">
+      <p>移除「{name}」？{count?"其中 "+count+" 项素材将移到「参考素材」，图片版本和镜头绑定都会保留。":"这个分类里没有素材。"}</p>
+      <button type="button" disabled={busy} onClick={()=>setConfirm(false)}>返回</button>
+      <button type="button" className="cl-danger" disabled={busy} onClick={()=>onSave("",true,report)}>确认移除分类</button>
+    </div>:<>
+      <label>分类名称<input ref={input} value={value} maxLength={CATEGORY_LIMIT} required disabled={busy}
+        placeholder="例如，服装、品牌标识" onChange={e=>{setValue(e.target.value);report("");}}/></label>
+      <div>
+        <button type="submit" className="cf-primary" disabled={busy||!value.trim()||value.trim()===name}>
+          <Check size={15}/>{id?"保存分类名称":"创建分类"}</button>
+        <button type="button" disabled={busy} onClick={onClose}>取消</button>
+        {id&&<button type="button" className="cl-danger" disabled={busy} onClick={()=>{report("");setConfirm(true);}}>移除分类</button>}
+      </div>
+    </>}
+    {error&&<p role="alert">{error}</p>}
+  </form>;
+}
+
+function LibraryCard({entry,scope,active,onSelect,types}) {
   const version=entry.versions.find(row=>row.id===entry.primaryId);
   const url=useCanvasAssetUrl(scope.owner,scope.projectId,version?.assetId);
   return <button type="button" className="cl-card" aria-pressed={active} aria-controls="canvas-asset-detail" onClick={onSelect}>
     {url?<img src={url} alt="" loading="lazy"/>:<div className="cl-placeholder"><Layers size={25}/></div>}
-    <span><strong>{entry.title}</strong><small>{PROJECT_ASSET_TYPES[entry.category]} · {entry.versions.length} 版</small></span>
+    <span><strong>{entry.title}</strong><small>{types[libraryCategory(entry)]} · {entry.versions.length} 版</small></span>
   </button>;
 }
 
@@ -49,8 +82,10 @@ function ImagePicker({label,items,disabled,onPick,onFile}) {
   </div>;
 }
 
-function LibraryDetail({entry,project,scope,context,images,busy,run,onEdit,saveImage}) {
+function LibraryDetail({entry,project,scope,context,images,busy,run,onEdit,saveImage,types,onMove}) {
+  const [saved,setSaved]=useState("");
   const [renaming,setRenaming]=useState(false);
+  const [destination,move]=useState(libraryCategory(entry));
   const [title,setTitle]=useState(entry.title),[chosenVersion,setChosenVersion]=useState("");
   const [shotIds,setShotIds]=useState([]),[kind,setKind]=useState("image"),[remove,setRemove]=useState(false);
   const primary=entry.versions.find(row=>row.id===entry.primaryId);
@@ -64,15 +99,20 @@ function LibraryDetail({entry,project,scope,context,images,busy,run,onEdit,saveI
 
   return <aside className="cl-detail" id="canvas-asset-detail" aria-label="素材与镜头">
     <div className="cl-detail-image">{url?<img src={url} alt={entry.title}/>:<div className="cl-placeholder"><Layers size={25}/></div>}</div>
-    <header className="cl-detail-head"><div><h3>{entry.title}</h3><span>{PROJECT_ASSET_TYPES[entry.category]} · {entry.versions.length} 版</span></div>
+    <header className="cl-detail-head"><div><h3>{entry.title}</h3><span>{types[libraryCategory(entry)]} · {entry.versions.length} 版</span></div>
       {version?.id === entry.primaryId && <span className="cl-primary-mark">主图</span>}
       <button type="button" aria-label="修改素材名称" title="修改素材名称" aria-expanded={renaming} disabled={busy}
-        onClick={()=>{setTitle(entry.title);setRenaming(!renaming);}}><Pencil size={15}/></button></header>
+        onClick={()=>{setTitle(entry.title);move(libraryCategory(entry));setRenaming(!renaming);}}><Pencil size={15}/></button></header>
     {renaming&&<form className="cl-name" onSubmit={e=>{e.preventDefault();void run(async()=>{
-      await onEdit(p=>renameProjectLibraryAsset(p,entry.id,title));setRenaming(false);
+      await onEdit(p=>renameProjectLibraryAsset(p,entry.id,title,destination));setRenaming(false);
+      if(destination!==libraryCategory(entry))onMove(destination);
     });}}>
       <label>素材名称<input value={title} required maxLength={64} disabled={busy} onChange={event=>setTitle(event.target.value)}/></label>
-      <button type="submit" disabled={busy||title.trim()===entry.title}>保存名称</button>
+      <label>分类<select value={destination} aria-label="修改素材分类" disabled={busy} onChange={e=>move(e.target.value)}>
+        {Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+      </select></label>
+      <button type="submit" disabled={busy||!title.trim()||(title.trim()===entry.title&&destination===libraryCategory(entry))}>
+        {destination===libraryCategory(entry)?"保存名称":"保存修改"}</button>
     </form>}
     <div className="cl-versions"><label>参考图版本
       <select aria-label="参考图版本" value={version?.id||""} onChange={event=>setChosenVersion(event.target.value)} disabled={busy}>
@@ -83,6 +123,13 @@ function LibraryDetail({entry,project,scope,context,images,busy,run,onEdit,saveI
     <div className="cl-version-strip" role="group" aria-label="版本缩略图">
       {entry.versions.map((item,index)=><VersionThumbnail key={item.id} scope={scope} version={item} number={index+1}
         primary={entry.primaryId===item.id} selected={version?.id===item.id} disabled={busy} onPick={()=>setChosenVersion(item.id)}/>)}
+    </div>
+    <div className="pf-tools">
+      <button disabled={busy || !version} onClick={()=>run(async()=>{
+        const row=await promoteAsset(scope,entry,version,project);
+        setSaved("已保存到我的资产 · "+row.title+"（共 "+row.versions.length+" 版）");
+      })}>保存当前版本到我的资产</button>
+      {saved&&<small role="status">{saved}</small>}
     </div>
     <ImagePicker label="从画布添加版本" disabled={busy} items={images}
       onPick={item=>saveImage({entry,item})} onFile={file=>saveImage({entry,file})}/>
@@ -120,19 +167,48 @@ export default function CreationCanvasProjectLibrary({project,scope,context,onEd
   const lock=useRef(false);
   const images=canvasBatchDownloads(project).filter(item=>["image","frame"].includes(item.kind));
   const assets=getProjectLibrary(project);
+  const [editor,setEditor]=useState(null);
+  const collection=useRef(null),folders=useRef(null);
+  const types=projectCategories(project),categoryLabels={all:"全部素材",...types};
+  const custom=project.libraryCategories?.find(c=>c.id===category);
+  const counts=new Map();
+  for(const entry of assets){
+    const id=libraryCategory(entry);counts.set(id,(counts.get(id)||0)+1);
+  }
   const term=search.trim().toLocaleLowerCase();
-  const rows=assets.filter(item=>(category==="all"||item.category===category)&&
-    (!term||item.title.toLocaleLowerCase().includes(term)||item.versions.some(version=>version.filename?.toLocaleLowerCase().includes(term))));
+  const rows=assets.filter(item=>(category==="all"||libraryCategory(item)===category)&&
+    (!term||item.title.toLocaleLowerCase().includes(term)||types[libraryCategory(item)]?.toLocaleLowerCase().includes(term)||item.versions.some(version=>version.filename?.toLocaleLowerCase().includes(term))));
   if(order==="name") rows.sort((a,b)=>a.title.localeCompare(b.title,"zh-CN"));
   else rows.sort((a,b)=>(b.versions.at(-1)?.createdAt||0)-(a.versions.at(-1)?.createdAt||0));
   const active=rows.find(item=>item.id===choice)||rows[0];
 
-  async function run(callback) {
+  async function run(callback,onError=setNotice) {
     if (lock.current) return;
     lock.current=true;setBusy(true);setNotice("");
     try {await callback();}
-    catch(error){setNotice(error.message||"操作未完成，请重试。");}
+    catch(error){onError(error.message||"操作未完成，请重试。");}
     finally{lock.current=false;setBusy(false);}
+  }
+  function beginCategory(id=""){
+    setEditor({id});setNotice("");
+    if(collection.current)collection.current.scrollTop=0;
+  }
+  function chooseCategory(value){
+    setCategory(value);setChoice("");setEditor(null);
+    if(value!=="all")setDraftCategory(value);
+  }
+  function saveFolder(name,drop,report){
+    const id=editor.id;
+    void run(async()=>{
+      const updated=await onEdit(p=>drop?removeCategory(p,id):saveCategory(p,name,id));
+      const target=drop?"reference":id||updated.libraryCategories.at(-1).id;
+      setCategory(target);setDraftCategory(target);setEditor(null);setSearch("");
+      if(!id){setMaking(true);setChoice("");}
+      requestAnimationFrame(()=>{
+        folders.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({block:"nearest",inline:"nearest"});
+        if(!id)collection.current?.querySelector(".cl-new [aria-label='素材名称']")?.focus();
+      });
+    },report);
   }
   function saveImage({entry,file,item}) {
     void run(async()=>{
@@ -141,7 +217,7 @@ export default function CreationCanvasProjectLibrary({project,scope,context,onEd
       const image=await prepareReferenceImage(selected,{name:candidateName});
       const name=entry?.title||title.trim()||item?.title||candidateName.replace(/\.[^.]+$/,"");
       const updated=await onEdit((latest,[assetId])=>saveProjectLibraryImage(latest,assetId,{
-        id:entry?.id,name:name.slice(0,64),category:entry?.category||draftCategory,filename:image.name||candidateName,
+        id:entry?.id,name:name.slice(0,64),category:entry?libraryCategory(entry):draftCategory,filename:image.name||candidateName,
       }),[image.blob||image]);
       if (!entry) {
         setChoice(updated?.projectLibrary.at(-1)?.id||"");setMaking(false);setTitle("");setSearch("");
@@ -151,28 +227,34 @@ export default function CreationCanvasProjectLibrary({project,scope,context,onEd
     });
   }
   function showCreation() {
+    setEditor(null);
     setDraftCategory(category==="all"?"character":category);
     setMaking(open=>!open);
   }
 
   return <section className="cf-workbench cl-workbench" aria-label="项目素材库">
-    <header className="cf-top cl-top"><div><h2><FolderOpen size={21}/>项目素材库</h2><span>{assets.length} 项 · 本机项目</span></div>
+    <header className="cf-top cl-top"><div><h2><FolderOpen size={21}/>项目素材库</h2><FeatureGuide name="library" title="项目素材库" compact/><span>{assets.length} 项 · 本机项目</span></div>
       <div>{onStoryboard && <button type="button" onClick={onStoryboard}><ArrowLeft size={15}/>返回分镜</button>}
-        <button className="cf-primary" type="button" disabled={busy} aria-expanded={making} onClick={showCreation}><Plus size={16}/>新建素材</button></div></header>
+        <button className="cf-primary" type="button" data-library="create" disabled={busy} aria-expanded={making} onClick={showCreation}><Plus size={16}/>新建素材</button></div></header>
+    <AssetDrawer label="从我的资产引用" scope={scope} owner={scope.owner} onEdit={onEdit} onCopied={id=>{setSearch("");setCategory("all");setEditor(null);setChoice(id);}}/>
+    {project.voiceAssets?.length>0&&<div className="pf-tools"><details><summary>本项目音色 · {project.voiceAssets.length}</summary>
+      {project.voiceAssets.map(v=><div className="pf-row" key={v.id}>{v.title} · {v.voiceId}
+        <button disabled={busy} onClick={()=>run(()=>onEdit(p=>({...p,voiceAssets:p.voiceAssets.filter(i=>i.id!==v.id)})))}>移除引用</button></div>)}</details></div>}
     <div className="cl-grid cl-browser">
-      <nav className="cl-folders" aria-label="项目素材分类">
-        <p>本项目</p>
+      <nav className="cl-folders" ref={folders} aria-label="项目素材分类">
+        <div className="cl-folder-heading"><span>本项目</span>
+          <button type="button" disabled={busy} data-library="category" aria-label="新建分类" aria-expanded={editor?.id===""}
+            onClick={()=>beginCategory()}><Plus size={15}/>新建分类</button>
+        </div>
         {Object.entries(categoryLabels).map(([value,label])=>{
-          const Icon=categoryIcons[value];
-          const count=value==="all"?assets.length:assets.filter(item=>item.category===value).length;
-          return <button key={value} type="button" aria-pressed={category===value} disabled={busy} onClick={()=>{
-            setCategory(value);setChoice("");if(value!=="all")setDraftCategory(value);
-          }}><Icon size={16}/><span>{label}</span><small>{count}</small></button>;
+          const Icon=categoryIcons[value]||FolderOpen;
+          const count=value==="all"?assets.length:counts.get(value)||0;
+          return <button key={value} type="button" aria-pressed={category===value} disabled={busy} title={label} onClick={()=>chooseCategory(value)}><Icon size={16}/><span>{label}</span><small>{count}</small></button>;
         })}
       </nav>
-      <div className="cl-collection">
+      <div className="cl-collection" ref={collection}>
         <div className="cl-search-toolbar">
-          <div className="cl-search"><Search size={16}/><input type="search" aria-label="搜索项目素材" placeholder="搜名称或文件名"
+          <div className="cl-search"><Search size={16}/><input type="search" aria-label="搜索项目素材" placeholder="搜名称、分类或文件名"
             value={search} onChange={event=>setSearch(event.target.value)}/>
             {search&&<button type="button" aria-label="清空素材搜索" onClick={()=>setSearch("")}><X size={15}/></button>}</div>
           <div className="cl-view-controls"><select aria-label="素材排序" value={order} onChange={event=>setOrder(event.target.value)}>
@@ -182,14 +264,23 @@ export default function CreationCanvasProjectLibrary({project,scope,context,onEd
             <button type="button" aria-label="列表视图" aria-pressed={layout==="list"} onClick={()=>setLayout("list")}><List size={17}/></button>
           </div></div>
         </div>
+        {editor&&<CategoryEditor key={editor.id||"create"} id={editor.id} name={categoryLabels[editor.id]}
+          count={counts.get(editor.id)||0} busy={busy} onClose={()=>setEditor(null)} onSave={saveFolder}/>}
         {making&&<div className="cl-new"><div className="cl-new-fields">
-          <label>分类<select aria-label="新素材分类" value={draftCategory} disabled={busy} onChange={event=>setDraftCategory(event.target.value)}>
-            {Object.entries(PROJECT_ASSET_TYPES).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-          </select></label><label>素材名称 <small>选填</small><input value={title} maxLength={64} disabled={busy}
+          <label>分类<select aria-label="新素材分类" value={editor?.id===""?"new":draftCategory} disabled={busy}
+            onChange={event=>{
+              if(event.target.value==="new")beginCategory();
+              else{setEditor(null);setDraftCategory(event.target.value);}
+            }}>
+            {Object.entries(types).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+            <option value="new">＋ 自定义分类</option>
+          </select></label><label>素材名称（选填）<input aria-label="素材名称" value={title} maxLength={64} disabled={busy}
             placeholder="例如，主角雨衣" onChange={event=>setTitle(event.target.value)}/></label></div>
-          <ImagePicker label="从画布保存图片" items={images} disabled={busy} onPick={item=>saveImage({item})} onFile={file=>saveImage({file})}/></div>}
-        <div className="cl-collection-heading"><h3>{categoryLabels[category]}</h3><span role="status">{rows.length} 项</span></div>
-        {rows.length?<div className={layout==="list"?"cl-cards cl-cards-list":"cl-cards"}>{rows.map(item=><LibraryCard key={item.id}
+          <ImagePicker label="从画布保存图片" items={images} disabled={busy||!!editor} onPick={item=>saveImage({item})} onFile={file=>saveImage({file})}/></div>}
+        <div className="cl-collection-heading"><h3>{categoryLabels[category]}</h3>
+          {custom&&<button type="button" disabled={busy} onClick={()=>beginCategory(category)} aria-expanded={editor?.id===category}><Pencil size={13}/>管理分类</button>}
+          <span role="status">{rows.length} 项</span></div>
+        {rows.length?<div className={layout==="list"?"cl-cards cl-cards-list":"cl-cards"}>{rows.map(item=><LibraryCard key={item.id} types={types}
           entry={item} scope={scope} active={active?.id===item.id} onSelect={()=>{
             setChoice(item.id);setMaking(false);
             if(document.querySelector(".cl-workbench")?.clientWidth<=740) requestAnimationFrame(()=>document.getElementById("canvas-asset-detail")?.scrollIntoView({block:"start"}));
@@ -201,7 +292,8 @@ export default function CreationCanvasProjectLibrary({project,scope,context,onEd
         </div>}
       </div>
       {active && <LibraryDetail key={active.id} entry={active} project={project} scope={scope} context={context} images={images}
-        busy={busy} run={run} onEdit={onEdit} saveImage={saveImage}/>}
+        busy={busy} run={run} onEdit={onEdit} saveImage={saveImage} types={types}
+        onMove={value=>{if(category!=="all")chooseCategory(value);setSearch("");setChoice(active.id);}}/>}
     </div>
     {busy&&<p className="cf-feedback" role="status">正在保存项目素材…</p>}
     {notice&&<p className="cf-feedback" role="status">{notice}</p>}

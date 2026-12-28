@@ -1,3 +1,5 @@
+import {Clapperboard,Sparkles} from "lucide-react";
+import {creativeTasks,projectSources} from "../lib/creativeProjects.js";
 import { recentAudio } from "../lib/audioLibrary";
 import { loadPersonalProjects, projectTasks } from "../lib/spatial/records";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -6,7 +8,7 @@ import { ArrowUpRight, AudioLines, Box, Gamepad2, Bell, BellOff, ChevronRight, C
 import "./taskDrawer.css";
 import { taskNames } from "../lib/taskCenter";
 
-const icons = { image:Image, music:Music2, video:Video, audio:AudioLines, "3d":Box, game:Gamepad2, ppt:Presentation, canvas:Workflow };
+const icons = { motion:Clapperboard, agent:Sparkles, image:Image, music:Music2, video:Video, audio:AudioLines, "3d":Box, game:Gamepad2, ppt:Presentation, canvas:Workflow };
 const filters = { all:"全部", running:"进行中", unknown:"待确认", failed:"失败", completed:"已完成" };
 const statusIcons = { running:Clock3, unknown:CircleHelp, failed:CircleAlert, completed:CircleCheck };
 const billing = { platform:"平台积分", custom:"自带 Key", free:"本地免费" };
@@ -18,7 +20,7 @@ function Entry({ item, act }) {
   const origin = item.source === "canvas" || item.fromCanvas;
   const kind = (origin && item.type !== "canvas" ? "画布 · " : "") + taskNames[item.type];
   const label = item.title || (item.model || kind + "任务") + " · " + item.id.slice(-6);
-  const textTask = ["ppt", "canvas", "3d", "game"].includes(item.type);
+  const textTask = ["ppt", "canvas", "3d", "game", "agent"].includes(item.type);
   const payment = item.billing === "platform" && item.status === "failed" && (!textTask || item.refund)
     ? (item.refund === "refunded" ? (item.type === "ppt" ? "失败步骤预留已退回" : "预留积分已退回") : item.refund === "pending" ? "退款处理中" : "退款状态未确认")
     : billing[item.billing];
@@ -32,6 +34,7 @@ function Entry({ item, act }) {
     {item.hint && item.hint !== item.error && <p>{item.hint}</p>}
     <footer>
       <div><span>{payment}</span>{item.title && item.model && <small title={item.model}>{item.model}</small>}</div>
+      {item.agentProject&&item.source!=="agent"&&<button type="button" onClick={()=>act("open",{...item,source:"agent",projectId:item.agentProject})}>总任务</button>}
       {canAct && <button type="button" onClick={() => act("open",item)}>查看</button>}
       <button type="button" className="tc-action" onClick={() => act(item.canQuery ? "query" : item.canRetry ? "retry" : "open", item)}>
         {item.canQuery ? "查询原任务" : item.canRetry ? "恢复重试" : item.status === "completed" ? "查看作品" : "打开任务"}
@@ -51,9 +54,9 @@ export default function TaskDrawer({ hub, owner, authHeaders, state, act, onHist
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const sources = ["3d", "game", "audio"];
+    const sources = ["3d", "game", "audio",...projectSources];
     Promise.allSettled(sources.map(source => hub.hydrate(source, async () => {
-      const result = source === "audio" ? await recentAudio(owner, authHeaders, signal)
+      const result = projectSources.includes(source)? await creativeTasks(owner,source,authHeaders) : source === "audio" ? await recentAudio(owner, authHeaders, signal)
         : projectTasks(await loadPersonalProjects(owner, source));
       return signal.aborted ? null : result;
     }))).then(results => {
@@ -63,7 +66,7 @@ export default function TaskDrawer({ hub, owner, authHeaders, state, act, onHist
     });
     return () => controller.abort();
   }, [hub, owner, authHeaders]);
-  const tasks = kind === "all" ? rows : rows.filter(row => kind === "canvas" ? row.source === "canvas" || row.fromCanvas : row.type === kind);
+  const tasks = kind === "all" ? rows : rows.filter(row => kind === "canvas" ? row.source === "canvas" || row.fromCanvas : kind==="agent" ? row.source==="agent"||row.agentProject : row.type === kind);
   const match = key => key === "all" ? tasks : tasks.filter(row => row.status === key);
   const list = match(filter);
   const toggleLabel = enabled ? "关闭任务通知" : "开启任务通知";

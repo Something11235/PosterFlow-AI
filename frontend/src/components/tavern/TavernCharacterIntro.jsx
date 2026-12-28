@@ -12,7 +12,9 @@ function sourceLink(page) {
   } catch { return ''; }
 }
 
-export default function TavernCharacterIntro({ character, onClose, onStart }) {
+const TransferDialog=React.lazy(()=>import("../agent/TransferDialog.jsx"));
+export default function TavernCharacterIntro({ character, onClose, onStart, owner }) {
+  const [transfer,selectForAgent]=React.useState(false);
   const { name, avatar, creator } = character;
   const sourcePage = character.sourcePage || character.communityCredit;
   const overview = characterOverview(character);
@@ -42,6 +44,9 @@ export default function TavernCharacterIntro({ character, onClose, onStart }) {
       </div>
       <section className="tv-intro-section"><h4>故事简介</h4><p>{overview}</p></section>
       <section className="tv-intro-section tv-intro-start"><h4>如何开始</h4><p>{startingPoint}</p></section>
+      {owner&&<button className="tv-button tv-button-secondary" type="button" onClick={()=>selectForAgent(true)}>带简介到 Agent 助写</button>}
+      {transfer&&<React.Suspense fallback={<small>读取角色简介…</small>}><TransferDialog owner={owner} character={character}
+        close={moved=>{selectForAgent(false);if(moved)onClose();}}/></React.Suspense>}
     </div>
     <footer className="tv-dialog-footer">
       <button type="button" className="tv-button tv-button-secondary" onClick={onClose}>关闭</button>

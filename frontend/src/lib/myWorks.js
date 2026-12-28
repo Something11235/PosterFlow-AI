@@ -1,6 +1,6 @@
 import { HISTORY_PREVIEW_WINDOW_MS } from "./promptHistory.js";
 
-export const categories = { image:"图片", music:"音乐", video:"视频", audio:"音频", "3d":"3D 创作", game:"游戏创作", canvas:"创作画布", ppt:"PPT" };
+export const categories = { motion:"分镜工程", agent:"Agent", image:"图片", music:"音乐", video:"视频", audio:"音频", "3d":"3D 创作", game:"游戏创作", canvas:"创作画布", ppt:"PPT" };
 const day = 86400000;
 const safeTime = value => Number.isFinite(new Date(value).getTime()) ? new Date(value).getTime() : 0;
 export function workDay(time) {
@@ -100,6 +100,7 @@ export function statusFor(row, now) {
   if (row.unavailable) return { text:"仅收藏标记", tone:"text" };
   if (row.local) return { text:"本机原件", tone:"saved" };
   if (row.audio) return { text:"已完成", tone:"saved" };
+  if (row.draft?.output) return { text:"已交付", tone:"saved" };
   if (row.draft) return { text:"项目草稿", tone:"draft" };
   if (row.expired || (row.expires && row.expires <= now)) return { text:"预览已过期", tone:"expired" };
   if (row.expires > now) {

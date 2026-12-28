@@ -7,7 +7,7 @@ import synth from './score.js?raw';
 import sound from './sound.js?raw';
 import controller from './player.js?raw';
 
-function gamePage({title,project}) {
+export function gamePage({title,project}) {
   // All code comes from the bundled player. Never emit model-supplied script.
   const engine=[physics,visuals,synth,sound,controller].join('\n')
     .replace(/^import [^\n]+;[\r\n]*/gm,'').replace(/^export (function|const) /gm,'$1 ');

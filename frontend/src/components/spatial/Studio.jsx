@@ -1,3 +1,4 @@
+import {useRecentProject} from "../../lib/recentCreations.js";
 import { useTaskSource } from '../../lib/taskCenter';
 import { projectTasks } from '../../lib/spatial/records';
 import AccountEntry from "../AccountEntry";
@@ -91,6 +92,7 @@ export default function Studio({kind,owner,incoming,onImported,onLogin,game,visi
   const locked=busy || !!draft?.pending || checkpoint;
   const close=()=>setSheet('');
   const id=draft?.id;
+  useRecentProject(owner,kind,id,draft?.title,visible);
   const selectBrush=game?.selectBrush;
   const restoreEditor=useEffectEvent(()=>{
     setSelected(-1);

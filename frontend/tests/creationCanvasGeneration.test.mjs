@@ -528,3 +528,18 @@ test('video can reuse a CDN frame as its first frame when the browser cannot rea
   assert.equal(result.blob, undefined);
   assert.equal(calls.filter(url => url.endsWith('/generations')).length, 1);
 });
+
+test("prompt-driven image aspect leaves size off the wire and preserves explicit ratios and resolution",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,init)=>{
+    calls.push(JSON.parse(init.body));return reply({job:{status:"processing"}});
+  });
+  for(const model of ["gpt-image-2.6-flare","gpt-image-2.5-flare","gemini-nano-banana-3"]){
+    const opts={model,kind:"image",context,prompt:"竖屏 9:16 的夜景",requestId};
+    await submitCanvasGeneration({...opts,params:{resolution:"2K"}});
+    assert.equal(Object.hasOwn(calls.at(-1),"size"),false,model);
+    assert.equal(calls.at(-1).resolution,"2K");
+    await submitCanvasGeneration({...opts,params:{size:"square_1_1"}});
+    assert.equal(calls.at(-1).size,"square_1_1");
+  }
+});

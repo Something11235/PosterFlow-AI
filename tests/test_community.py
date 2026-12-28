@@ -62,6 +62,10 @@ class CommunityTests(unittest.TestCase):
                       payload('game',content=GAME,cover=jpeg()),
                       payload('character',content=CARD,attribution=RIGHTS),
                       payload('worldbook',content=BOOK,attribution=RIGHTS),
+                      payload('workflow',content={
+                          'format':'posterflow-workflow-1',
+                          'nodes':[dict(type='prompt', x=0, y=0, text='海岸晨光'), dict(type='image', x=300, y=0)],
+                          'edges':[[0,1]]}),
                       payload('prompt',content='晨光', model='示例模型', parameters={'size':'1024x1024'})])
         for item in items:
             with self.subTest(kind=item['kind']):
@@ -69,12 +73,16 @@ class CommunityTests(unittest.TestCase):
                 self.assertEqual(created.status_code,201,created.json)
                 post = created.json['post']
                 self.assertTrue(post['is_mine'])
-                self.assertFalse(self.reader.get(BASE+'/posts/'+post['id']).json['post']['is_mine'])
+                detail = self.reader.get(BASE+'/posts/'+post['id']).json['post']
+                self.assertFalse(detail['is_mine'])
+                if item['kind'] == 'workflow':
+                    self.assertEqual(detail['content'], item['content'])
+                    self.assertFalse(detail.get('media_url'))
                 if item['kind'] in ('3d', 'game'):
                     self.assertEqual(post['content'],item['content'])
                     self.assertNotIn('cover',post)
                     self.assertNotIn('reference',post)
-                if item['kind'] != 'prompt':
+                if item['kind'] not in {'prompt', 'workflow'}:
                     with self.guest.get(post['media_url']) as resource:
                         self.assertEqual(resource.status_code,200)
                         self.assertGreater(len(resource.data),0)

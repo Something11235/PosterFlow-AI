@@ -1,0 +1,53 @@
+const {run,create,assert,start,waitDone,fail,download,data,fs}=require('./agent.cjs')
+run(async b=>{
+ const t=await create(b,1440),{p,btn,snap,errors,posts}=t
+ let original
+ p.setDefaultTimeout(16000)
+ try{
+  await start(t,'为「澄音 H1」耳机制作五页 PPT、一张报价表、可旋转的3D展品和游戏，单价219元，数量15副。',['product.png'])
+  await btn("确认执行").click()
+  original=await waitDone(t)
+  await p.locator('.pa-records>summary').click()
+  await download(p,btn('下载 Agent 工程包'),'18-complete.pfagent.zip')
+  await p.locator('.pa-records details summary').click()
+  const field=p.locator('.pa-records input[type=file]')
+  await field.setInputFiles(__dirname+'/samples/six.png')
+  await p.getByText(/摘要不一致/).first().waitFor()
+  await field.setInputFiles(__dirname+'/samples/product.png')
+  await p.getByText(/已重连/).first().waitFor()
+  await p.getByLabel("补充要求",{exact:true}).fill("只改游戏为绿色")
+  await btn("调整方案").click();await btn("确认执行").click()
+  await waitDone(t)
+  await p.locator(".pa-records>summary").click()
+  await p.locator(".pa-records>summary").click()
+  await btn('第 1 版').click()
+  await btn("导出第 1 版").waitFor()
+  await snap("18-version-preview")
+  assert.deepEqual(errors,[]);assert.deepEqual(posts,[])
+  await p.close()
+ }catch(e){await fail(t,e,"18-package-fail")}
+ const restore=await create(b,390)
+ try{
+  const {p,go,btn,errors,posts,snap}=restore
+  p.setDefaultTimeout(16000)
+  await go("agent")
+  const originalZip=fs.readFileSync(__dirname+'/18-complete.pfagent.zip')
+  const copy=Buffer.from(originalZip);copy[Math.floor(copy.length*.68)]^=1
+  await p.getByLabel("添加任务附件").setInputFiles({name:"damaged.pfagent.zip",mimeType:"application/zip",buffer:copy})
+  await p.getByText(/请检查工程包/).first().waitFor()
+  assert.ok(!p.url().includes('task='))
+  await p.getByLabel("添加任务附件").setInputFiles(__dirname+'/18-complete.pfagent.zip')
+  await p.getByText(/工程已恢复/).first().waitFor()
+  const task=await data(p)
+  assert.notEqual(task.id,original.id)
+  assert.deepEqual(task.steps.flatMap(s=>s.outputs.map(f=>f.hash)),original.steps.flatMap(s=>s.outputs.map(f=>f.hash)))
+  await btn("作品").click()
+  await snap("18-import")
+  await p.locator('.pa-file button').filter({hasText:".pptx"}).click()
+  await btn("打开专业工作区").click()
+  await p.locator(".ppt-workspace").first().waitFor()
+  console.log('verified fresh browser',task.id,original.id,task.steps.map(s=>s.tool))
+  assert.deepEqual(errors,[]);assert.deepEqual(posts,[])
+  await p.close()
+ }catch(e){await fail(restore,e,"18-import-fail")}
+})

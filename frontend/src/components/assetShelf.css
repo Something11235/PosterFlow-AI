@@ -1,0 +1,14 @@
+.pf-asset-drawer{margin-block:10px;border-block:1px solid var(--pf-edge);padding:5px 10px;}
+.pf-asset-drawer>summary{display:flex;align-items:center;gap:7px}
+.pf-shelf{padding:6px 0 10px}
+.pf-file,.pf-search,.pf-shelf strong{display:inline-flex;align-items:center;gap:5px;font-size:14px;}
+.pf-file{position:relative;overflow:hidden;cursor:pointer;color:var(--pf-blue);min-height:36px}
+.pf-file input[type="file"]{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
+.pf-file:focus-within{outline:2px solid var(--pf-blue)}
+.pf-asset-list{max-height:360px;overflow-y:auto;overscroll-behavior:contain;}
+.pf-asset{display:flex;align-items:center;gap:9px;min-width:0;padding:7px 0;border-bottom:1px solid var(--pf-edge);flex-wrap:wrap}
+.pf-asset>img,.pf-asset>span{width:54px;height:54px;object-fit:contain;background:var(--pf-bg);border-radius:5px}
+.pf-asset>div:first-of-type{flex:1 1 90px; min-width:0;}
+.pf-asset small{display:block;}
+.pf-shelf .pf-asset select{width:auto}
+.pf-asset>.pf-row{margin-block:0}

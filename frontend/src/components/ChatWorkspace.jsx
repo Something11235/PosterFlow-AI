@@ -4,14 +4,14 @@ import AccountEntry from "./AccountEntry";
 import WebReference from "./WebReference";
 import {WebSources} from "./WebSearch";
 import {assistedSearchHint, needsResearch, researchContext, searchIntent} from "../lib/webSearch";
-import {CLAUDE_OPUS, premiumTextModels} from "../lib/textModels";
+import {ASTRA, CLAUDE_OPUS, premiumTextModels} from "../lib/textModels";
 import { continuationId, MAX_AUTO_CONTINUATIONS } from "../lib/autoContinuation";
 import { chatBody, chatCharge, confirmChatSegment, decodeChatSegment } from "../lib/chatContinuation";
 import { finishChatTurn, parseChatReview, reviewReference } from "../lib/chatReview";
 import { canSuggest, nextSuggestion, splitSuggestion, suggestionKey, visibleReply } from "../lib/chatSuggestion";
 import { createPersistentRun, repeatedOutput } from "../lib/persistent";
 import PersistentMode from "./PersistentMode";
-import { moveToFront, stopChatRequest, waitingDraft } from "../lib/chatControls";
+import { moveToFront, shouldSendMessage, stopChatRequest, waitingDraft } from "../lib/chatControls";
 import ChatTimeline from "./ChatTimeline";
 import { useChatScroll } from "./useChatScroll";
 import ChatQueue from "./ChatQueue";
@@ -104,7 +104,7 @@ function FilePreview({item}) {
   </div>;
 }
 
-function FileAnswer({items, turn, admin}) {
+function FileAnswer({items, turn, admin, showUsage}) {
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [expanded,setExpanded] = useState(-1);
@@ -139,19 +139,19 @@ function FileAnswer({items, turn, admin}) {
     <div className="chat-actions">
       {items.length>1 && <button disabled={busy} onClick={()=>save(items)}><Download/>全部下载 ZIP</button>}
       {busy && <small role="status">正在打包…</small>}
-      {turn.charge != null && <small>{userCredits(turn.charge, admin)} 积分</small>}
+      {showUsage && turn.charge != null && <small>{userCredits(turn.charge, admin)} 积分</small>}
     </div>
     {missing.length>0 && <p role="status">{missing.join("、").toUpperCase()} 文件内容不完整，请让助手补充。</p>}
     {error && <p role="alert">{error}</p>}
   </div>;
 }
 
-const Answer = React.memo(function Answer({turn, admin}) {
+const Answer = React.memo(function Answer({turn, admin, showUsage}) {
   const items = useMemo(()=>chatFiles(turn),[turn]);
-  return items.length ? <FileAnswer admin={admin} items={items} turn={turn}/> : <TextAnswer admin={admin} turn={turn}/>;
+  return items.length ? <FileAnswer admin={admin} items={items} turn={turn} showUsage={showUsage}/> : <TextAnswer admin={admin} turn={turn} showUsage={showUsage}/>;
 });
 
-function TextAnswer({turn, admin}) {
+function TextAnswer({turn, admin, showUsage}) {
   const parts = replyParts(turn.reply);
   const html = parts.filter(part => part.language === "html").length === 1;
   const [format, setFormat] = useState(html ? "html" : ["txt","md"].includes(turn.format) ? turn.format : "docx");
@@ -178,7 +178,7 @@ function TextAnswer({turn, admin}) {
         {["docx","md","txt"].map(k => <option key={k} value={k}>{k.toUpperCase()}</option>)}
       </select>
       <button onClick={() => download(makeFile(turn, format))}><Download/>下载文件</button>
-      {turn.charge != null && <small>{userCredits(turn.charge, admin)} 积分</small>}
+      {showUsage && turn.charge != null && <small>{userCredits(turn.charge, admin)} 积分</small>}
     </div>
   </>;
 }
@@ -223,21 +223,28 @@ function ChatHistory({threads,onClose,onOpen,onDelete}) {
   </aside>;
 }
 
-export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLogin, onAccountRefresh, assistant}) {
-  const key = assistant?.historyKey ?? "posterflow.chat.v1:" + owner;
-  const context = assistant?.context;
+const TransferDialog=React.lazy(()=>import("./agent/TransferDialog.jsx"));
+
+export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLogin, onAccountRefresh, assistant, agent}) {
+  const inline = Boolean(agent);
+  const key = agent?.historyKey ?? assistant?.historyKey ?? "posterflow.chat.v1:" + owner;
+  const context = agent?.context ?? assistant?.context;
   const profile = useProfile(owner,"chat");
   const custom = profile.mode === "own_key";
   const [settings,setSettings] = useState(false);
   const [threads, setThreads] = useState(() => signedIn ? loadThreads(key) : []);
   const bookmarks = useAccountFavorites(owner, 'chat', () => threads.flatMap(row =>
     row.turns.filter(turn => turn.bookmarked).map(bookmarkId)), signedIn && !assistant);
-  const [selected, select] = useState(threads[0]?.id);
+  const [chosen, choose] = useState(threads[0]?.id);
+  const selected = inline ? agent.threadId : chosen;
+  const select = inline ? agent.selectThread : choose;
   const [models, setModels] = useState([]);
-  const [model, setModel] = useState("gpt-6.3-astra");
+  const [model, setModel] = useState(ASTRA);
   const [effort, setEffort] = useState("high");
   const [plan, setPlan] = useState(null);
-  const [draft, setDraft] = useState(assistant?.initial?.text || "");
+  const [messageDraft, changeMessage] = useState(assistant?.initial?.text || "");
+  const draft = inline ? agent.draft : messageDraft;
+  const setDraft = inline ? agent.onDraft : changeMessage;
   const [dismissed, setDismissed] = useState(null);
   const canSearch = !custom && premiumTextModels.includes(model);
   const assisted = useMemo(()=>!custom && needsResearch(model,draft), [custom,model,draft]);
@@ -245,8 +252,9 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   const [files, setFiles] = useState([]);
   const [images, setImages] = useState([]);
   const [missingImages, setMissingImages] = useState(0);
-  // Only retain the latest request in this tab for a manual retry. A historical
+  // Retain the last image in this tab for explicit retry or selection only. A historical
   // turn has a count, never a data URL or a provider endpoint.
+  const [transfer,selectForAgent]=useState(null);
   const lastImages = useRef(null);
   const [history, setHistory] = useState(false);
   const [runState, setRunState] = useState("");
@@ -260,7 +268,8 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   const [partial, setPartial] = useState("");
   const [notice, setNotice] = useState("");
   const [unsaved, setUnsaved] = useState(false);
-  const input = useRef(), upload = useRef(), log = useRef(), lock = useRef(null);
+  const defaultInput = useRef(), upload = useRef(), log = useRef(), lock = useRef(null);
+  const input = inline ? agent.input : defaultInput;
   useEffect(() => () => {
     lock.current?.controller.abort();
     lock.current = null;
@@ -274,9 +283,9 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   const selectedModel = models.find(m => m.id === model);
   const ready = custom || Boolean(selectedModel?.credits_per_million);
   const paused = usePlatformStatus(model, custom ? "own_key" : "platform") === "paused";
-  const disabled = busy || reading;
+  const disabled = busy || reading || Boolean(agent?.locked);
   const composing = busy && runState !== "counting" && runState !== "query";
-  const editorLocked = reading || runState === "counting" || (pending && !composing);
+  const editorLocked = Boolean(agent?.locked) || reading || runState === "counting" || (pending && !composing);
   const waiting = queue.length > 0;
   const queryNeeded = pending && !busy;
   const enqueue = composing || waiting;
@@ -294,14 +303,16 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   }
   const inputTokenLimit = selectedModel?.input_token_limit;
   const textBodyLimit = isPlatformClaude({model:requestModel, custom}) ? REQUEST_BODY_LIMIT : TEXT_BODY_LIMIT;
+  const embedded = Boolean(assistant);
   const request = useMemo(()=>({text,files,context,images,model:requestModel,custom,inputTokenLimit,search,assisted,plan,
-    suggest:!assistant && !images.length && !files.length && !assisted && search !== "answer" && canSuggest(text)}),
-    [text,files,context,images,requestModel,custom,inputTokenLimit,search,assisted,plan,assistant]);
+    ...(inline && {discussion:true}),
+    suggest:!embedded && !images.length && !files.length && !assisted && search !== "answer" && canSuggest(text)}),
+    [text,files,context,images,requestModel,custom,inputTokenLimit,search,assisted,plan,embedded,inline]);
   const [preview,setPreview] = useState(null);
   const previewJob = useRef(null);
   useEffect(() => {
     setPreview(null);
-    if (disabled || pending || (!request.text && !request.files.length)) return;
+    if (disabled || pending || (inline && !signedIn) || (!request.text && !request.files.length)) return;
     let disposed = false;
     const timer = setTimeout(async () => {
       // Coalesce keystrokes while the worker is processing an earlier large document.
@@ -317,7 +328,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       } finally { previewJob.current = null; }
     },300);
     return () => { disposed = true; clearTimeout(timer); };
-  }, [turns,request,disabled,pending]);
+  }, [turns,request,disabled,pending,inline,signedIn]);
   const preparedPreview = preview?.turns === turns && preview.request === request ? preview.result : undefined;
   const attached = preparedPreview === null ? null : preparedPreview?.files || files;
   const service = custom ? profile.endpoint : "platform";
@@ -329,10 +340,25 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     const controller = new AbortController();
     fetch("/api/chat/config", {signal:controller.signal}).then(r => r.json()).then(data => {
       if (!Array.isArray(data?.models)) throw new Error();
-      setModels(data.models); setModel(data.default_model);
+      if (controller.signal.aborted) return;
+      let preferred;
+      if (inline) {
+        try { preferred = localStorage.getItem(key + ":model"); } catch { /* Optional preference. */ }
+      }
+      setModels(data.models);
+      const available=id=>data.models.some(item=>item.id===id);
+      const initial=inline&&available(ASTRA)?ASTRA:data.default_model;
+      setModel(inline&&preferred&&available(preferred)?preferred:initial);
+      if(inline&&preferred&&!available(preferred))setNotice("上次选择的模型已不可用，发送前请核对当前模型。");
     }).catch(() => { if (!controller.signal.aborted) setNotice("读取模型列表失败，请刷新页面重试。"); });
     return () => controller.abort();
-  }, [needModels, models.length]);
+  }, [needModels, models.length, inline, key]);
+  function chooseModel(id) {
+    setModel(id); setEffort("high");
+    if (inline) {
+      try { localStorage.setItem(key + ":model", id); } catch { /* Current page only. */ }
+    }
+  }
   useEffect(() => {
     if (!signedIn) return;
     try {
@@ -361,7 +387,8 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   }
 
   function submit(steering = false) {
-    if (!signedIn) { send(); return; }
+    if (agent?.locked) return;
+    if (!signedIn) { if (!inline || text || files.length) send(); return; }
     if (editorLocked || paused || !canSend) return;
     if (!composing && !waiting) { send(); return; }
     const entry = waitingDraft(request,effort,custom,generation);
@@ -403,25 +430,30 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     setNotice(""); input.current?.focus();
   }
 
+  const stopOnEscape = React.useEffectEvent(() => stop());
   useEffect(() => {
     if (!busy) return;
     function escape(e) {
       if (e.key !== "Escape" || e.isComposing || e.defaultPrevented || document.querySelector("dialog[open]") ||
           !input.current?.getClientRects().length) return;
-      e.preventDefault(); stop();
+      e.preventDefault(); stopOnEscape();
     }
     window.addEventListener("keydown",escape);
     return () => window.removeEventListener("keydown",escape);
-  }, [busy]);
+  }, [busy,input]);
 
   function open(id) {
     if (!id) setEffort("high");
-    select(id); setHistory(false); setNotice(""); setDraft(""); setFiles([]); setImages([]); setMissingImages(0);
+    select(id); setHistory(false); setNotice("");
+    if (inline) lastImages.current=null;
+    else setDraft("");
+    setFiles([]); setImages([]); setMissingImages(0);
     input.current?.focus();
   }
   function paste(event) {
     const pasted = pastedChatImages(event.clipboardData);
     if (!pasted.length) return;
+    if (inline) event.stopPropagation();
     if (!event.clipboardData.getData("text/plain")) event.preventDefault();
     attach(pasted);
   }
@@ -469,7 +501,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
   }
   async function send(action = "send", queued = null) {
     if (!signedIn) {
-      if (assistant) onLogin({text:draft});
+      if (assistant || inline) onLogin({text:draft});
       else onLogin();
       return;
     }
@@ -521,6 +553,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
     const persistent = fresh && !assistant ? createPersistentRun(message.plan,{custom}) : null;
     const seen = persistent ? repeatedOutput() : null;
     let turn = fresh ? {rid:crypto.randomUUID(), text:message.text, context:message.context, search:message.search,
+      ...(message.discussion && {discussion:true}),
       persistentRound:persistent?.round,
       imageCount:pictures.length || undefined, files:prepared.files, format:message.format, suggest:message.suggest, custom, model:message.model,
       steer:message.steer, effort:custom ? undefined : queued?.effort ?? effort, pending:true, compressed:prepared.compressed, summary:prepared.summary} : latest;
@@ -686,7 +719,9 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
               save(turn);
               continue;
             }
-            lastImages.current = null;
+            // Agent can explicitly copy the latest chat image to production. Never persist
+            // its data URL in history or add it to a later message automatically.
+            if (!inline || !turn.imageCount) lastImages.current = null;
             const note = review?.done ? review.note : persistent?.reason || review?.note ||
               (turn.persistentRound && recover ? "已恢复原回复" : undefined);
             save(finishChatTurn(turn,reply,note));
@@ -750,34 +785,35 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       }
     }
   }
-  return <section className="ai-chat">
-    <header>{!assistant && <h1><MessageCircle/>AI 对话</h1>}
-      <ServiceButton kind="对话" compact={Boolean(assistant)} custom={custom} disabled={disabled || waiting}
+  const serviceButton = <ServiceButton kind="对话" compact={Boolean(assistant)} custom={custom} disabled={disabled || waiting}
         configured={custom ? Boolean(profile.apiKey && profile.endpoint && profile.model) : ready}
-        onClick={()=>{setHistory(false);setSettings(true);}}/>
-      <button className="chat-header-action" aria-label="历史记录" disabled={disabled || waiting} onClick={() => setHistory(!history)} aria-expanded={history}><History/><span>历史记录</span></button>
-      <button className="chat-header-action" aria-label="新对话" disabled={disabled || waiting} onClick={() => open()}><Plus/><span>新对话</span></button>
-      {!assistant && <AccountEntry compact/>}
-    </header>
-    {settings && <ChatService owner={owner} profile={profile} signedIn={signedIn}
-      onLogin={assistant ? () => onLogin({text:draft}) : onLogin} models={models} model={model} pending={Boolean(pending)}
-      onModelChange={next => { setModel(next); setEffort("high"); }}
-      onClose={()=>{setSettings(false);setNotice("");}}/>}
-    {history && <ChatHistory threads={threads} onClose={()=>setHistory(false)} onOpen={open} onDelete={id=>{
+        onClick={()=>{setHistory(false);setSettings(true);}}/>;
+  const modelPicker = <>
+    {custom ? <button className="chat-model chat-own-model" disabled={disabled || pending || waiting} onClick={()=>setSettings(true)}>
+            <span>自定义 API · {profile.model || "请配置"}</span>
+          </button> : <ModelPicker className="chat-model" aria-label="对话模型" disabled={disabled || Boolean(pending) || waiting} value={model}
+            options={models.map(m => ({value:m.id, label:m.label}))}
+            onChange={chooseModel}/>}
+          {!custom && selectedModel?.efforts?.length > 0 && <select className="chat-effort" aria-label="思考强度" title={effortHint}
+            disabled={editorLocked} value={effort} onChange={e => setEffort(e.target.value)}>
+            {effortOptions(selectedModel.efforts).map(id => <option key={id} value={id}>{id==='auto'?'':'思考 · '}{effortLabels[id]}</option>)}
+          </select>}
+  </>;
+  const settingsDialog = settings && <ChatService owner={owner} profile={profile} signedIn={signedIn}
+      onLogin={assistant || inline ? () => onLogin({text:draft}) : onLogin} models={models} model={model} pending={Boolean(pending)}
+      onModelChange={chooseModel}
+      onClose={()=>{setSettings(false);setNotice("");}}/>;
+  const historyPanel = history && <ChatHistory threads={threads} onClose={()=>setHistory(false)} onOpen={open} onDelete={id=>{
       if (!window.confirm("删除本机的这段对话？")) return;
       setThreads(prev => prev.filter(item => item.id !== id));
       if (selected === id) open();
-    }}/>}
-    <div className={"chat-body" + (turns.length ? "" : " empty")}>
-      {!turns.length ? (assistant ? assistant.welcome(text => {
-        setDraft(text); input.current?.focus();
-      }) : <div className="chat-welcome">
-        <div className="chat-symbol"><MessageCircle/><i/></div>
-        <h2>今天想聊点什么？</h2>
-        <p>粘贴截图或上传资料，直接说「整理成 Excel 表格和 PPT，给我下载」。</p>
-      </div>) : <div className="chat-transcript">
+    }}/>;
+  const transferDialog = transfer && <React.Suspense fallback={<small>读取本次选择…</small>}>
+    <TransferDialog owner={owner} {...transfer} onCopy={agent?.copyFiles} close={()=>selectForAgent(null)}/>
+  </React.Suspense>;
+  const renderTranscript = action => <div className="chat-transcript">
         {!assistant && <ChatTimeline key={selected} turns={timeline} log={log} onBookmark={bookmark}/>}
-        <div className="chat-log" ref={log}>
+        <div className="chat-log" ref={log} role={inline?"log":undefined} aria-label={inline?"消息":undefined} tabIndex={inline?0:undefined}>
         {turns.map(t => <article key={t.rid}>
           <div className="chat-question">
             {t.imageCount > 0 && <small className="chat-question-images" title="原图仅随本轮消息发送">附图 {t.imageCount} 张</small>}
@@ -788,8 +824,14 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
             <summary>已自动压缩前 {t.compressed} 轮对话 · 查看摘要</summary>
             <p>{t.summary}</p>
           </details>}
-          <small>{t.custom ? "自定义 API · "+t.model : models.find(m => m.id === t.model)?.label || t.model}{t.effort && " · 思考强度 " + effortLabels[t.effort]}
-            {t.segments > 1 && " · "+t.segments+" 段回复"}</small>
+          {!inline && <small>{t.custom ? "自定义 API · "+t.model : models.find(m => m.id === t.model)?.label || t.model}{t.effort && " · 思考强度 " + effortLabels[t.effort]}
+            {t.segments > 1 && " · "+t.segments+" 段回复"}
+          </small>}
+          {!assistant && !t.pending && (inline ? t.files?.length>0 || (t.imageCount>0 && lastImages.current?.rid===t.rid) : t.text) &&
+            <button type="button" className="pa-chat-request" disabled={disabled||waiting}
+              onClick={()=>selectForAgent({turn:{text:t.text,files:t.files,imageCount:t.imageCount},pictures:lastImages.current?.rid===t.rid?lastImages.current.images:[]})}>
+              {inline?"选用对话附件":"带入 Agent"}
+            </button>}
           {t.persistentRound && <small className="chat-persistent-note">
             持续模式 · 第 {t.persistentRound} 轮
             {t.pending ? (busy ? (t.reply ? " · 正在复核上一版" : " · 正在生成") : " · 等待确认")
@@ -799,7 +841,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
             <div className="chat-prose">{t.incomplete}</div>
             <div className="chat-actions"><span>{t.cancelled ? "已保留生成内容" : "未完成的回复"}</span><CopyButton text={t.incomplete}/></div>
           </>}
-          {t.reply ? <Answer admin={admin} turn={t}/> :
+          {t.reply ? <Answer admin={admin} turn={t} showUsage={!inline}/> :
             t.pending ? <div className="chat-prose">{busy && requestedFiles(t).length ? "正在生成文件…" : partial || (busy ? (t.search==="answer" ? "正在联网检索并整理资料…" : "正在思考…") : "等待确认回复")}</div>
             : t.error ? <div className="chat-actions">{t.error}
             {t === latest && t.resumable && t.incomplete && <button type="button" className="chat-resume" disabled={disabled || waiting}
@@ -814,13 +856,14 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
               if (Boolean(t.custom)!==custom) setSettings(true);
               input.current?.focus();
             }}>恢复输入</button></div> : null}
-          {t.error && !t.reply && t.charge!=null && <small>实扣 {userCredits(t.charge,admin)} 积分</small>}
-          {t.lookupCharge!=null && <small>独立联网搜索 · {userCredits(t.lookupCharge,admin)} 积分</small>}
+          {!inline && t.error && !t.reply && t.charge!=null && <small>实扣 {userCredits(t.charge,admin)} 积分</small>}
+          {!inline && t.lookupCharge!=null && <small>独立联网搜索 · {userCredits(t.lookupCharge,admin)} 积分</small>}
           <WebSources sources={t.sources}/>
+          {t.reply && !t.pending && action?.(t.reply)}
         </article>)}
         </div>
-      </div>}
-      {assistant?.controls({custom, format:requestedFiles(request).includes("py") ? "py" : "chat", disabled:disabled || !!pending || waiting})}
+      </div>;
+  const composer = <>
       {waiting && <ChatQueue queue={queue} paused={hold || paused || queryNeeded} changed={changed} blocked={paused || queryNeeded}
         busy={reading || runState==="counting"} steering={composing && !changed && !reading && !paused}
         resume={()=>setHold(false)} onGuide={guide} onEdit={editWaiting}
@@ -840,8 +883,8 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
       <div className="chat-composer">
         {assisted && <small role="status">{assistedSearchHint}</small>}
         {search==="answer" && <small role="status">将联网查找公开资料，{tokenBillingHint}</small>}
-        {(images.length > 0 || files.length > 0) && <div className="chat-attachments">
-          <div className="chat-actions"><small>{images.length + files.length} 个附件</small>
+        {(images.length > 0 || files.length > 0) && <div className="chat-attachments" aria-label={inline?"对话附件":undefined}>
+          <div className="chat-actions"><small>{images.length + files.length} {inline?"个对话附件，随消息发送":"个附件"}</small>
             <button disabled={editorLocked} onClick={()=>{setFiles([]); setImages([]);}}>全部移除</button></div>
           {images.length > 0 && <div className="chat-image-list">
             {images.map((src,i) => <div key={i}>
@@ -865,10 +908,13 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
         </div>}
         {!custom && model===CLAUDE_OPUS && <small>Claude 的上下文长度为估算值，积分按实际 Token 结算。</small>}
         {!attached && <p role="alert">超出本轮上下文容量，请缩短消息或减少附件。</p>}
+        {!assistant&&((!inline&&draft.trim())||files.length>0||images.length>0)&&!editorLocked&&<button type="button" className="pa-chat-request"
+          disabled={reading||disabled||waiting} onClick={()=>selectForAgent({turn:{text:draft,files,imageCount:images.length},pictures:images})}>{inline ? "选用对话附件" : "将本条要求带入 Agent"}</button>}
         <div className="chat-input-wrap">
-        <textarea aria-label="输入消息" aria-description={suggestion ? "按 Tab 填入建议，按 Esc 忽略。"+suggestion : undefined}
-          readOnly={runState==="counting"} onPaste={assistant ? undefined : paste} ref={input} rows={3} value={draft}
-          placeholder={suggestion ? "" : composing ? "Enter 排队，Ctrl / ⌘ + Enter 立即引导" : assistant?.placeholder || "输入消息，Shift + Enter 换行"} onChange={e => setDraft(e.target.value)}
+        <textarea id={agent?.inputId} aria-label={inline?"任务要求":"输入消息"} aria-describedby={agent?.describedBy}
+          disabled={Boolean(agent?.locked)} aria-description={suggestion ? "按 Tab 填入建议，按 Esc 忽略。"+suggestion : undefined}
+          readOnly={runState==="counting"} onPaste={assistant ? undefined : paste} ref={input} rows={inline&&turns.length?2:3} value={draft}
+          placeholder={suggestion ? "" : composing ? "Enter 排队，Ctrl / ⌘ + Enter 立即引导" : agent?.placeholder || assistant?.placeholder || "输入消息，Shift + Enter 换行"} onChange={e => setDraft(e.target.value)}
           onKeyDown={e => {
             const key = suggestion && suggestionKey(e.nativeEvent);
             if (key) {
@@ -879,7 +925,7 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
             }
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode!==229) {
               e.preventDefault();
-              if (!e.repeat) submit(composing && (e.ctrlKey || e.metaKey));
+              if (shouldSendMessage(e.nativeEvent)) submit(composing && (e.ctrlKey || e.metaKey));
             }
           }}/>
         {suggestion && <button type="button" className="chat-suggestion" tabIndex={-1} title={"填入建议 · "+suggestion}
@@ -887,42 +933,65 @@ export default function ChatWorkspace({admin, owner, signedIn, authHeaders, onLo
           <span>{suggestion}</span><kbd>Tab</kbd><CornerUpRight aria-hidden="true"/>
         </button>}
         </div>
-        <div className="chat-actions">
+        {inline && <small className="pa-goal-count" aria-live="polite">{Array.from(draft).length} 字符</small>}
+        <div className="chat-actions" data-agent={inline?"chat":undefined}>
           <input hidden type="file" multiple ref={upload} onChange={event => {
             const selectedFiles = Array.from(event.target.files || []);
             event.target.value = "";
             attach(selectedFiles);
           }} accept={".txt,.md,.csv,.tsv,.json,.yaml,.yml,.sql,.srt,.pdf,.docx,.pptx,.xlsx,.html,.htm,.py"+(assistant ? "" : ","+chatImageTypes)}/>
-          <button disabled={editorLocked} aria-label="上传附件" title={(assistant ? "" : "可粘贴截图或选择最多 "+maxChatImages+" 张图片。")+"文档支持混合多选，每份最多 "+attachmentMB+" MB。"} onClick={() => upload.current.click()}><Paperclip/></button>
+          <button className="chat-upload" disabled={editorLocked} aria-label={inline?"添加对话附件":"上传附件"}
+            title={(inline?"对话附件随消息发给 AI，不会自动加入作品。":"")+(assistant ? "" : "可粘贴截图或选择最多 "+maxChatImages+" 张图片。")+"文档支持混合多选，每份最多 "+attachmentMB+" MB。"}
+            onClick={() => upload.current.click()}><Paperclip/></button>
           <span className="chat-web-reference">
             <WebReference value={draft} onChange={setDraft} authHeaders={authHeaders} maxLength={textBodyLimit}
               disabled={editorLocked} compact={!!assistant}
               onImage={!assistant && chatAcceptsImages(model,custom) ? file=>attach([file],true) : undefined}
               imageDisabled={images.length>=maxChatImages}/>
           </span>
-          {custom ? <button className="chat-model chat-own-model" disabled={disabled || pending || waiting} onClick={()=>setSettings(true)}>
-            <span>自定义 API · {profile.model || "请配置"}</span>
-          </button> : <ModelPicker className="chat-model" aria-label="对话模型" disabled={disabled || Boolean(pending) || waiting} value={model}
-            options={models.map(m => ({value:m.id, label:m.label}))}
-            onChange={next => { setModel(next); setEffort("high"); }}/>}
-          {!custom && selectedModel?.efforts?.length > 0 && <select className="chat-effort" aria-label="思考强度" title={effortHint}
-            disabled={editorLocked} value={effort} onChange={e => setEffort(e.target.value)}>
-            {effortOptions(selectedModel.efforts).map(id => <option key={id} value={id}>{id==='auto'?'':'思考 · '}{effortLabels[id]}</option>)}
-          </select>}
+          {modelPicker}
           {!assistant && <PersistentMode compact value={plan} onChange={setPlan} custom={custom} disabled={editorLocked}/>}
-          <button className="chat-submit" disabled={reading || (!queryNeeded && (editorLocked || (signedIn && (paused || !canSend))))}
+          <button className="chat-submit" disabled={reading || agent?.locked || (inline && !signedIn && !text && !files.length) || (!queryNeeded && (editorLocked || (signedIn && (paused || !canSend))))}
             onClick={() => {
               if (signedIn && window.matchMedia("(pointer: fine)").matches) input.current?.focus();
               if (queryNeeded) send("query"); else submit();
             }}
-            aria-label={!signedIn ? "登录" : queryNeeded ? "查询原消息" : enqueue ? "加入队列" : "发送消息"}>
-            {reading ? "读取中" : runState === "counting" ? "计算中" : runState === "query" ? "查询中" : queryNeeded ? "查询原消息" : !signedIn ? "登录" : enqueue ? "排队" : <ArrowUp/>}
+            aria-label={!signedIn && !inline ? "登录" : queryNeeded ? "查询原消息" : enqueue ? "加入队列" : "发送消息"}>
+            {reading ? "读取中" : runState === "counting" ? "计算中" : runState === "query" ? "查询中" : queryNeeded ? "查询原消息" : !signedIn && !inline ? "登录" : enqueue ? "排队" : <>{inline&&<span>发送</span>}<ArrowUp/></>}
           </button>
         </div>
       </div>
       {unsaved && <p role="alert">本机存储空间不足，最新对话未保存。</p>}
       {!assistant && bookmarks.error && <p role="alert">{bookmarks.error}</p>}
       {notice && (paused || notice !== MODEL_WARNINGS.paused.detail) && <p role="status">{notice}</p>}
+  </>;
+  if (inline) return <>
+    {settingsDialog}{transferDialog}
+    {agent.renderComposer({
+      composer, serviceButton, renderTranscript, turns, historyPanel, hasHistory:threads.length>0,
+      busy, reading, pending, waiting, custom, ready, paused, history,
+      onHistory:()=>setHistory(!history), onNew:()=>open(),
+    })}
+  </>;
+  return <section className="ai-chat">
+    {transferDialog}
+    <header>{!assistant && <h1><MessageCircle/>AI 对话</h1>}
+      {serviceButton}
+      <button className="chat-header-action" aria-label="历史记录" disabled={disabled || waiting} onClick={() => setHistory(!history)} aria-expanded={history}><History/><span>历史记录</span></button>
+      <button className="chat-header-action" aria-label="新对话" disabled={disabled || waiting} onClick={() => open()}><Plus/><span>新对话</span></button>
+      {!assistant && <AccountEntry compact/>}
+    </header>
+    {settingsDialog}{historyPanel}
+    <div className={"chat-body" + (turns.length ? "" : " empty")}>
+      {turns.length ? renderTranscript() : (assistant ? assistant.welcome(text => {
+        setDraft(text); input.current?.focus();
+      }) : <div className="chat-welcome">
+        <div className="chat-symbol"><MessageCircle/><i/></div>
+        <h2>今天想聊点什么？</h2>
+        <p>粘贴截图或上传资料，直接说「整理成 Excel 表格和 PPT，给我下载」。</p>
+      </div>)}
+      {assistant?.controls({custom, format:requestedFiles(request).includes("py") ? "py" : "chat", disabled:disabled || !!pending || waiting})}
+      {composer}
     </div>
   </section>;
 }

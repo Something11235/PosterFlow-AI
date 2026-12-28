@@ -1,0 +1,76 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:#101c32;color:white;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100dvh;overflow:hidden}
+main{position:relative;width:min(100vw,820px);height:100%;background:#0d1d37;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+header,footer{position:absolute;inset:14px 18px auto;display:flex;align-items:center;justify-content:space-between;pointer-events:none;gap:8px}
+strong{font-size:15px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}output{font-size:14px;color:#acf3eb;white-space:nowrap;font-variant-numeric:tabular-nums}
+section{position:absolute;inset:0;display:grid;align-content:center;justify-items:center;text-align:center;background:#09142782}
+section[hidden]{display:none}h1{font-size:clamp(23px,5vw,42px);margin:5px}p{font-size:14px;max-width:90%;margin:5px 0 20px}
+button{background:#8be4dd;border:0;border-radius:24px;padding:12px 26px;font:600 16px system-ui;color:#0a2640;cursor:pointer;pointer-events:auto}
+footer{inset:auto 14px 8px;color:#c2d3ee;font-size:12px}footer button{padding:8px 16px;color:#e4efff;background:#293e5f;font-size:13px}
+</style></head><body><main>
+<canvas aria-label="移动接收器接住发光音符"></canvas><header><strong></strong><output></output></header>
+<section><h1>拾起音符</h1><p>拖动或用方向键移动，接住 12 枚音符。</p><button id="start">开始游戏</button></section>
+<footer>拖动或按 ← →<button id="pause" hidden>暂停</button></footer>
+</main><script>
+const brand=__BRAND__,canvas=document.querySelector("canvas"),c=canvas.getContext("2d");
+const board=document.querySelector("section"),title=document.querySelector("h1"),status=document.querySelector("output");
+const start=document.getElementById("start"),pause=document.getElementById("pause");
+document.querySelector("strong").textContent=brand.name;
+let W,H,x=.5,target=x,keys={},drops=[],points=0,left=30,active=false,hold=false,spawn=.1,previous=performance.now(),seed=137;
+const img=new Image();img.src=brand.image;
+const random=()=>{seed=(seed*48271)%2147483647;return seed/2147483647};
+function resize(){
+ W=canvas.clientWidth;H=canvas.clientHeight;
+ const d=Math.min(devicePixelRatio||1,2);canvas.width=W*d;canvas.height=H*d;c.setTransform(d,0,0,d,0,0);
+}
+new ResizeObserver(resize).observe(canvas);resize();
+function begin(){
+ if(!hold){drops=[];points=0;left=30;spawn=.2;x=target=.5;}
+ active=true;hold=false;board.hidden=true;pause.hidden=false;previous=performance.now();
+}
+function stop(paused){
+ active=false;hold=paused;pause.hidden=true;board.hidden=false;
+ title.textContent=paused?"已暂停":points>=12?"收集完成":"接住 "+points+" 枚";
+ start.textContent=paused?"继续":"再玩一次";
+}
+start.onclick=begin;pause.onclick=()=>stop(true);
+addEventListener("keydown",e=>{
+ if(e.code==="Space"&&!e.repeat){e.preventDefault();if(active)stop(true);else begin();}
+ if(e.code==="ArrowLeft"||e.code==="ArrowRight"){keys[e.code]=true;e.preventDefault();}
+});
+addEventListener("keyup",e=>{keys[e.code]=false});
+addEventListener("blur",()=>{keys={};if(active)stop(true)});
+function move(e){target=(e.clientX-canvas.getBoundingClientRect().left)/W;}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);move(e)};
+canvas.onpointermove=e=>{if(e.buttons||e.pointerType==="mouse")move(e)};
+function tick(t){
+ const dt=Math.min(.05,(t-previous)/1000);previous=t;
+ const y=H-66,range=Math.min(72,W*.14);
+ if(active){
+  left-=dt;spawn-=dt;
+  if(spawn<=0){drops.push({x:.08+.84*random(),y:38,velocity:.34+random()*.16});spawn=brand.slow?.77:.55;}
+  const dir=(keys.ArrowRight?1:0)-(keys.ArrowLeft?1:0);
+  if(dir)target+=dir*dt*1.18;
+  target=Math.max(.06,Math.min(.94,target));
+  x+=(target-x)*(1-Math.exp(-16*dt));
+  for(const d of drops){
+   d.y+=d.velocity*dt*(H-38)*(brand.slow?.75:1);
+   if(Math.abs(d.x-x)*W<range+11&&d.y>=y-24&&d.y<=y+22){points++;d.hit=true;}
+  }
+  drops=drops.filter(d=>!d.hit&&d.y<H+30);
+  if(points>=12||left<=0)stop(false);
+ }
+ const bg=c.createLinearGradient(0,0,W,H);bg.addColorStop(0,"#111b30");bg.addColorStop(1,brand.color);c.fillStyle=bg;c.fillRect(0,0,W,H);
+ c.fillStyle="#defaff50";for(let j=0;j<68;j++){const px=(j*79.1)%W,py=(j*j*32.1+t*.008)%H;c.fillRect(px,py,2,2)}
+ c.strokeStyle="#c3f2ff33";c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();
+ c.fillStyle="#8ff4e4";c.beginPath();c.roundRect(x*W-range,y-5,2*range,12,8);c.fill();
+ if(img.naturalWidth)c.drawImage(img,x*W-33,y-64,66,66);
+ c.font="bold 32px system-ui";c.textAlign="center";
+ c.shadowBlur=14;c.shadowColor="#82f7ff";c.fillStyle="white";
+ for(const d of drops)c.fillText("♪",d.x*W,d.y);c.shadowBlur=0;
+ status.textContent=points+" / 12　"+Math.max(0,Math.ceil(left))+" 秒";
+ requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+</script></body></html>

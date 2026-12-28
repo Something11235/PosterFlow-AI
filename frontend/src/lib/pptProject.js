@@ -389,7 +389,7 @@ async function readPptEvents(response, onFrame) {
   }
 }
 
-export async function requestPpt(path, headers, body, onFrame, signal) {
+export async function requestPpt(path, headers, body, onFrame, signal, dispatchHeaders) {
   // Multi-page runs can span a manual pause. Close the next unsent step
   // locally, but leave the normal GET-by-ID recovery path untouched.
   const paused = body && pausedModelMessage(body.model);
@@ -399,6 +399,10 @@ export async function requestPpt(path, headers, body, onFrame, signal) {
     catch (error) { throw pptError({code:"PPT_INPUT_INVALID", message:error.message}, 400); }
   }
   const outbound = new Headers(headers);
+  if (body && dispatchHeaders) {
+    const extra = new Headers(dispatchHeaders());
+    extra.forEach((value, name) => outbound.set(name, value));
+  }
   if (body) outbound.set("Content-Type", "application/json");
   if (body && typeof ReadableStream !== "undefined") outbound.set("Accept", "application/x-ndjson");
   const response = await generationFetch("/api/ppt/" + path, {

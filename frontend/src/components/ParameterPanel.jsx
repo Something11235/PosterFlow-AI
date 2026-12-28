@@ -1,6 +1,6 @@
 import React, { useId, useRef, useState } from "react";
 import { Check, ChevronDown, Clapperboard, Image as ImageIcon, Layers3, LayoutTemplate, Scaling, SlidersHorizontal } from "lucide-react";
-import { IMAGE_RATIOS, imageCreditCost, imageRatioKeys, imageSelectedPricingLabel } from "../lib/provider";
+import { IMAGE_RATIOS, PROMPT_ASPECT_LABEL, imageCreditCost, imageRatioKeys, imageSelectedPricingLabel } from "../lib/provider";
 
 const FALLBACK_SIZES = {
   square_1_1: { label: "正方形 1:1", width: 1024, height: 1024 },
@@ -58,7 +58,7 @@ export default function ParameterPanel({
   const expanded = sizesOpen && !gifMode;
   const sizeLabel = gifMode ? "自动" : customSizeActive
     ? `${customSize.width || "—"} × ${customSize.height || "—"} px`
-    : IMAGE_RATIOS[size] || "由提示词决定";
+    : IMAGE_RATIOS[size] || PROMPT_ASPECT_LABEL;
   const closeSizes = () => {
     setSizesOpen(false);
     sizeToggle.current?.focus({preventScroll:true});
@@ -177,7 +177,7 @@ export default function ParameterPanel({
                     active ? "border-accent bg-accent/15 text-[#b8d7ff]" : "border-border-subtle bg-bg-tertiary/70 text-text-primary hover:border-border-default"
                   }`}>
                   <span className="inline-flex items-center gap-1 font-semibold">
-                    {custom ? <><Scaling size={14} aria-hidden="true"/>自定义</> : IMAGE_RATIOS[key] || "由提示词决定"}
+                    {custom ? <><Scaling size={14} aria-hidden="true"/>自定义</> : IMAGE_RATIOS[key] || PROMPT_ASPECT_LABEL}
                   </span>
                   {SIZE_USES[key] && <span className="text-xs text-text-secondary">{SIZE_USES[key]}</span>}
                   {!apimartSpec && pixels && <span className="text-xs text-text-muted">{pixels.width} × {pixels.height}</span>}

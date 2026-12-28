@@ -1,0 +1,36 @@
+const {run,create,assert,start}=require('./agent.cjs')
+run(async b=>{
+ for(const width of [1440,390,320]){
+ const t=await create(b,width), {p,btn,snap,errors,posts}=t
+ try{
+  await start(t,'为「澄音 H1」写五页产品提案 PPT')
+  const add=btn("添加制作步骤"), headers=p.locator(".pa-tool-category"), rows=p.locator(".pa-tool-item")
+  await add.click()
+  assert.equal(await headers.count(),9)
+  assert.equal(await rows.count(),0)
+  await btn("资料与文本").click()
+  assert.ok(await rows.count()>2)
+  await btn("演示文稿与文件").click()
+  assert.equal(await btn("资料与文本").getAttribute("aria-expanded"),"false")
+  assert.equal(await btn("演示文稿与文件").getAttribute("aria-expanded"),"true")
+  await snap("agent-fold")
+  const search=p.getByLabel("搜索制作工具")
+  await search.fill("无效工具名称");await p.getByText(/没有找到可用工具/).waitFor()
+  await search.fill("PPT")
+  assert.ok(await rows.count()>1)
+  await search.press("Escape")
+  assert.equal(await search.inputValue(),"")
+  await search.press("Escape")
+  assert.equal(await add.getAttribute("aria-expanded"),"false")
+  assert.equal(await add.evaluate(el=>document.activeElement===el),true)
+  await add.click();await search.fill("pptEdit")
+  const extra=p.locator('[data-add-tool="pptEdit"]')
+  await extra.click()
+  await p.locator(".pa-step[data-tool=pptEdit]").waitFor()
+  assert.equal(await add.getAttribute("aria-expanded"),"false")
+  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width)
+  assert.deepEqual(errors,[]);assert.deepEqual(posts,[])
+  console.log("tool picker PASS",width)
+ }catch(e){await snap("tool-picker-fail");throw e}finally{await p.close()}
+ }
+})

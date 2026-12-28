@@ -1,10 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import TutorialButton from "../tutorials/TutorialButton.jsx";
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Check, CodeXml, Download, FileDown, FolderOpen, Play, Undo2, X } from 'lucide-react';
 import { titleOf, autoSettings } from '../../lib/codeVideo/project.js';
 import Direction from './Direction.jsx';
 import Player from './Player.jsx';
 import { useFilm } from './useFilm.js';
 import './code-video.css';
+
+const MotionStudio=lazy(()=>import("../motion/MotionStudio.jsx"));
+function requestedMotion(){
+  const params=new URLSearchParams(location.search),id=params.get("motion");
+  return params.get("area")==="video"&&id?{mode:"open",id}:null;
+}
 
 const filmUrl='/assets/zaohai-full-b75df04e.mp4';
 const cover='/assets/zaohai-d841fdee.webp';
@@ -35,6 +42,19 @@ function Showcase() {
 
 export default function CodeVideo(props){
   const film=useFilm(props);
+  const [motion,setMotion]=useState(requestedMotion);
+  useEffect(()=>{
+    const load=()=>{if(new URLSearchParams(location.search).get("area")==="video")setMotion(requestedMotion());};
+    window.addEventListener("popstate",load);
+    return ()=>window.removeEventListener("popstate",load);
+  },[]);
+  function openMotion(mode,source){
+    setMotion(mode?{mode,source}:null);
+    if(!mode){
+      const url=new URL(location.href);url.searchParams.delete("motion");
+      history.replaceState(history.state,"",url);
+    }
+  }
   const {project,ready,busy,operation,problem,music,previous,partial,pending}=film;
   const [resolution,setResolution]=useState(1080);
   const [reading,setReading]=useState(false);
@@ -60,11 +80,15 @@ export default function CodeVideo(props){
     preview.current?.scrollIntoView({block:'nearest'});
   }
   if(!ready)return <p role="status">正在读取本机工程…</p>;
+  if(motion)return <Suspense fallback={<p role="status">正在读取分镜工程…</p>}>
+    <MotionStudio key={motion.id||motion.mode} entry={motion} classic={project} onBack={()=>openMotion(null)} {...props} service={film.service}/>
+  </Suspense>;
   return <div className="cv-layout">
     <section className="cv-left" ref={preview} aria-label="代码视频预览">
       <header className="cv-flex">
         <strong>{editing?'绘制源码':showcasing?'成片示例':titleOf(source)}</strong>
         {!editing&&<div className="cv-actions">
+          {props.active&&<TutorialButton lesson={source?"source":"motion"} title="分镜剪辑"/>}
           {source&&<button type="button" className="cv-link" disabled={rendering} onClick={()=>setShowFilm(!showFilm)}>
             {showFilm?<><ArrowLeft size={14}/>返回作品</>:'查看示例'}</button>}
           <button type="button" className="cv-btn" disabled={locked} onClick={()=>edit(source)}>
@@ -103,10 +127,16 @@ export default function CodeVideo(props){
         </div>
       </>}
       <footer className="cv-files">
-        <input ref={file} type="file" hidden accept=".json,application/json" onChange={e=>{film.open(e.target.files[0]);e.target.value='';}}/>
+        <input ref={file} type="file" hidden accept=".json,.zip,application/json,application/zip" onChange={e=>{
+          const item=e.target.files[0];e.target.value='';
+          if(item?.name.toLowerCase().endsWith(".zip"))openMotion("file",item);
+          else void film.open(item);
+        }}/>
         <button type="button" disabled={locked||editing} onClick={()=>file.current.click()}><FolderOpen size={16}/>打开工程</button>
         <button type="button" disabled={editing||reading||(!source&&!project.prompt&&!project.images.length&&!project.track&&!project.scripts?.length)} onClick={film.save}>
           <FileDown size={16}/>下载工程</button>
+        <button type="button" disabled={locked||editing} onClick={()=>openMotion("library")}>分镜工程</button>
+        {source&&<button type="button" disabled={locked||editing} onClick={()=>openMotion("upgrade")}>另存为独立镜头</button>}
         {previous&&<button type="button" disabled={locked||editing} onClick={()=>film.replace(previous)}><Undo2 size={16}/>切换上一版</button>}
         <small>{film.saved}</small>
       </footer>
@@ -117,7 +147,7 @@ export default function CodeVideo(props){
         {generating&&partial&&<pre>{partial.slice(-320)}</pre>}
       </div>}
     </section>
-    <Direction {...film} reading={reading} setReading={setReading} disabled={editing} session={props.session} generating={generating}
+    <Direction {...film} openMotion={openMotion} reading={reading} setReading={setReading} disabled={editing} session={props.session} generating={generating}
       identity={props.identity} onLogin={props.onLogin} active={props.active}/>
   </div>;
 }

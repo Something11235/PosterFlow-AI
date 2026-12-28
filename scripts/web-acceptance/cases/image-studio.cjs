@@ -1,0 +1,73 @@
+const {run, create, assert} = require('./base.cjs')
+
+run(async b => {
+ for (const width of [1440, 390, 320, 1280, 2040]) {
+  const {go,p,snap,btn,errors,posts} = await create(b,width)
+  try {
+   if(width===1280||width===2040) await p.setViewportSize({width,height:width===1280?720:1024})
+   await go('image')
+   const prompt=p.locator('#prompt'), feature=p.locator('.iw-feature img')
+   const thumbs=p.locator('.iw-examples button'), jump=p.locator('.iw-jump')
+   const apply=p.locator('.iw-apply'), view=p.locator('.iw-viewer')
+   await feature.waitFor()
+   await p.evaluate(()=>document.fonts.ready)
+   await feature.evaluate(el=>el.decode())
+   assert.equal(await thumbs.count(),4)
+   const model=()=>p.locator('.iw-model').first().innerText()
+   const choice=await model()
+   const checkSubmit=async()=>{
+    const rect=await p.locator('.iw-submit button:visible').last().evaluate(el=>{
+      const r=el.getBoundingClientRect()
+      return [r.top,r.bottom,innerHeight,el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))]
+    })
+    assert(rect[0]>0&&rect[1]<=rect[2]&&rect[3],width+' missing submit button '+rect)
+   }
+   await checkSubmit()
+   await snap('iw-ready')
+   if(width<768) {
+     await jump.click()
+     await p.waitForTimeout(750)
+     const pos=await feature.boundingBox()
+     assert(pos.y<440&&pos.y+pos.height>80,JSON.stringify(pos))
+   }
+   const first=await feature.getAttribute('alt')
+   await btn('下一张示例').click()
+   assert.notEqual(await feature.getAttribute('alt'),first)
+   await btn('上一张示例').click()
+   assert.equal(await feature.getAttribute('alt'),first)
+   if(await thumbs.nth(2).isVisible()) await thumbs.nth(2).click()
+   else for(let i=0;i<2;i++) await btn('下一张示例').click()
+   await feature.evaluate(el=>el.decode())
+   await snap('iw-pick')
+   await btn('放大示例图').click()
+   await view.waitFor()
+   await p.keyboard.press('ArrowRight')
+   await p.keyboard.press('Escape')
+   await view.waitFor({state:'hidden'})
+   assert.equal(await thumbs.nth(3).getAttribute('aria-pressed'),'true')
+   await btn('填入提示词').click()
+   const idea=await p.locator('.iw-example-body p').last().textContent()
+   assert.equal(await prompt.inputValue(),idea)
+   assert(await apply.isDisabled())
+   await snap('iw-fill')
+   await btn('撤销示例').click()
+   assert.equal(await prompt.inputValue(),'')
+   const before='@图1 保留瓶身\n 统一光源'
+   await prompt.fill(before)
+   await btn('追加提示词').click()
+   assert.equal(await prompt.inputValue(),before+'\n'+idea)
+   await btn('撤销示例').click()
+   assert.equal(await prompt.inputValue(),before)
+   await btn('追加提示词').click()
+   await prompt.fill('新的自定义描述')
+   assert.equal(await btn('撤销示例').count(),0)
+   await prompt.fill('图'.repeat(6000))
+   assert(await apply.isDisabled())
+   assert.equal(await prompt.inputValue(),'图'.repeat(6000))
+   assert.equal(await model(),choice)
+   assert.deepEqual(errors,[])
+   assert.deepEqual(posts,[])
+   console.log('Inspiration gallery, prompt undo, submit and zero POST PASS',width)
+  } finally { await p.close() }
+ }
+})

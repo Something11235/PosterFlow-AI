@@ -197,6 +197,9 @@ CORS(
         "X-Billing-Mode",
         "X-Request-Id",
         "X-Generation-Ticket",
+        "X-PosterFlow-Agent",
+        "X-Agent-Step",
+        "X-Agent-Version",
     ],
     supports_credentials=True,
 )
@@ -1630,7 +1633,7 @@ def generate_images(provider, prompt, ref_b64=None, strength=0.65, size="", qual
         payload["size"] = f"{size_cfg['width']}x{size_cfg['height']}"
     if provider.model in image_tiers.GPT25:
         try:
-            payload["size"] = image_tiers.pixels(sys.modules[__name__], {"model": provider.model, "resolution": resolution, "size": size,
+            payload["size"] = image_tiers.pixels(sys.modules[__name__], {"model": provider.model, "resolution": resolution, "size": size, "prompt": prompt,
                 **({"custom_width": custom_size['width'], "custom_height": custom_size['height']} if custom_size else {})})
         except ValueError as error:
             raise ProviderError("IMAGE_RESOLUTION_INVALID", str(error), 400) from None
@@ -3210,6 +3213,11 @@ if __package__:
 else:
     import generation_queue
 generation_queue.install(sys.modules[__name__])
+try:
+    from . import agent_routes
+except ImportError:
+    import agent_routes
+agent_routes.install(sys.modules[__name__])
 
 try:
     from backend.community_routes import create_community_blueprint

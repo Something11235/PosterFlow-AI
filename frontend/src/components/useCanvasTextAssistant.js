@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { validateCanvasScope } from "../lib/canvasAssistant.js";
 import { updateCanvasProject } from "../lib/creationCanvasProject";
 import { fetchCanvasText, finishCanvasText } from "../lib/creationCanvasText";
 
@@ -47,6 +48,7 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
         receive(updated);
       } else if (!submit && error.code === "CANVAS_AI_NOT_FOUND" && Date.now() - task.at > 15000) {
         if (visible()) setMissingId(task.id);
+        return "missing";
       } else if (submit && visible()) report("暂未收到 AI 结果，将按原任务编号查询。");
     } finally { active.current.delete(task.id); }
   }, [owner, contextRef, projectRef, receive, report, refresh]);
@@ -77,6 +79,7 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
     try {
       await queuedWrites.current;
       const next = await updateCanvasProject(owner, id, current => {
+        if (input.scopedEdit) validateCanvasScope(current,input.scopedEdit);
         if (current.textRequest) throw new Error("本项目已有 AI 任务正在处理。");
         if (current.textProposal) throw new Error("请先采纳或放弃上一份 AI 建议。");
         return { ...current, textRequest: task, textError: "" };
@@ -88,7 +91,7 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
     } catch (error) { report(error); }
   }
 
-  async function apply(mutate) {
+  async function apply(mutate,propagate=false) {
     const proposal = project?.textProposal;
     if (!proposal) return;
     try {
@@ -98,9 +101,16 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
         return { ...(mutate ? mutate(current) : current), textProposal: null };
       });
       receive(next);
-    } catch (error) { report(error); }
+    } catch (error) { if(propagate)throw error;report(error); }
+  }
+  async function retry(){
+    if(!pending || missingId!==pending.id)return;
+    const status=await execute(projectId,pending,false);
+    if(status==="missing" && mounted.current && projectRef.current?.id===projectId && projectRef.current.textRequest?.id===pending.id){
+      await execute(projectId,pending,true);
+    }
   }
   return { start, apply, configured, missing: Boolean(pending && missingId === pending.id),
     query: () => pending && execute(projectId, pending, false).catch(report),
-    retry: () => pending && execute(projectId, pending, true).catch(report) };
+    retry: () => retry().catch(report) };
 }

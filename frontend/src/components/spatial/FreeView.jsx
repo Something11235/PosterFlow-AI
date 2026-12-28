@@ -1,3 +1,4 @@
+import {requestFrame,exportFrameAsset} from "../../lib/spatial/frameExport.js";
 import React,{useCallback,useEffect,useRef,useState} from 'react';
 import {Box,CodeXml,Copy,Crosshair,FileUp,Gamepad2,Maximize2,Play,RotateCcw,Sparkles,Square} from 'lucide-react';
 import {sourceOf} from '../../lib/spatial/free';
@@ -5,21 +6,6 @@ import {bundleGame} from '../../lib/spatial/gameFiles';
 import {framePermissions,frameSandbox,loadSizedFrame,previewPage,prepareSceneSource,isHtmlScene} from '../../lib/spatial/previewPage';
 import {Fullscreen,Sheet,Tool} from './Ui';
 import './free.css';
-
-function requestFrame(frame,cmd) {
-  return new Promise((resolve,reject)=>{
-    if(!frame)throw new Error('请先运行作品。');
-    const {port1,port2}=new MessageChannel();
-    const timer=setTimeout(()=>{port1.close();reject(new Error('预览没有响应，请重新运行。'));},cmd==='glb'?25000:4000);
-    port1.onmessage=({data})=>{
-      clearTimeout(timer);
-      port1.close();
-      if(typeof data?.error==='string')reject(new Error(data.error.slice(0,180)));
-      else resolve(data?.value);
-    };
-    frame.postMessage(cmd,'*',[port2]);
-  });
-}
 
 async function capture(frame,width,height) {
   const file=await requestFrame(frame,'cover');
@@ -125,16 +111,7 @@ export default function FreeView({kind,data,title,api,busy,locked,resumable,auto
         try{return await capture(frame.current?.contentWindow,w,h);}
         catch(e){if(three)throw e;return titleCard(title,w,h);}
       },
-      async exportAsset(type){
-        const result=await requestFrame(frame.current?.contentWindow,type);
-        if(type==='png' && result instanceof Blob && result.type==='image/png' && result.size<32*1024*1024)return result;
-        if(type==='glb' && result instanceof ArrayBuffer && result.byteLength>=20 && result.byteLength<=64*1024*1024) {
-          const header=new DataView(result);
-          if(header.getUint32(0,true)===0x46546c67 && header.getUint32(4,true)===2 && header.getUint32(8,true)===result.byteLength)
-            return new Blob([result],{type:'model/gltf-binary'});
-        }
-        throw new Error('导出内容无效或过大，请简化场景再试。');
-      },
+      exportAsset:type=>exportFrameAsset(frame.current?.contentWindow,type),
     };
     return ()=>{api.current=null;};
   },[api,three,title,start]);

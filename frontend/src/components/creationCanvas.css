@@ -75,9 +75,7 @@
 .cc-view-buttons button[aria-pressed=true] { background: #27374c; color: #eaf1fc; }
 .cc-board {
   position: relative; isolation: isolate; flex: 1 0 auto; min-height: min(280px, 50dvh); overflow: hidden;
-  background-color: #0c131e;
-  background-image: radial-gradient(ellipse at 43% 41%,#20314a34 0%,transparent 66%),radial-gradient(circle at 1px 1px,#49607680 0.8px,transparent 1px);
-  background-size: auto,20px 20px; touch-action: none; user-select: none;
+  touch-action: none; user-select: none;
 }
 .cc-board.cc-hand-mode { cursor: grab; }
 .cc-board.cc-hand-mode:active { cursor: grabbing; }
@@ -189,6 +187,10 @@
 .cc-backup-link { display: flex; align-items: center; gap: 9px; padding: 8px 10px; color: #d9e3f0; text-decoration: none; font-size: 13px; border-radius: 5px; }
 .cc-backup-link:hover { background: #2b3b51; }
 .cc-export-dialog { position: fixed; inset: 0; margin: auto; max-height: 85dvh; overflow-y: auto; }
+.cc-share-graph { margin: 8px 0 14px; padding: 10px 12px; border-radius: 12px; background: #668bc01c; }
+.cc-share-graph summary { cursor: pointer; font-weight: 600; padding: 4px; }
+.cc-share-graph .pf-tools { display: grid; gap: 10px; margin: 10px 0; }
+.cc-share-graph select { max-width: 100%; }
 .cc-export-dialog::backdrop { background: #03070dc7; }
 .cc-export-list { max-height: min(45dvh,350px); overflow: auto; margin: 8px 0 16px; }
 .cc-export-list label { display: flex; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid #334155; cursor: pointer; }
@@ -206,7 +208,29 @@
 .cc-dialog h2 { font-size: 18px; font-weight: 650; }.cc-dialog p { margin: 5px 0 13px; color: #b2c0d1; font-size: 13px; }
 .cc-dialog button { gap: 6px; padding: 6px 9px; font-size: 13px; }
 .cc-project-list { max-height: min(42dvh,350px); overflow: auto; margin: 9px 0 16px; }
-.cc-project-list button { width: 100%; padding: 10px; border-bottom: 1px solid #334155; text-align: left; }
+.cc-project-dialog { margin:auto; width:min(456px,calc(100% - 28px)); max-height:90dvh; overflow:auto; }
+.cc-project-dialog::backdrop { background:#03070dc7; }
+.cc-project-dialog button { min-height:36px; }
+.cc-project-dialog :is(button,input):focus-visible { outline:2px solid var(--day-accent,#8fbfff); outline-offset:-2px; }
+.cc-project-row { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:6px; }
+.cc-project-list button { min-width:0; min-height:44px; padding:10px 7px; border-bottom:1px solid #334155; text-align:left; }
+.cc-project-list button span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.cc-project-list button svg { flex:none; }
+.cc-project-list button[aria-current=true] { color:var(--day-accent,#abd0ff); background:#729cf112; }
+.cc-project-list .cc-project-delete,.cc-project-dialog .cc-project-error { color:#ffa9af; overflow-wrap:anywhere; }
+.cc-project-list .cc-project-delete:hover { background:#e44d5d18; color:#ffb2b9; }
+:root[data-theme=light] .cc-project-dialog :is(.cc-project-delete,.cc-project-error) { color:#b32338; }
+.cc-delete-preview { display:grid; gap:6px; margin:14px 0; padding:12px; background:#8294b61a; border-radius:8px; overflow-wrap:anywhere; }
+.cc-delete-preview strong { font-size:15px; }
+.cc-delete-preview span { font-size:12px; opacity:.85; }
+.cc-project-dialog .cc-delete-confirm { padding-inline:14px; background:#bf3045; color:white; border-radius:7px; }
+.cc-project-dialog .cc-delete-confirm:hover { background:#a22238; }
+.cc-project-dialog footer { flex-wrap:wrap; gap:5px; }
+.cc-project-dialog p { line-height:1.65; }
+@media(max-width:380px) {
+  .cc-project-dialog { padding:13px; }
+  .cc-project-dialog footer button { padding-inline:6px; }
+}
 .cc-project-list button:hover { background: #1d2f43; }.cc-project-list button span { margin-right: auto; }
 .cc-dialog form { display: grid; gap: 15px; margin-top: 12px; }.cc-dialog form label { color: #c8d6e5; font-size: 14px; }
 .cc-dialog form input { width: 100%; margin-top: 6px; border-radius: 5px; border: 1px solid #475971; padding: 8px; background: #0f1724; color: #e3eaf5; }

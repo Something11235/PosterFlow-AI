@@ -2,9 +2,12 @@ import React, {lazy, Suspense, useEffect, useRef, useState} from 'react';
 import { moonMarketPrompt, moonMarketReference, sharedProjectPrompt } from '../../lib/spatial/sharedPrompts.js';
 import { Bookmark, Copy, Download, ExternalLink, EyeOff, Heart, MessageCircle, Send, Trash2, WandSparkles } from 'lucide-react';
 import { COMMUNITY_KINDS, communityDate, communityRequest, communityPostUrl, isCommunityBook, isCommunityMedia, isCommunityProject } from '../../lib/community.js';
+import {WorkCuration} from "./Discovery";
 import { AccessControls, Attribution, BookPreview, CommunityDialog, PromptParameters, WorkCover } from './CommunityParts';
 
 const ProjectPreview=lazy(()=>import('../spatial/ProjectPreview'));
+
+import WorkflowPreview from './WorkflowPreview';
 
 function PublicFileLink({post}) {
   if (isCommunityProject(post.kind)) return null;
@@ -27,7 +30,7 @@ function PublicFileLink({post}) {
   </a>;
 }
 
-export default function CommunityDetail({id, headers, access, reactions, summary, summaryVersion, onLogin, onClose, onChange, onDelete, onModerate, moderationRevision}) {
+export default function CommunityDetail({id, headers, access, onAuthor, onUpdated, reactions, summary, summaryVersion, onLogin, onClose, onChange, onDelete, onModerate, moderationRevision}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
@@ -67,7 +70,22 @@ export default function CommunityDetail({id, headers, access, reactions, summary
     } catch (cause) {setError(cause.message); if (cause.status === 401) access.refresh();}
     finally {lock.current = false; setBusy('');}
   }
-  function remix() {
+  async function remix() {
+    if (data.post.kind === 'workflow') {
+      if(lock.current)return;
+      lock.current=true;setBusy('copy');setError('');
+      try{
+        const [{restoreWorkflow},{createCanvasProject}]=await Promise.all([import('../../lib/canvasWorkflow.js'),import('../../lib/creationCanvasProject.js')]);
+        const current=await communityRequest(path,headers);
+        const copy=await createCanvasProject(access.owner,restoreWorkflow(current.post.content,current.post.title+' · 副本'));
+        window.dispatchEvent(new CustomEvent('posterflow:remix',{detail:{kind:'workflow',id:copy.id,owner:access.owner}}));
+        onClose();
+      }catch(e){
+        setError(e.status===404?'作者已撤销分享，或作品已下架。':e.message);
+        if(e.status===404){setData(null);onUpdated();}
+      }finally{lock.current=false;setBusy('');}
+      return;
+    }
     window.dispatchEvent(new CustomEvent('posterflow:remix', {detail:data.post}));
     onClose();
   }
@@ -94,7 +112,7 @@ export default function CommunityDetail({id, headers, access, reactions, summary
           <ProjectPreview key={post.id} post={post}/>
         </Suspense>}
         <div className="community-detail-notes">
-        <div className="community-detail-heading"><h3>{post.title}</h3><p>{post.author_name} · <time dateTime={post.created_at}>{communityDate(post.created_at)}</time></p></div>
+        <div className="community-detail-heading"><h3>{post.title}</h3><p><button type="button" className="cq-author-link" onClick={()=>onAuthor(post.id)}>{post.author_name} · 作者主页</button> · <time dateTime={post.created_at}>{communityDate(post.created_at)}</time></p></div>
         {post.description && <p className="community-prose">{post.description}</p>}
         <Attribution value={post.attribution}/>
         {projectPrompt === moonMarketPrompt && <a className="community-project-credit" href={moonMarketReference.href} target="_blank" rel="noopener noreferrer">
@@ -106,12 +124,14 @@ export default function CommunityDetail({id, headers, access, reactions, summary
         {!data ? <p role="status" className="community-muted">正在加载作品详情和评论…</p> : isCommunityProject(post.kind)
           ? post.remix && <a className="community-project-credit" href={communityPostUrl(post.remix.id)} target="_blank" rel="noopener noreferrer">
             复刻自 {post.remix.author_name} 的《{post.remix.title}》 ↗</a>
+          : post.kind==='workflow'? <WorkflowPreview value={post.content} guide/>
           : isCommunityBook(post.kind)
           ? <section className="community-detail-section"><h4>{COMMUNITY_KINDS[post.kind]}内容</h4><BookPreview kind={post.kind} content={post.content}/></section>
           : <section className="community-detail-section"><h4>{post.kind === 'prompt' ? '提示词内容' : '公开提示词与参数'}</h4>
             <PromptParameters prompt={post.kind === 'prompt' ? post.content : post.prompt} model={post.model} parameters={post.parameters}/></section>}
+        {data&&<WorkCuration post={post} headers={headers} access={access} onRemoved={()=>onDelete(id)} onUpdated={onUpdated}/>}
         <div className="community-detail-actions">
-          {data && <><button type="button" className="community-primary" onClick={remix}><WandSparkles size={16}/>{isCommunityProject(post.kind) ? '一键复刻' : post.kind === 'character' ? '导入角色卡' : post.kind === 'worldbook' ? '导入世界书' : '做同款'}</button>
+          {data && <><button type="button" className="community-primary" disabled={!!busy} onClick={remix}><WandSparkles size={16}/>{post.kind==='workflow'?(busy==='copy'?'正在复制…':'复制为独立画布'):isCommunityProject(post.kind) ? '一键复刻' : post.kind === 'character' ? '导入角色卡' : post.kind === 'worldbook' ? '导入世界书' : '做同款'}</button>
           {post.kind === 'prompt' ? <button type="button" className="community-secondary" onClick={copyPrompt}><Copy size={15}/>复制提示词</button>
             : <PublicFileLink post={post}/>}</>}
           <button type="button" className="community-secondary community-like" aria-pressed={post.liked} aria-busy={!!reactionState?.like?.pending}

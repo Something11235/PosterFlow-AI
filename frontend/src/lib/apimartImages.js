@@ -120,7 +120,7 @@ export function imageJobMetadata(job, route) {
 
 // Legacy requests remain byte-for-byte on their existing routes. New model
 // requests submit once, then only GET the durable task; never retry a paid POST.
-export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000, maxWait = 240000 } = {}) {
+export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000, maxWait = 240000, segmentWait = maxWait, dispatchHeaders } = {}) {
   let body = JSON.parse(init.body);
   const model = requestImageModel(body, init.headers);
   const buytoken = usesBuyToken(model, init.headers);
@@ -129,7 +129,8 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
     init = {...init, body: JSON.stringify(body)};
   }
   if (isRetiredImageModel(model)) return responseJson({error: model === "seedream-5-0-lite" ? "Seedream 5.0 Lite 已下架，请刷新页面后选择其他模型。" : "GPT Image 2 已下线，请重新选择模型。",code:"MODEL_RETIRED",generation_submitted:false},400);
-  if (!apimartImageModel(requestImageModel(body, init.headers))) return generationFetch(endpoint, init);
+  const forSubmission=()=>dispatchHeaders ? {...init,headers:{...init.headers,...dispatchHeaders()}} : init;
+  if (!apimartImageModel(requestImageModel(body, init.headers))) return generationFetch(endpoint, forSubmission());
   if (requestImageModel(body, init.headers).startsWith('gpt-image-2.6-')) {
     body = { ...body, pricing_version: 3 };
     init = { ...init, body: JSON.stringify(body) };
@@ -141,7 +142,7 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
       let response = await boundedFetch(`${APIMART_IMAGES_BASE}/segments`, init, 90000);
       if (!response.ok) return response;
       let segment = await response.json();
-      const segmentDeadline = Date.now() + Math.min(maxWait, 60000);
+      const segmentDeadline = Date.now() + Math.min(segmentWait, 60000);
       let segmentPolls = 0;
       while (segment.status !== "completed") {
         if (!segment.receipt || !await waitForTaskPoll(taskPollDelay(segmentPolls++, pollInterval), segmentDeadline, init.signal)) {
@@ -165,7 +166,7 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
   let response, data, submissionUncertain = false;
   let diagnostic, diagnosticPhase = 'submission';
   try {
-    response = await boundedFetch(`${buytoken ? BUYTOKEN_IMAGES_BASE : APIMART_IMAGES_BASE}/generations`, init, buytoken ? 230000 : 90000);
+    response = await boundedFetch(`${buytoken ? BUYTOKEN_IMAGES_BASE : APIMART_IMAGES_BASE}/generations`, forSubmission(), buytoken ? 230000 : 90000);
     try { data = await response.clone().json(); }
     catch { /* A gateway may send HTML instead of the task response. */ }
     if (!data || typeof data !== 'object' || Array.isArray(data)

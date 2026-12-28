@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { UsageNoticeReady } from "../lib/usageNotice";
+import { guideBusy, ownsGuide, reserveGuide, releaseGuide } from "../lib/guideActivity.js";
+
+export const GuideAccount = createContext(null);
 
 const exportStep = { target: '[data-canvas-guide="export"]', title: "把成品打包带走", description: "在这里勾选项目里的参考图、生成结果和尾帧，一次下载为 ZIP 文件。" };
-const replayStep = { target: '[data-canvas-guide="help"]', title: "随时重看指引", description: "在节点画布或分镜工作台点这里，就能重看当前视图的操作步骤。" };
+const replayStep = { target: '[data-canvas-guide="help"]', title: "随时重看指引", description: "点这里重看指引。旁边的播放按钮能看当前页面的实操演示，勾选「分步看」就能做一步、看一步。" };
 
 export const graphGuide = [
   { target: '[data-canvas-guide="storyboard"]', title: "从剧本开始做分镜", description: "打开分镜工作台，粘贴剧本或手动添加镜头。选好画面、模型和时长后，可以先看预计积分，再决定生成。" },
   { target: ".cc-toolbar .cc-add", title: "在画布上搭建流程", description: "点「添加节点」放入参考图、提示词或生成节点。拖动节点标题调整位置，把右侧输出端连到下一节点的左侧输入端。" },
-  { target: '[data-canvas-guide="projects"]', title: "接着上次的项目创作", description: "这里可以新建、重命名或切换项目。画布和素材自动保存在当前浏览器，刷新后可以继续编辑。" },
+  { target: '[data-canvas-guide="projects"]', title: "接着上次的项目创作", description: "这里可以新建、重命名或切换项目。每行右侧可以删除本机项目，删除前请先备份需要的素材。" },
   exportStep, replayStep,
 ];
 
@@ -53,17 +57,27 @@ function recordVisit(preference, owner) {
   }
 }
 
-export function useWorkspaceGuide(owner, user, ready, preference) {
+export function useWorkspaceGuide(owner, user, available, preference, entry) {
+  const ready = useContext(UsageNoticeReady) && available;
   const [tourOpen, setOpen] = useState(false);
+  const claim = useRef(null);
   const accountSeen = user?.id === owner && user.user_metadata?.[preference] === true;
   const openTour = useCallback(() => {
-    if (!ready) return;
-    if (!receipt(preference, owner)) recordVisit(preference, owner);
+    if (!ready || !reserveGuide(claim)) return;
+    if (!entry && !receipt(preference, owner)) recordVisit(preference, owner);
     setOpen(true);
+  }, [owner, preference, ready, entry]);
+  // A lazy guide can be abandoned before its dialog is painted. Visiting a tab alone
+  // must not consume its first showing.
+  const markShown = useCallback(() => {
+    if (ownsGuide(claim) && ready && !receipt(preference, owner)) recordVisit(preference, owner);
   }, [owner, preference, ready]);
-  const closeTour = useCallback(() => setOpen(false), []);
+  const closeTour = useCallback(() => {
+    releaseGuide(claim);
+    setOpen(false);
+  }, []);
   // A workspace may stay mounted while the visitor navigates to another area.
-  useEffect(() => () => setOpen(false), [owner, preference, ready]);
+  useEffect(() => closeTour, [owner, preference, ready, closeTour]);
   useEffect(() => {
     if (!ready) return;
     if (accountSeen) { remember(preference, owner, "synced"); remember(preference, "guest", "claimed"); return; }
@@ -75,8 +89,9 @@ export function useWorkspaceGuide(owner, user, ready, preference) {
     function showWhenReady() {
       if (cancelled || receipt(preference, owner)) return;
       const otherDialog = [...document.querySelectorAll('dialog[open], [role="dialog"][aria-modal="true"]')]
-        .some(element => element.getClientRects().length > 0);
-      if (document.hidden || otherDialog) { timer = window.setTimeout(showWhenReady, 350); return; }
+        .some(element => element.getClientRects().length > 0 && !element.contains(entry?.current ?? null));
+      if (entry && !entry.current?.getClientRects().length) return;
+      if (document.hidden || otherDialog || guideBusy()) { timer = window.setTimeout(showWhenReady, 350); return; }
       openTour();
     }
     async function check() {
@@ -94,8 +109,8 @@ export function useWorkspaceGuide(owner, user, ready, preference) {
     }
     timer = window.setTimeout(check, 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [owner, ready, preference, accountSeen, openTour]);
-  return { tourOpen: ready && tourOpen, openTour, closeTour };
+  }, [owner, ready, preference, accountSeen, openTour, entry]);
+  return { tourOpen: ready && tourOpen, openTour, closeTour, markShown };
 }
 
 export default function useCanvasGuide(owner, user, ready) {

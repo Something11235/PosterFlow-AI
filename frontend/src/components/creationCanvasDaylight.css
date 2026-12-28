@@ -17,7 +17,6 @@
   .cc-project-bar, .cc-navigation { background:var(--color-bg-secondary); border-color:var(--color-border-subtle); }
   .cc-heading-icon, .cc-tour-trigger, .cc-connect-hint, .cc-menu button svg, .cw-template-form h3 { color:var(--color-accent); }
   .cc-graph, .cc-view-buttons { background:var(--color-bg-primary); border-color:var(--color-border-subtle); }
-  .cc-board { background-color:#edf3fa; background-image:radial-gradient(circle at 1px 1px, #b5c7de .8px, transparent 1px); }
   .cc-workspace-modes button:not([aria-pressed=true]):not(:hover), .cc-heading button,
   .cc-count, .cc-count span, .cc-node-model, .cc-node-footer, .cc-more, .cc-param-more, .cc-param-strip .cc-param-field,
   .cc-list-ports, .cc-help, .cc-empty, .cc-loading, .cc-placeholder span, .cc-saved { color:var(--color-text-muted); }

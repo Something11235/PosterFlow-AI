@@ -14,7 +14,6 @@ import {
   PanelsTopLeft,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import CommunityPublishButton from "./community/CommunityPublishButton";
 import BackupImageDownload from "./BackupImageDownload";
@@ -31,7 +30,7 @@ export default function Gallery({
   autoRecovery = false,
   requestId,
   currentPrompt,
-  mode,
+  inspiration,
   billingMode = "own_key",
   selectedCount,
   onPreview,
@@ -47,12 +46,10 @@ export default function Gallery({
   onDismissDownloadError,
   isExporting = false,
   onAddToCanvas,
-  onCopyPrompt,
+  onCopyPrompt, onSaveRecipe,
   onRetry,
   onQueryTask,
   providerModel,
-  presetName,
-  presetCategory,
   authenticated = false,
   authHeaders,
 }) {
@@ -64,8 +61,8 @@ export default function Gallery({
   const visibleDownloadError = hasImages && downloadError?.filenames?.some(filename => images.some(image => image.filename === filename)) ? downloadError : null;
 
   return (
-    <div className="surface flex min-h-0 flex-1 flex-col rounded-lg">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
+    <div className="iw-gallery surface flex min-h-0 flex-1 flex-col rounded-lg" data-inspiration={Boolean(inspiration)}>
+      <div className="iw-gallery-head flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle px-4 py-3">
         <div className="min-w-0 flex-[1_1_18rem]">
           <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-text-primary">
             <ImagePlus size={17} className="text-accent" />
@@ -76,13 +73,12 @@ export default function Gallery({
               </span>
             )}
           </div>
-          <p className="mt-1 truncate text-xs text-text-muted">
-            {currentPrompt ? currentPrompt : "等待创建第一组图片视觉。"}
-          </p>
+          {currentPrompt && <p className="mt-1 truncate text-xs text-text-muted">{currentPrompt}</p>}
           {hasImages && <p className="mt-2 text-xs leading-5 text-text-secondary">图片临时保留 12 小时，请及时下载。若网络不佳或下载失败，可使用图片下方的“备用下载”。</p>}
         </div>
 
         <div className="flex max-w-full flex-wrap items-center gap-2 whitespace-nowrap">
+          {hasImages&&onSaveRecipe&&<button type="button" className="studio-secondary" onClick={onSaveRecipe}>保存配方</button>}
           <CommunityPublishButton draft={{kind:"image"}}>发布已有图片</CommunityPublishButton>
           {(currentPrompt || hasImages) && (
             <button
@@ -135,7 +131,7 @@ export default function Gallery({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+      <div className="iw-gallery-body min-h-0 flex-1 overflow-y-auto p-4">
         {visibleDownloadError && <div role="alert" aria-label="图片下载未完成" className="mb-4 rounded-lg border border-warning/30 bg-warning/5 p-4">
           <p className="text-sm font-semibold text-text-primary">{visibleDownloadError.message}</p>
           <p className="mt-1 text-xs leading-6 text-text-secondary">{visibleDownloadError.detail}</p>
@@ -149,7 +145,7 @@ export default function Gallery({
         </div>}
         {isGenerating && <LoadingState />}
         {!isGenerating && error && <ErrorState error={error} billingMode={billingMode} onRetry={onRetry} onQueryTask={onQueryTask} autoRecovery={autoRecovery} requestId={requestId} />}
-        {!isGenerating && !error && !hasImages && <EmptyState mode={mode} presetName={presetName} presetCategory={presetCategory} />}
+        {!isGenerating && !error && !hasImages && inspiration}
         {!isGenerating && !error && hasImages && (
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-4">
             {images.map((img, index) => {
@@ -523,63 +519,6 @@ function ErrorState({ error, billingMode, onRetry, onQueryTask, autoRecovery, re
             </dd>
           </div>}
         </dl>
-      </div>
-    </div>
-  );
-}
-
-function EmptyState({ mode, presetName, presetCategory }) {
-  const chips =
-    mode === "create"
-      ? ["摄影", "插画", "3D渲染", "产品展示"]
-      : ["参考图继承", "结构优化", "细节微调", "批量出图"];
-
-  return (
-    <div className="relative min-h-[520px] overflow-hidden rounded-md">
-      <img
-        src="/assets/demo-poster.png"
-        alt="通用图片生成示例预览"
-        className="absolute inset-0 h-full w-full object-cover opacity-54"
-        loading="eager"
-      />
-      <div className="absolute inset-0 bg-gradient-to-r from-bg-secondary via-bg-secondary/92 to-bg-secondary/38" />
-      <div className="absolute inset-0 bg-gradient-to-t from-bg-secondary via-transparent to-transparent" />
-
-      <div className="relative z-10 flex min-h-[520px] items-center p-5 sm:p-6">
-        <div className="max-w-xl">
-          <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-accent/25 bg-accent/14 px-3 py-2 text-sm font-medium text-accent backdrop-blur">
-            <Sparkles size={16} />
-            通用视觉工作台
-          </div>
-          <h2 className="max-w-xl text-2xl font-semibold leading-tight text-text-primary sm:text-3xl">
-            从预设或自由提示词开始，生成任何类型的视觉资产。
-          </h2>
-          <p className="mt-3 max-w-lg text-sm leading-7 text-text-secondary">
-            生成后，点图片下方的「工具箱」制作角色三视图、表情或分镜。已有图片也可以从「参考素材」旁打开工具箱。
-          </p>
-          <div className="mt-5 flex flex-wrap gap-2">
-            {chips.map((chip) => (
-              <span
-                key={chip}
-                className="rounded-md border border-white/12 bg-bg-primary/62 px-3 py-1.5 text-xs text-text-secondary backdrop-blur"
-              >
-                {chip}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <div className="absolute bottom-5 right-5 z-10 hidden w-64 rounded-lg border border-white/12 bg-bg-primary/72 p-3 backdrop-blur sm:block">
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-text-primary">{presetName || "自由创作示例"}</p>
-            <p className="mt-0.5 text-xs text-text-secondary">{presetCategory || "多类型图片"} · 16:9 · 高清导出</p>
-          </div>
-          <span className="rounded-md border border-mint/25 bg-mint/12 px-2.5 py-1 text-xs font-medium text-mint">
-            Preview
-          </span>
-        </div>
       </div>
     </div>
   );

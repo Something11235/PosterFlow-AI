@@ -43,7 +43,7 @@
   .studio-switch { background-color: #869ab4; }
   .studio-field :is(textarea,input,select) { background-color: var(--day-bg-tertiary); border-color: var(--day-border-default); }
   .studio-card-arrow, .studio-feature-arrow { background: var(--day-bg-tertiary); color: var(--day-accent); border-color: var(--day-border-default); }
-  .studio-media-card, .studio-model-card, .studio-canvas-feature, .studio-feature-entry { box-shadow: 0 4px 14px #253d6308; }
+  .studio-media-card, .studio-model-card, .studio-canvas-feature, .studio-agent-feature, .studio-feature-entry { box-shadow: 0 4px 14px #253d6308; }
   .studio-media-card .studio-card-top { font-size: 10px; color: var(--day-text-muted); }
   .studio-creation-grid .studio-media-card .studio-card-bottom { background: var(--day-bg-secondary); }
   .studio-promo-video:not(.studio-film-local) { background: linear-gradient(115deg, #deebff, white); }
@@ -58,8 +58,8 @@
     .studio-feature-description { color: var(--day-text-secondary); }
   }
   .studio-interactive-pair .studio-feature-arrow { color: white; }
-  .studio-canvas-feature { background: linear-gradient(105deg, white 25%, #f7fcff 55%, #f4f6ff); color: var(--day-text-primary); }
-  .studio-canvas-feature-copy p { color: var(--day-text-secondary); }
+  :is(.studio-canvas-feature,.studio-agent-feature) { background: linear-gradient(105deg, white 25%, #f7fcff 55%, #f4f6ff); color: var(--day-text-primary); }
+  :is(.studio-canvas-feature-copy,.studio-agent-copy) p { color: var(--day-text-secondary); }
   .studio-canvas-stage-label { fill: var(--day-text-secondary); }
   .studio-canvas-ribbon {
     & > g[transform] > rect:first-child { fill: white; }
@@ -86,7 +86,7 @@
     .home-composer-start { color: white; border-color: transparent; }
     .home-composer-start:hover { background: var(--color-accent-hover); }
   }
-  :is(.studio-canvas-feature,.studio-feature-entry,.home-resource,.studio-media-card):hover { border-color: #75a1ee; }
+  :is(.studio-canvas-feature,.studio-agent-feature,.studio-feature-entry,.home-resource,.studio-media-card):hover { border-color: #75a1ee; }
   .studio-workspace audio { color-scheme: light; }
   :is(.studio-tone-video,.studio-tone-audio) { --media-accent: var(--day-accent); }
   .studio-image-workspace img[src="/assets/demo-poster.png"] { opacity: .29; }

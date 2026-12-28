@@ -1,6 +1,6 @@
 import {readCanvasDownload} from "./creationCanvasDownloads.js";
 import {readCanvasMediaDuration} from "./creationCanvasMedia.js";
-import {parseFilmSrt} from "./canvasFilm.js";
+import {parseFilmSrt,offsetFilmCues} from "./canvasFilm.js";
 import {getCanvasAsset} from "./creationCanvasProject.js";
 
 const limits = {video:200, audio:60, subtitle:1};
@@ -20,6 +20,12 @@ export async function prepareFilmSource(item,scope,signal) {
   }
   signal?.throwIfAborted();
   return {source,blob:saved ? null : blob};
+}
+
+export async function filmCaptionRows(track,scope,offset=true) {
+  if(!track)return [];
+  const cues=track.cues??parseFilmSrt(await (await readCanvasDownload(track.source,scope)).text());
+  return offsetFilmCues(cues,offset?track.offsetMs:0);
 }
 
 export function prepareFilmFile(file,kind,signal) {

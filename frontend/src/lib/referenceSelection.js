@@ -53,6 +53,18 @@ export function appendReferenceFiles(current, incoming, limit = MAX_REFERENCE_IM
   return result;
 }
 
+export function referenceBatchFeedback(result, spec) {
+  const messages = [];
+  if (result.added) messages.push(`已添加 ${result.added} 张参考图`);
+  if (result.duplicates) messages.push(`已跳过 ${result.duplicates} 张重复图片`);
+  if (result.oversized) messages.push(`${result.oversized} 张超过 ${spec.maxBytes / 1024 / 1024} MB，未添加`);
+  if (result.totalOverflow) messages.push(`参考图合计最多 ${spec.maxTotalBytes / 1024 / 1024} MB，另外 ${result.totalOverflow} 张未添加`);
+  if (result.unsupported) messages.push(`${result.unsupported} 张格式无法识别，请使用 PNG、JPG、WebP、GIF 或 HEIC/HEIF`);
+  if (result.unreadable) messages.push(`${result.unreadable} 张图片读取失败，请从相册导出为 JPG 或 PNG 后重试`);
+  if (result.overflow) messages.push(`当前模型最多支持 ${spec.limit} 张，另外 ${result.overflow} 张未添加`);
+  return { text: messages.join("；"), warning: Boolean(result.oversized || result.unsupported || result.overflow || result.totalOverflow || result.unreadable) };
+}
+
 // Only explicit, valid @图N references are affected. Ordinary prose and
 // out-of-range references remain untouched. A null index clears all references.
 export function removeReferenceMentions(prompt, removedIndex, previousCount) {

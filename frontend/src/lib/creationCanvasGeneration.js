@@ -277,7 +277,7 @@ function mediaUrl(value) {
 
 // Media is optional when a CDN permits playback but not cross-origin reads.
 // Enforce the limit even when the server does not send a Content-Length.
-async function cacheMedia(url, kind, signal) {
+export async function cacheMedia(url, kind, signal) {
   if (!url || signal?.aborted) return undefined;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -288,7 +288,7 @@ async function cacheMedia(url, kind, signal) {
     const type = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
     const limit = (kind === 'image' ? 16 : 64) * 1024 * 1024;
     if (!response.ok || !response.body || Number(response.headers.get('content-length')) > limit ||
-      (type && type !== 'application/octet-stream' && !type.startsWith(kind + '/'))) return undefined;
+      (type && type !== 'application/octet-stream' && !type.startsWith(kind + '/') && !(kind === 'subtitle' && (type.startsWith("text/") || type === "application/x-subrip")))) return undefined;
     const reader = response.body.getReader();
     const chunks = [];
     let total = 0;
@@ -299,7 +299,7 @@ async function cacheMedia(url, kind, signal) {
       if (total > limit) return undefined;
       chunks.push(value);
     }
-    if (total) return new Blob(chunks, { type: type.startsWith(kind + '/') ? type : kind === 'image' ? 'image/png' : 'video/mp4' });
+    if (total) return new Blob(chunks, { type: type.startsWith(kind + '/') ? type : kind === 'image' ? 'image/png' : kind === 'audio' ? 'audio/mpeg' : kind === 'subtitle' ? 'text/plain' : 'video/mp4' });
   } catch { /* The URL remains available for playback or server-side frame import. */ }
   finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); controller.abort(); }
 }
@@ -330,6 +330,7 @@ async function videoResult(data, signal) {
       result: { progress: data.progress },
     } };
   }
+  if (job?.billing_status === 'awaiting_balance') return {...pending("原单待结算，请核对余额和授权。"), awaitingBalance:true};
   const media = data?.videos?.[0];
   const url = mediaUrl(media?.url);
   if (job?.status !== 'completed' || !['settled', 'not_applicable'].includes(job.billing_status) || !url) {
@@ -377,28 +378,36 @@ function refEntry(ref, index) {
   return { blob, name: ref.name || blob.name || `reference-${index + 1}.${ext}` };
 }
 
-async function submitImage({ context, settings, prompt, requestId, references, signal, beforeDispatch, onUploadProgress }) {
+async function submitImage({ context, settings, prompt, requestId, references, signal, beforeDispatch, onUploadProgress, maskBlob, dispatchHeaders, selectionRegions, action }) {
   const headers = imageHeaders(context, settings);
   const uploadHeaders = { ...context.authHeaders, 'X-Billing-Mode': settings.billingMode };
   const spec = imageResolutionSpec(settings.model);
   if (!prompt || Array.from(prompt).length > 6000) return failed('请连接一段 1–6000 字的提示词。');
-  const maxReferences = spec?.maxReferences ?? 8;
+  const maxReferences = selectionRegions ? 1 : spec?.maxReferences ?? 8;
   if (references.length > maxReferences) {
     return failed(maxReferences ? `当前模型最多支持 ${maxReferences} 张参考图。` : '当前模型仅支持文字生图，请断开参考图或切换模型。');
   }
   if (spec && !spec.automaticResolution && !spec.resolutions.includes(settings.resolution)) return failed('当前模型不支持所选清晰度。');
   const imageSettings = isMidjourney(settings.model) ? midjourneyFields(settings.model, settings.params, references.length) : { count: 1, quality: 'auto' };
   const paths = references.length ? await uploadReferenceBlobs(references.map(refEntry), { model: settings.model, headers: uploadHeaders, onUploadProgress }) : [];
+  let maskPath;
   try {
+    if (maskBlob && !signal?.aborted) {
+      [maskPath] = await uploadReferenceBlobs([{blob:maskBlob, name:"canvas-mask.png", preservePixels:true}], {headers:uploadHeaders, onUploadProgress});
+      if (!maskPath) return failed("未获得选区蒙版，尚未提交重绘。");
+    }
     if (signal?.aborted) return failed('参考图准备已取消，尚未提交生成。');
     const body = { request_id: requestId, prompt, ...imageSettings,
       ...(settings.billingMode === 'platform' ? { platform_model: settings.model } : {}),
       ...(settings.params.size ? { size: settings.params.size } : {}),
       ...(spec && !spec.automaticResolution ? { resolution: settings.resolution } : {}),
-      ...(paths.length ? { reference_storage_paths: paths } : {}) };
+      ...(paths.length ? { reference_storage_paths: paths } : {}),
+      ...(maskPath ? {mask_storage_path:maskPath} : {}),
+      ...(selectionRegions ? {operation:"region_edit",selection_regions:selectionRegions} : {}), ...action };
     try { await beforeDispatch?.(); } catch (error) { return failed(error.message); }
     const response = await imageGenerationFetch('/api/generate', { method: 'POST', credentials: 'same-origin', signal,
-      headers: { ...headers, 'Content-Type': 'application/json', 'X-Request-Id': requestId }, body: JSON.stringify(body) }, { maxWait: 0 });
+      headers: { ...headers, 'Content-Type': 'application/json', 'X-Request-Id': requestId }, body: JSON.stringify(body) },
+      { maxWait: 0, segmentWait: 60000, dispatchHeaders });
     const data = await response.json();
     if (!response.ok && data?.error && !imageRefundError(data, settings.billingMode) && !data.job) {
       acceptPauseResponse(settings.model, settings.billingMode, data);
@@ -408,10 +417,10 @@ async function submitImage({ context, settings, prompt, requestId, references, s
     }
     return await imageResult(data, context, settings);
   } catch (error) { return pending(error.message); }
-  finally { await cleanupReferencePaths(paths, uploadHeaders); }
+  finally { await cleanupReferencePaths(maskPath ? paths.concat(maskPath) : paths, uploadHeaders); }
 }
 
-async function submitVideo({ context, settings, prompt, requestId, references, signal, beforeDispatch, expectedCredits, expectedReservedCredits }) {
+async function submitVideo({ context, settings, prompt, requestId, references, signal, beforeDispatch, expectedCredits, expectedReservedCredits, dispatchHeaders, verifyReservation }) {
   validateCanvasInputs(settings,references);
   if (!references.length && !prompt && !settings.params.link_url) return failed('请连接提示词或添加参考素材后再生成。');
   if (settings.model === MUSE_VIDEO && !prompt?.trim()) return failed('Muse Video 图生视频也需要连接提示词。');
@@ -449,14 +458,15 @@ async function submitVideo({ context, settings, prompt, requestId, references, s
     const rates = pricing?.currentRates ? await pricing.currentRates() : pricing?.config?.video_rates;
     const verified = videoQuote(parameters,items.map(item => item.reference),undefined,{rates});
     const reserved = Number(verified.reservedText ?? verified.text);
-    if (expectedCredits != null && Number(verified.text) !== expectedCredits || expectedReservedCredits != null && reserved !== expectedReservedCredits) {
+    if (verifyReservation) verifyReservation(reserved);
+    else if (expectedCredits != null && Number(verified.text) !== expectedCredits || expectedReservedCredits != null && reserved !== expectedReservedCredits) {
       return failed('素材校验后预计使用 ' + verified.text + ' 积分，需预留 ' + reserved + ' 积分。请重新核对素材时长和报价。');
     }
   }
   if (signal?.aborted) return failed('素材准备已取消，尚未提交视频生成。');
   await beforeDispatch?.();
   try {
-    const data = await videoApi('/generations', { ...options, body: { request_id: requestId, parameters, references: refs } });
+    const data = await videoApi('/generations', { ...options, authHeaders:{...options.authHeaders,...dispatchHeaders?.()}, body: { request_id: requestId, parameters, references: refs } });
     return await videoResult(data, signal);
   } catch (error) {
     acceptPauseResponse(settings.model, settings.billingMode, error);
@@ -475,7 +485,9 @@ export async function submitCanvasGeneration(options) {
     if ((settings.billingMode === 'platform' || options.kind === 'video') && !context.authenticated) return failed('请先登录并完成邮箱验证。');
     const input = { ...options, context, settings, references: options.references || [], prompt: (options.prompt || '').trim() };
     if (options.kind === 'image') {
-      validateCanvasInputs(settings,input.references);
+      if (input.selectionRegions) {
+        if (settings.model !== 'grok-imagine-2.0-ext' || input.references.length!==1) return failed("选区编辑需要一张原图。");
+      } else validateCanvasInputs(settings,input.references);
       if (settings.billingMode === 'platform') {
         const cost = canvasImageCredits(settings, input.references.length);
         if (options.expectedCredits != null && cost !== options.expectedCredits || options.expectedReservedCredits != null && cost !== options.expectedReservedCredits) return failed('图片报价已变化，请重新核对。');

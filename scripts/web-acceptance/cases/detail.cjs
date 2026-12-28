@@ -1,0 +1,111 @@
+const {run,create,assert,start,waitDone,fail,download,output,data,fs}=require('./agent.cjs')
+const textOf=(p,id)=>p.evaluate(async id=>{
+ const read=req=>new Promise(r=>req.onsuccess=()=>r(req.result))
+ const db=await read(indexedDB.open("posterflow-creative-records"))
+ const row=await read(db.transaction("records").objectStore("records").get(["guest","agent-file",id]))
+ db.close();return row.blob.text()
+},id)
+async function pick(t){
+ const {p,btn}=t
+ await start(t,"选用第二张图片做海报，不要生成视频，不要配音。",['six.png','product.png'])
+ await btn("确认执行").click()
+ const original=await waitDone(t)
+ const source=original.assets[1]
+ const selected=original.steps.find(s=>s.tool==="pickImage")
+ assert.equal(selected.outputs[0].hash,source.hash)
+ const report=await output(p,original,'pickImage','report')
+ assert.equal(report.index,2);assert.equal(report.total,2);assert.equal(report.source,source.id)
+ assert.ok(original.steps.at(-1).deps.includes(selected.id))
+ await start(t,"只写一份耳机产品介绍提纲，不要配音。")
+ await btn("确认执行").click()
+ const only=await waitDone(t)
+ assert.equal(only.steps.length,2)
+ assert.equal(only.steps.at(-1).tool,"outline")
+}
+async function clip(t){
+ const {p,btn}=t
+ await start(t,'将这两段视频直接剪辑为竖版，叠化过渡，保留原片和字幕。',['clip1.mp4','clip2.mp4','sound.wav','dialogue.srt'])
+ const step=p.locator('[data-tool=timeline]')
+ await step.locator(':scope > summary').click()
+ await step.getByLabel("输出规格").selectOption("720")
+ const details=step.locator('details')
+ const video=details.filter({hasText:'片段 1'})
+ await video.locator('summary').click()
+ await video.getByLabel("原片起点（秒）").fill("0.2")
+ await video.getByLabel("原片终点（秒）").fill("2.2")
+ await video.getByLabel("片内分割（秒）").fill("1")
+ await video.getByLabel("本段后追加副本").check()
+ await video.locator('summary').click()
+ const second=details.filter({hasText:'片段 2'})
+ await second.locator('summary').click();await second.getByLabel('静音此段').check()
+ const music=details.filter({hasText:'音频 1'})
+ await music.locator('summary').click()
+ await music.getByLabel("开始（秒）").fill("0.4")
+ await music.getByLabel("音量 %").fill("75")
+ const sub=details.filter({hasText:"修改字幕"})
+ await sub.locator("summary").click()
+ await sub.getByLabel("整体推迟（秒）").fill("0.25")
+ await sub.getByLabel("要改的字幕序号").fill("2")
+ await sub.getByLabel("替换文字").fill("车站与雨")
+ await step.locator('details').first().scrollIntoViewIfNeeded()
+ assert(await step.locator('details > summary').evaluateAll(els=>els.every(e=>e.offsetHeight<85)))
+ await t.snap('18-trim')
+ await btn("确认执行").click()
+ const original=await waitDone(t,100000)
+ const edit=original.steps.find(s=>s.tool==="timeline")
+ const videoMeta=edit.outputs.find(f=>f.kind==="video")
+ const film=(await output(p,original,"timeline","canvas")).film
+ assert.ok(Math.abs(videoMeta.duration_ms-6250)<50)
+ assert.equal(film.clips.length,4)
+ assert.equal(film.clips.at(-1).muted,true)
+ assert.equal(film.music.offsetMs,400)
+ assert.equal(film.music.gain,75)
+ const srt=await textOf(p,edit.outputs.find(f=>f.kind==="srt").id)
+ assert.match(srt,/00:00:02,650 --> 00:00:04,250\s+车站与雨/)
+ console.log(original.id,videoMeta.note,srt)
+ if(p.viewportSize().width===390){
+  await download(p,btn('下载 '+videoMeta.name),'18-upload-cut.mp4')
+  await p.locator('.pa-records>summary').click()
+  await download(p,btn('下载 Agent 工程包'),'18-cut.pfagent.zip')
+ }
+}
+async function again(t){
+ const {p,btn,go}=t
+ await go("agent")
+ await p.getByLabel("添加任务附件").setInputFiles(__dirname+'/18-cut.pfagent.zip')
+ await p.getByText(/工程已恢复/).first().waitFor()
+ const saved=await data(p),step=saved.steps.find(s=>s.tool==="timeline")
+ assert.equal(step.params.gain0,"75")
+ assert.equal(step.params.cueText,"车站与雨")
+ assert.equal(step.params.copy0,true)
+ await btn("打开专业工作区").click()
+ await btn('带回精修版').waitFor()
+ await p.getByText('逐条编辑字幕',{exact:true}).click()
+ await p.getByLabel('当前字幕').fill('雨后')
+ await btn("应用字幕").click()
+ await p.waitForTimeout(350)
+ await btn('带回精修版').click()
+ await btn("确认执行").click()
+ const updated=await waitDone(t)
+ const current=updated.steps.find(s=>s.tool==="timeline")
+ const sub=await textOf(p,current.outputs.find(f=>f.kind==="srt").id)
+ assert.match(sub,/00:00:00,500 --> 00:00:01,450\s+雨后/)
+ assert.match(sub,/车站与雨/)
+ console.log("after",sub)
+}
+run(async b=>{
+ const work=[pick,clip,again]
+ for(const fn of work){
+  if(process.argv[2]&&!process.argv[2].split(",").includes(fn.name))continue
+  if(fn===again&&!fs.existsSync(__dirname+'/18-cut.pfagent.zip'))throw Error("run clip first")
+  const w=Number(process.argv[3])||(fn===again?1440:fn===pick?320:390)
+  const t=await create(b,w)
+  try{
+   t.p.setDefaultTimeout(16000)
+   await fn(t)
+   assert.deepEqual(t.errors,[]);assert.deepEqual(t.posts,[])
+   await t.p.close()
+   console.log("ok",fn.name,w)
+  }catch(e){console.error(e);await fail(t,e,'18-detail-error')}
+ }
+})

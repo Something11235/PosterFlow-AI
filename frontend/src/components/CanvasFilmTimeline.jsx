@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { ArrowLeft, ArrowRight, Film, Mic, Music2, SkipBack, SkipForward, Trash2 } from "lucide-react";
-import { moveFilmClip, removeFilmClip } from "../lib/canvasFilm.js";
+import { filmSounds, moveFilmClip, removeFilmClip } from "../lib/canvasFilm.js";
 import CanvasTimelineMedia from "./CanvasTimelineMedia.jsx";
 
 function clock(ms) {
@@ -41,27 +41,38 @@ export default function CanvasFilmTimeline({film, scope, clips, durationMs, pick
             onChange={event=>seek(Number(event.target.value))}/>
         </div>
         <div className="cf-lane"><span><Film size={15}/>视频</span>
-          <ol>{clips.map((clip,i)=><li key={clip.id} style={{width:percent(clip.untilMs-clip.atMs)}}
+          <ol>{clips.map((clip,i)=><li key={clip.id} style={{width:percent(clip.untilMs-clip.atMs-clip.outMs)}}
             draggable={!disabled} onDragStart={event=>{dragging.current=clip.id;event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain",clip.id);}}
             onDragEnd={()=>{dragging.current="";}} onDragOver={event=>{if(dragging.current&&!disabled)event.preventDefault();}}
             onDrop={event=>{event.preventDefault();const from=dragging.current;dragging.current="";if(from&&from!==clip.id&&!disabled)edit(p=>moveFilmClip(p,from,clip.id));}}>
             <button className="cf-clip-title" type="button" title={clip.source.title+" · "+clock(clip.untilMs-clip.atMs)}
               aria-pressed={clip.id===picked.id} onClick={()=>seek(clip.atMs)}>
               <CanvasTimelineMedia scope={scope} assetId={clip.source.assetId} startMs={clip.startMs} endMs={clip.endMs}/>
-              <span>{String(i+1).padStart(2,"0")} <strong>{clip.source.title}</strong></span>
+              <span>{String(i+1).padStart(2,"0")} <strong>{clip.source.title}</strong>{clip.muted&&" · 静音"}</span>
             </button>
+            {clip.outMs>0&&<i className="cf-transition" title={"转场 "+clip.outMs+" 毫秒"} style={{width:percent(clip.outMs/(clip.untilMs-clip.atMs-clip.outMs)*durationMs)}}/>}
           </li>)}</ol>
         </div>
         {["voice","music"].map(role=>{
-          const track=film[role],end=track && Math.min(track.source.durationMs,durationMs-track.offsetMs);
-          return <div className={"cf-lane cf-"+role} key={role}>
-            <span>{role==="voice"?<><Mic size={15}/>配音</>:<><Music2 size={15}/>配乐</>}</span>
+          const tracks=filmSounds(film,role).sort((a,b)=>a.offsetMs-b.offsetMs);
+          const lanes=[[]];
+          for(const track of tracks){
+            const lane=lanes.find(line=>!line.length||line.at(-1).untilMs<=track.offsetMs);
+            const segment={...track,untilMs:track.offsetMs+track.endMs-track.startMs};
+            if(lane)lane.push(segment);else lanes.push([segment]);
+          }
+          return lanes.map((items,i)=><div className={"cf-lane cf-"+role} key={role+i}>
+            <span>{role==="voice"?<><Mic size={15}/>配音</>:<><Music2 size={15}/>配乐</>}{i>0?" "+(i+1):""}</span>
             <div className="cf-audio-row">
-              {end>0?<div style={{marginLeft:percent(track.offsetMs),width:percent(end)}} title={track.source.title}>
-                <CanvasTimelineMedia scope={scope} assetId={track.source.assetId} endMs={end} audio/>
-              </div>:<small>{track?"起点超出成片时长":"尚未添加"}</small>}
+              {!items.length?<small>尚未添加</small>:items[0].offsetMs>=durationMs?<small>起点超出成片时长</small>:items.map(t=>{
+                const length=Math.min(t.untilMs,durationMs)-t.offsetMs;
+                return length>0?<div key={t.id} style={{left:percent(t.offsetMs),width:percent(length),opacity:t.silent ? .35:1}}
+                  title={t.source.title+" · "+(t.silent?"静音":t.gain+"%")}>
+                  <CanvasTimelineMedia scope={scope} assetId={t.source.assetId} startMs={t.startMs} endMs={t.startMs+length} audio/>
+                </div>:null;
+              })}
             </div>
-          </div>;
+          </div>);
         })}
         <div className="cf-playhead" aria-hidden="true"><i style={{left:percent(position)}}/></div>
       </div>

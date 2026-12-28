@@ -1,3 +1,4 @@
+import FeatureGuide from "./FeatureGuide.jsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { SlidersHorizontal, Clapperboard, Download, Film, Music2, Play, Plus, Upload, X } from "lucide-react";
 import {
@@ -8,6 +9,8 @@ import { prepareFilmFile, prepareFilmSource, savePreparedFilmMedia } from "../li
 import { safeCanvasName } from "../lib/creationCanvasDownloads.js";
 import { saveBrowserFile } from "../lib/browserSave.js";
 import useCanvasAssetUrl from "./useCanvasAssetUrl.js";
+import {ClipActions,TrackMute,AudioSegments,CaptionEditor} from "./FilmControls.jsx";
+import {undoFilm,editFilmSound,addFilmSound} from "../lib/canvasFilm.js";
 import CanvasFilmTimeline from "./CanvasFilmTimeline.jsx";
 import "./creationCanvasFinish.css";
 
@@ -60,7 +63,7 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
     : previewsReady?0:picked?.atMs||0;
 
   function seek(ms) {
-    const target=clips.find(row=>row.untilMs>ms)||clips.at(-1);
+    const target=clips.findLast(row=>row.atMs<=ms)||clips[0];
     setChosen(target.id);
     const time=previewsReady?ms:target.startMs+ms-target.atMs;
     setCursor({key:playerKey,elapsed:previewsReady?ms:ms-target.atMs});
@@ -88,7 +91,7 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
       }
     }
     if (previewsReady) {
-      const current=clips.find(row=>row.untilMs>ms)||clips.at(-1);
+      const current=clips.findLast(row=>row.atMs<=ms)||clips[0];
       if(current.id!==picked.id) setChosen(current.id);
     }
     const elapsed=previewsReady?Math.min(ms,durationMs):Math.max(0,Math.min(ms,picked.endMs)-picked.startMs);
@@ -106,12 +109,16 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
     catch(error) {if(!controller.signal.aborted)setMessage(error.message || "操作未完成，请重试。");}
     finally {if(operation.current===controller){operation.current=null;setWork("");setProgress(null);}}
   }
-  const edit=mutate=>void perform("saving",()=>onEdit(mutate));
+  const edit=(mutate,done)=>void perform("saving",async()=>{await onEdit(mutate);done?.();});
+  useEffect(()=>{
+    if(player.current&&!previewsReady)player.current.volume=film.mutes?.original||picked?.muted?0:film.originalGain/100;
+  },[playerKey,previewsReady,picked?.muted,film.mutes?.original,film.originalGain]);
   function add(item,file,role,replace) {
     void perform("reading",async signal=>{
       const kind=role==="captions"?"subtitle":role?"audio":"video";
       const prepared=file?await prepareFilmFile(file,kind,signal):await prepareFilmSource(item,scope,signal);
-      await savePreparedFilmMedia(onEdit,[prepared],(latest,[source])=>role?setFilmTrack(latest,role,{source}):
+      await savePreparedFilmMedia(onEdit,[prepared],(latest,[source])=>role==="captions"?setFilmTrack(latest,role,{source}):
+        role?replace?editFilmSound(latest,replace,{source}):addFilmSound(latest,role,source):
         replace?setFilmClip(latest,replace,{source}):appendFilmSources(latest,[source]));
     });
   }
@@ -133,8 +140,8 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
   }
 
   return <section className="cf-workbench" aria-label="成片工作台">
-    <header className="cf-top"><div><h2><Clapperboard size={21}/>成片工作台</h2><span>{clips.length} 段 · {seconds(durationMs)} 秒</span></div>
-      <div><label>画幅 <select aria-label="成片画幅" value={film.ratio} disabled={disabled}
+    <header className="cf-top"><div><h2><Clapperboard size={21}/>成片工作台<FeatureGuide name="film" title="成片工作台" compact/></h2><span>{clips.length} 段 · {seconds(durationMs)} 秒</span></div>
+      <div>{project.filmUndo?.length>0&&<button type="button" disabled={disabled} onClick={()=>edit(undoFilm)}>撤销剪辑</button>}<label>画幅 <select aria-label="成片画幅" value={film.ratio} disabled={disabled}
         onChange={e=>{const ratio=e.target.value;edit(p=>updateFilmSettings(p,{ratio}));}}>
         {Object.keys(FILM_FORMATS).map(ratio=><option key={ratio} value={ratio}>{ratio}</option>)}</select></label>
         <button type="button" disabled={disabled||!clips.length} onClick={()=>render(false)}><Play size={15}/>预览成片</button>
@@ -155,6 +162,7 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
         <h3><SlidersHorizontal size={16}/>片段设置</h3>
         <AddMedia label="加入画布视频" kind="video" items={videos} disabled={disabled} onSelect={row=>add(row)} onFile={file=>add(null,file)}/>
         {picked && <><h3 className="cf-selected-name" title={picked.source.title}>{picked.source.title}</h3>
+          <ClipActions key={[picked.id,picked.transition?.kind,picked.outMs].join("-")} picked={picked} position={position} last={clips.at(-1).id===picked.id} edit={edit} disabled={disabled} choose={setChosen}/>
           <ClipTrim key={[picked.id,picked.startMs,picked.endMs,picked.source.assetId].join("-")} clip={picked} disabled={disabled}
             onSave={patch=>edit(p=>setFilmClip(p,picked.id,patch))}/>
           <AddMedia label="替换当前片段" kind="video" items={videos} disabled={disabled} onSelect={row=>add(row,null,null,picked.id)}
@@ -162,6 +170,7 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
         <label className="cf-level">镜头原声 <input aria-label="镜头原声音量" type="range" min={0} max={100} value={film.originalGain} disabled={disabled}
           onChange={event=>{const originalGain=Number(event.target.value);void onEdit(p=>updateFilmSettings(p,{originalGain})).catch(err=>setMessage(err.message));}}/>
           <span>{film.originalGain}%</span></label>
+        {picked&&<TrackMute role="original" film={film} edit={edit} disabled={disabled}/>}
       </aside>
     </div>
     <CanvasFilmTimeline film={film} scope={scope} clips={clips} durationMs={durationMs} picked={picked}
@@ -169,15 +178,17 @@ export default function CreationCanvasFilm({project,scope,onEdit,onStoryboard,bu
     <div className="cf-tracks">{Object.entries({...FILM_SOUND_ROLES,captions:"字幕 SRT"}).map(([role,label])=>{
       const track=film[role], subtitle=role==="captions";
       return <section key={role} aria-label={label}><h3>{subtitle?<Plus size={15}/>:<Music2 size={15}/>} {label}</h3>
-        {track&&<div className="cf-track-file"><span>{track.source.title}</span><button type="button" disabled={disabled} aria-label={"移除"+label} onClick={()=>edit(p=>setFilmTrack(p,role,null))}><X size={15}/></button></div>}
+        {track&&subtitle&&<div className="cf-track-file"><span>{track.source.title}</span><button type="button" disabled={disabled} aria-label={"移除"+label} onClick={()=>edit(p=>setFilmTrack(p,role,null))}><X size={15}/></button></div>}
         <AddMedia label={"选择"+label} kind={subtitle?"subtitle":"audio"} items={subtitle?captions:sounds} disabled={disabled}
           onSelect={row=>add(row,null,role)} onFile={file=>add(null,file,role)}/>
-        {track&&<div className="cf-track-settings">
+        {!subtitle&&<AudioSegments film={film} role={role} edit={edit} disabled={disabled} durationMs={durationMs}
+          addPicker={id=><AddMedia label={"替换"+label} kind="audio" items={sounds} disabled={disabled}
+            onSelect={row=>add(row,null,role,id)} onFile={file=>add(null,file,role,id)}/>}/>}
+        {track&&subtitle&&<div className="cf-track-settings">
           <label>开始（秒）<input aria-label={label+"开始（秒）"} key={track.offsetMs} type="number" min={0} max={179} step="0.1" defaultValue={seconds(track.offsetMs)} disabled={disabled}
             onBlur={e=>{const offsetMs=Math.round(Number(e.target.value)*1000);if(offsetMs!==track.offsetMs)edit(p=>setFilmTrack(p,role,{offsetMs}));}}/></label>
-          {!subtitle&&<label>音量（%）<input aria-label={label+"音量（%）"} key={track.gain} type="number" min={0} max={100} defaultValue={track.gain} disabled={disabled}
-            onBlur={e=>{const gain=Number(e.target.value);if(gain!==track.gain)edit(p=>setFilmTrack(p,role,{gain}));}}/></label>}
         </div>}
+        {subtitle&&track&&<CaptionEditor key={track.source.id} track={track} scope={scope} edit={edit} disabled={disabled}/>}
       </section>;
     })}</div>
     {work&&<div className="cf-feedback" role="status">{progress?`${progress.title} · ${Math.floor(100*progress.at/progress.total)}%`:

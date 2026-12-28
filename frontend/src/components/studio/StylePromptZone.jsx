@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, Check, Copy, ImagePlus, Palette, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import styles from '../../lib/stylePromptsCatalog.json';
 import { deletePersonalStylePrompt, personalStylePrompts, savePersonalStylePrompt } from '../../lib/personalStylePrompts';
+import MaterialZone from './MaterialZone';
 import PersonalStyleForm from './PersonalStyleForm';
 
 function StylePromptEditor({ style, onUsePrompt, onSavePrompt, onCopyStyle, busy }) {
@@ -101,8 +102,8 @@ export default function StylePromptZone({ identity, onUsePrompt }) {
     } catch (error) { setNotice(error.message); }
     finally { setBusy(false); }
   }
-  return <section className="style-prompt-zone" aria-labelledby="style-prompt-zone-title">
-    <header className="studio-section-heading"><div><Palette size={20} /><h2 id="style-prompt-zone-title">风格化提示词专区</h2></div><span>{styles.length} 内置 · {personal.length} 我的</span></header>
+  return <MaterialZone zone="style-prompt-zone" owner={identity} icon={Palette} title="风格化提示词专区"
+    count={<>{styles.length} 内置 · {personal.length} 我的</>}>
     <div className="style-prompt-manage"><button type="button" className="studio-secondary" disabled={loading || busy || Boolean(loadError)} onClick={() => { setForm({ initial: null }); setNotice(''); }}><Plus size={16} />新建我的风格</button>{own && <><button type="button" className="studio-secondary" disabled={busy} onClick={() => { setForm({ initial: selected }); setNotice(''); }}><Pencil size={15} />编辑我的风格</button><button type="button" className="companion-delete" disabled={busy} onClick={remove}><Trash2 size={15} />删除我的风格</button></>}</div>
     <p className="companion-note style-prompt-storage-note">个人风格及示例图仅保存在当前浏览器，按账户分别显示；游客使用本浏览器的游客空间。仅自己的风格可修改或删除，内置风格可另存为个人版本。</p>
     {loadError && <p className="style-prompt-load-error" role="alert">{loadError}<button type="button" className="studio-secondary" onClick={() => setRevision(value => value + 1)}>重新读取个人风格</button></p>}
@@ -113,5 +114,5 @@ export default function StylePromptZone({ identity, onUsePrompt }) {
       <div className="style-prompt-paging"><button type="button" aria-label="上一个提示词风格" disabled={index === 0 || busy} onClick={() => select(choices[index - 1].id)}><ArrowLeft size={16} /></button><span>{index + 1} / {choices.length}</span><button type="button" aria-label="下一个提示词风格" disabled={index === choices.length - 1 || busy} onClick={() => select(choices[index + 1].id)}><ArrowRight size={16} /></button></div>
     </div>
     <StylePromptEditor key={`${selected.id}-${selected.updatedAt || ''}`} style={selected} onUsePrompt={onUsePrompt} busy={busy || loading || Boolean(loadError)} onSavePrompt={save} onCopyStyle={style => { setForm({ initial: { ...style, id: undefined, image: null } }); setNotice(''); }} />
-  </section>;
+  </MaterialZone>;
 }

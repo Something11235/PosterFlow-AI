@@ -28,10 +28,22 @@
   border-color: transparent; color: var(--ic-soft); background: none; min-width: 40px; padding: 0 7px;
 }
 .ic-body { overflow-y: auto; overscroll-behavior: contain; padding: 14px 22px 20px; }
-.ic-caption { margin-bottom: 9px; font-weight: 500; }
+.ic-caption { margin-bottom: 9px; font-weight: 500; flex-wrap: wrap; row-gap: 4px; }
 .ic-caption > span { color: var(--ic-soft); font-size: 13px; font-weight: 400; }
 .ic-dialog textarea { display: block; width: 100%; min-height: 68px; max-height: 140px; resize: vertical; padding: 10px 12px; background: #0a111d; border: 1px solid #34455c; border-radius: 9px; }
-.ic-settings { flex-wrap: wrap; gap: 8px; margin: 9px 0 18px; }
+.ic-refs { display: grid; gap: 6px; margin-top: 10px; }
+.ic-ref-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.ic-ref-controls button { min-height: 34px; font-size: 13px; }
+.ic-ref-controls svg { color: var(--ic-blue); }
+.ic-dialog .ic-clear { margin-left: auto; padding-inline: 7px; background: transparent; border-color: transparent; color: var(--ic-blue); }
+.ic-thumbs { display: grid; grid-template-columns: repeat(auto-fill,minmax(72px,1fr)); gap: 8px; }
+.ic-thumbs > div { position: relative; min-width: 0; }
+.ic-ref-controls small { flex: 1; min-width: 125px; }
+.ic-dialog .ic-thumbs button:first-child { width: 100%; padding: 0; overflow: hidden; }
+.ic-thumbs img { height: 72px; }
+.ic-thumbs button > span { position: absolute; bottom: 4px; left: 4px; padding: 0 5px; border-radius: 4px; font-size: 12px; color: white; background: #060d1ccd; }
+.ic-dialog .ic-thumbs button:last-child { position: absolute; right: 2px; top: 2px; min-height: 32px; width: 32px; padding: 0; border-color: #ffffff35; background: #060d1cce; color: white; }
+.ic-settings { flex-wrap: wrap; gap: 8px; margin: 12px 0 18px; }
 .ic-settings select { min-height: 34px; font-size: 13px; padding: 0 8px; }
 .ic-settings label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ic-soft); }
 .ic-picks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
@@ -77,6 +89,9 @@
 }
 @media (max-width: 740px) {
   .ic-dialog { width: 100vw; max-height: 96dvh; margin-bottom: 0; border-radius: 15px 15px 0 0; border-bottom: 0; }
+  .ic-ref-controls { gap: 4px 6px; }
+  .ic-ref-controls small { min-width: 0; text-wrap: balance; }
+  .ic-dialog .ic-thumbs button:last-child { width: 36px; min-height: 36px; }
   .ic-dialog button, .ic-settings select { min-height: 42px; }
   .ic-head { padding: 6px 10px 6px 15px; }
   .ic-title { font-size: 16px; }
@@ -119,10 +134,11 @@
   .ic-dialog :is(button, select, textarea) {
     background: var(--color-bg-tertiary); color: var(--color-text-primary); border-color: var(--color-border-default);
   }
-  :is(.ic-head > button, .ic-dialog .ic-favorite, .ic-zoom button, .ic-result-actions button) {
+  :is(.ic-head > button, .ic-dialog .ic-favorite, .ic-zoom button, .ic-result-actions button, .ic-dialog .ic-clear) {
     background: transparent; color: var(--ic-soft); border-color: transparent;
   }
   :is(.ic-dialog .ic-warn, .ic-dialog .ic-favorite[aria-pressed=true]) { color: var(--color-gold); }
+  .ic-dialog .ic-thumbs button:last-child { background: #ffffffed; color: var(--color-text-primary); border-color: var(--ic-line); }
   :is(.ic-pick[aria-pressed=true], .ic-switch button[aria-pressed=true]) {
     background: var(--color-accent-dim); color: var(--color-text-primary); border-color: var(--ic-blue);
   }

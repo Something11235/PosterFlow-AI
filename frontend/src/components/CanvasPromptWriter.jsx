@@ -15,7 +15,7 @@ export default function CanvasPromptWriter({ nodeId, project, quote, configured,
   const [action, setAction] = useState(node?.text?.trim() ? "polish" : "draft");
   const [context, setContext] = useState("");
   const text = node?.text || "";
-  const candidate = project.textProposal?.input.nodeId === nodeId ? project.textProposal : null;
+  const candidate = !project.textProposal?.input.scopedEdit && project.textProposal?.input.nodeId === nodeId ? project.textProposal : null;
   const receipt = candidate && canvasTextReceipt(candidate);
   const busy = Boolean(project.textRequest || project.textProposal);
   const changed = candidate && candidate.input.text !== text;

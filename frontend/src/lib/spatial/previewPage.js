@@ -48,7 +48,10 @@ function connectFrame(offset,trial) {
         setTimeout(()=>send('keyup'),320);
       }
     }
-    setTimeout(()=>{
+    // A slow initial upload can leave a real 3D scene blank at the first
+    // sample. Recheck this frame only, without rerunning the user's script.
+    const delays=[250,500,750];
+    function observe(){
       const canvas=[...document.querySelectorAll('canvas')].find(c=>c.width && c.height && c.clientWidth && c.clientHeight);
       const dom=!!(document.body.innerText.trim() || document.querySelector('svg,img,video') ||
         Array.from(document.body.children).some(el=>el.tagName!=='CANVAS' && el.clientWidth && el.clientHeight));
@@ -61,8 +64,13 @@ function connectFrame(offset,trial) {
         const pixels=ctx.getImageData(0,0,32,18).data;
         contrast=pixels.some((v,i)=>Math.abs(v-pixels[i%4])>8);
       } catch { /* Some WebGL renderers discard the buffer after display. */ }
+      if(trial==='three' && !contrast && delays.length){
+        setTimeout(observe,delays.shift());
+        return;
+      }
       window.parent.postMessage({event:'pf-trial-done',canvas:!!canvas,contrast,dom},'*');
-    },750);
+    }
+    setTimeout(observe,750);
   });
 }
 
@@ -74,7 +82,7 @@ export async function previewPage(project,kind,trial=false) {
   // a fixed number of script lines in development and production.
   const head=header+'<script>('+connectFrame.toString()+')(';
   function prefix(extra='') {
-    const suffix=(trial?','+JSON.stringify(scene?'3d':'game'):'')+');</script>'+extra+'\n';
+    const suffix=(trial?','+JSON.stringify(three?'three':scene?'3d':'game'):'')+');</script>'+extra+'\n';
     const offset=(head+suffix).split(/\r\n?|\n/).length-1;
     return head+offset+suffix;
   }

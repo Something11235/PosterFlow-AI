@@ -1,0 +1,18 @@
+/* Only the workspace underlay is dotted. The drawing layer remains transparent. */
+:root {
+  --canvas-bed:#101925;
+  --canvas-dot:#39495b;
+}
+:root[data-backdrop="aurora"] {
+  --canvas-bed:#0c1b36;
+  --canvas-dot:#334e71;
+}
+:root[data-theme="light"] {
+  --canvas-bed:#edf3fa;
+  --canvas-dot:#b5c7de;
+}
+.cc-graph .cc-board, .iw-infinite-grid {
+  background-color:var(--canvas-bed);
+  background-image:radial-gradient(circle at 1px 1px,var(--canvas-dot) .75px,transparent 1px);
+  background-size:18px 18px;
+}

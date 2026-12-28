@@ -6,7 +6,7 @@ import {
 const sampleRate = 48000;
 const audioOptions = { numberOfChannels: 2, sampleRate, bitrate: 192000 };
 
-async function encoding(options, hasSound) {
+export async function encoding(options, hasSound) {
   if (await canEncodeVideo("avc", options)) {
     if (hasSound && !await canEncodeAudio("aac", audioOptions)) {
       // Some Chromium builds expose H.264 but ship without an AAC encoder.

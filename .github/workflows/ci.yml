@@ -15,7 +15,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            scripts/sql-regression/package-lock.json
 
       - name: Install frontend dependencies
         working-directory: frontend
@@ -45,8 +47,14 @@ jobs:
       - name: Compile Python sources
         run: python -m compileall -q backend legacy
 
-      - name: Test history retention
+      - name: Test backend and model catalog contracts
         run: python -m unittest discover -s tests -p "test_*.py"
+
+      - name: Test SQL migrations and billing with in-memory fixtures
+        working-directory: scripts/sql-regression
+        run: |
+          npm ci --ignore-scripts
+          node check.mjs
 
       - name: Reject API-key-looking secrets
         shell: bash

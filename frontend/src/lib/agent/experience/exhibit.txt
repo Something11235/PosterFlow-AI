@@ -1,0 +1,104 @@
+// A local product study. All dimensions are illustrative, never inferred measurements.
+const brand=__BRAND__;
+scene.background=new THREE.Color(0x0e1a2d);
+scene.fog=new THREE.Fog(0x0e1a2d,10,24);
+camera.position.set(0,1,7.2);
+function fitLens(){
+  camera.fov=Math.min(78,Math.max(38,32/Math.max(.35,innerWidth/innerHeight)));
+  camera.updateProjectionMatrix();
+}
+fitLens();
+addEventListener("resize",fitLens);
+camera.updateProjectionMatrix();
+controls.enablePan=false;
+controls.target.set(0,.12,0);
+controls.minDistance=3.8;
+controls.maxDistance=12;
+controls.maxPolarAngle=1.75;
+const display=new THREE.Group();
+scene.add(display);
+const metal=(color,roughness=.32,metalness=.54)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+const trim=metal(0xafcfe0,.24,.78);
+const body=metal(brand.color,.28,.53);
+const cushion=metal(0x132239,.77,.08);
+const slate=metal(0x193352,.52,.28);
+const mint=new THREE.MeshStandardMaterial({color:0x6cf4ea,emissive:0x38b3b0,emissiveIntensity:.6});
+function add(parent,geometry,material,x=0,y=0,z=0){
+  const mesh=new THREE.Mesh(geometry,material);
+  mesh.position.set(x,y,z);parent.add(mesh);return mesh;
+}
+const plate=add(scene,new THREE.CylinderGeometry(1.86,1.96,.22,112),slate,0,-1.45);
+add(scene,new THREE.TorusGeometry(1.831,.012,8,112),mint,0,-1.33).rotation.x=Math.PI/2;
+add(scene,new THREE.CylinderGeometry(1.6,1.7,.43,112),cushion,0,-1.73);
+const backlight=new THREE.DirectionalLight(0x93d7ff,3.3);
+backlight.position.set(-3,2,-4);scene.add(backlight);
+const rim=new THREE.PointLight(0x6fe9eb,20,10);
+rim.position.set(-2.2,2,1.4);scene.add(rim);
+
+const front=new THREE.TextureLoader().load(brand.image);
+front.colorSpace=THREE.SRGBColorSpace;
+const artwork=new THREE.MeshBasicMaterial({map:front,transparent:true,alphaTest:.035,side:THREE.DoubleSide});
+if(brand.subject==="headphones"){
+  // Elliptical cups, separate cushions, a two-layer curved band and pivot pins.
+  for(let layer=0;layer<2;layer++){
+    const path=[];
+    for(let i=0;i<=46;i++){
+      const a=(i/46)*Math.PI;
+      path.push(new THREE.Vector3(-1.16*Math.cos(a),.12+(1.27+layer*.102)*Math.sin(a),0));
+    }
+    const band=add(display,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(path),64,layer?.049:.095,18,false),layer?body:cushion);
+    band.scale.z=layer?3.84:1.97;
+  }
+  for(const side of [-1,1]){
+    const cup=new THREE.Group();
+    cup.position.set(side*1.01,-.46,0);cup.rotation.z=-side*.24;display.add(cup);
+    const ring=(r,l,x,material)=>{
+      const mesh=add(cup,new THREE.CylinderGeometry(r,r,l,72),material,side*x);
+      mesh.rotation.z=Math.PI/2;mesh.scale.x=1.23;
+      return mesh;
+    };
+    ring(.54,.34,0,body);ring(.513,.06,.19,trim);ring(.474,.046,.24,cushion);
+    ring(.435,.02,.267,body);ring(.446,.058,-.17,slate);
+    add(cup,new THREE.CylinderGeometry(.066,.095,.58,32),trim,side*.064,.67);
+    const pad=add(cup,new THREE.TorusGeometry(.373,.146,24,72),cushion,-side*.31);
+    pad.rotation.y=Math.PI/2;pad.scale.y=1.24;
+    add(cup,new THREE.SphereGeometry(.062,24,16),mint,side*.286,.008,.25);
+    const label=add(cup,new THREE.PlaneGeometry(.63,.63),artwork,side*.287);
+    label.rotation.y=side*Math.PI/2;
+  }
+}else if(brand.subject==="bottle"){
+  const profile=[[0,-1.14],[.59,-1.14],[.65,-1.05],[.65,.54],[.58,.69],[.33,.83],[.32,1.02],[0,1.02]];
+  add(display,new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),96),body);
+  add(display,new THREE.CylinderGeometry(.36,.36,.48,80),trim,0,1.22);
+  add(display,new THREE.PlaneGeometry(1.08,1.08),artwork,0,-.25,.66);
+}else{
+  // A solid, double-sided display holding the supplied artwork at its real aspect.
+  const contour=new THREE.Shape();
+  contour.moveTo(-1.08,-1.38);contour.lineTo(1.08,-1.38);
+  contour.quadraticCurveTo(1.24,-1.38,1.24,-1.22);contour.lineTo(1.24,1.22);
+  contour.quadraticCurveTo(1.24,1.38,1.08,1.38);contour.lineTo(-1.08,1.38);
+  contour.quadraticCurveTo(-1.24,1.38,-1.24,1.22);contour.lineTo(-1.24,-1.22);
+  contour.quadraticCurveTo(-1.24,-1.38,-1.08,-1.38);
+  add(display,new THREE.ExtrudeGeometry(contour,{depth:.105,bevelSegments:8,bevelThickness:.04,bevelSize:.028}),body,0,.13,-.05);
+  for(const side of [-1,1]){
+    const art=add(display,new THREE.PlaneGeometry(2.27,2.27),artwork,0,.14,side*.11);
+    if(side<0)art.rotation.y=Math.PI;
+  }
+}
+display.rotation.y=-.48;
+let spinning=!matchMedia("(prefers-reduced-motion: reduce)").matches;
+const bar=document.createElement("div");
+bar.style.cssText="position:fixed;inset:14px 16px auto;display:flex;align-items:center;gap:10px;font:600 15px system-ui;color:#e6f6ff;pointer-events:none";
+const heading=document.createElement("span");heading.textContent=brand.name;
+heading.style.cssText="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+bar.append(heading);
+function button(label,fn){
+  const b=document.createElement("button");b.textContent=label;
+  b.style.cssText="background:#1e3652;color:white;border:1px solid #405c75;padding:10px 12px;border-radius:15px;cursor:pointer;pointer-events:auto";
+  b.onclick=fn;bar.append(b);return b;
+}
+const spin=button(spinning?"暂停旋转":"自动旋转",()=>{spinning=!spinning;spin.textContent=spinning?"暂停旋转":"自动旋转";});
+button("复位",()=>{controls.reset();display.rotation.y=-.48;});
+document.body.append(bar);
+controls.addEventListener("start",()=>{spinning=false;spin.textContent="自动旋转";});
+animate((t,dt)=>{if(spinning)display.rotation.y+=dt*.38;});

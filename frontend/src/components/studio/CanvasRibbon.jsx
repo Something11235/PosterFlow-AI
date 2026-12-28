@@ -29,7 +29,7 @@ const projectFrame = ({ x, y }) => `matrix(0.91 -0.22 0.12 1 ${x} ${y})`;
 export default function CanvasRibbon() {
   const id = useId();
   const paint = name => `url(#${id}-${name})`;
-  return <svg className="studio-canvas-ribbon" viewBox="0 0 660 226" fill="none" aria-hidden="true" focusable="false">
+  return <svg className="studio-canvas-ribbon" viewBox="0 0 660 247" fill="none" aria-hidden="true" focusable="false">
     <defs>
       <linearGradient id={id + "-spectrum"} gradientUnits="userSpaceOnUse" x1="72" x2="620" y1="125" y2="89">
         <stop stopColor="#4b96c6" /><stop offset=".21" stopColor="#80fff0" /><stop offset=".41" stopColor="#64a8ff" />
@@ -63,7 +63,7 @@ export default function CanvasRibbon() {
       <path d="M20.5 162.5h11m-5.5 0v8m-3 0h6" />
     </g>
 
-    {frames.map(frame => <g key={frame.label} transform={projectFrame(frame)} stroke={frame.color}>
+    {frames.map(frame => <g className="studio-canvas-frame" key={frame.label} transform={projectFrame(frame)} stroke={frame.color}>
       <rect x="-4" y="4" width={frame.width} height={frame.height} rx="5" strokeOpacity=".19" fill="#111b2a" />
       <rect width={frame.width} height={frame.height} rx="5" strokeOpacity=".57" fill={frame.color} fillOpacity=".065" />
       <path d={`M0 12h${frame.width} M0 ${frame.height-9}h${frame.width}`} strokeOpacity=".24" />
@@ -78,16 +78,15 @@ export default function CanvasRibbon() {
       <path d={threads[30]} stroke={paint("spectrum")} strokeWidth="1.65" />
       <g mask={paint("thread-mask")} fill={paint("glint")}>
         <rect className="studio-canvas-glint" width="158" height="190" />
-        <rect className="studio-canvas-glint studio-canvas-glint-replay" width="158" height="190" />
       </g>
     </g>
 
     {frames.map(({ x, y, height, width, label, color }) => <g key={label}>
-      <g transform={projectFrame({ x, y })} stroke={color}>
+      <g className="studio-canvas-frame" transform={projectFrame({ x, y })} stroke={color}>
         <path d={`M${width-14} 0h9q5 0 5 5v10 M0 ${height-14}v9q0 5 5 5h9`} strokeWidth="1.8" />
       </g>
       <circle cx={x + width / 2} cy="195" r="2.4" fill={color} />
-      <text x={x + width / 2} y="215" textAnchor="middle" className="studio-canvas-stage-label">{label}</text>
+      <text x={x + width / 2} y="234" textAnchor="middle" className="studio-canvas-stage-label">{label}</text>
     </g>)}
     <path d="M619 105h18m-4-4 4 4-4 4" stroke="#e8ccb5" strokeWidth="1.1" />
     <path d="M179 195H351m19 0h161" stroke="#68768a" strokeOpacity=".6" strokeDasharray="2 5" />

@@ -1,6 +1,7 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Megaphone, X } from "lucide-react";
 import { claimGuestPopupReceipt, hasPopupReceipt, POPUP_RECEIPT_PREFIX, rememberPopupReceipt } from "../lib/popupReceipts";
+import { guideBusy, watchGuide } from "../lib/guideActivity.js";
 import { UsageNoticeReady } from "../lib/usageNotice";
 import AnnouncementBody from "./AnnouncementBody";
 
@@ -44,6 +45,7 @@ function PopupDialog({ announcement, onAcknowledge, onDismiss }) {
 
 export default function PopupAnnouncements({ userId, authHeaders }) {
   const noticeReady = useContext(UsageNoticeReady);
+  const guiding = useSyncExternalStore(watchGuide, guideBusy, guideBusy);
   const [pending, setPending] = useState([]);
   const [dismissed, setDismissed] = useState(false);
 
@@ -103,7 +105,7 @@ export default function PopupAnnouncements({ userId, authHeaders }) {
     return () => clearTimeout(timer);
   }, [current, dismissed]);
 
-  if (!noticeReady || !current || dismissed) return null;
+  if (!noticeReady || !current || dismissed || guiding) return null;
   function acknowledge() {
     rememberPopupReceipt(userId, current.id);
     setPending(items => items.filter(item => item.id !== current.id));

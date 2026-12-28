@@ -1,6 +1,8 @@
+import RecentCreations from "./RecentCreations";
+import {visitArea} from "../../lib/recentCreations.js";
 import HomeWorkbench from "./HomeWorkbench";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUpRight, ChevronRight, Download, FileText, Image, Layers3, Music2, Presentation, Search, Video } from "lucide-react";
+import { AudioLines, ArrowUpRight, BrainCircuit, ChevronRight, Download, FileText, Image, Layers3, Music2, Search, Video } from "lucide-react";
 import StudioPromo from "./StudioPromo";
 import StudioArt from "./StudioArt";
 import "./studio-home.css";
@@ -8,6 +10,7 @@ import harborCover from "../../lib/spatial/covers/beacon.webp";
 import valleyCover from "../../lib/spatial/covers/valley.webp";
 import { useActiveSource, usePendingStudio } from "../../lib/taskCenter";
 import WorkspaceTopbar from "./WorkspaceTopbar";
+import AgentFeature from "./AgentFeature";
 import CreationCanvasFeature from "./CreationCanvasFeature";
 import communityPrint from "./community-print.svg";
 import { PwaFullscreenButton } from "../PwaInstallDialog";
@@ -27,8 +30,8 @@ import { MODEL_CATALOG, STUDIO_AREAS } from "../../lib/studioCatalog";
 import { requestPpt } from "../../lib/pptProject";
 
 const ICONS = { image: Image, video: Video, music: Music2, audio: AudioLines };
-const MODEL_FILTERS = [{ id: "all", short: "全部" }, ...STUDIO_AREAS, { id: "ppt", short: "PPT" }];
-const PPT_RATE_LABELS = { input: "普通输入", output: "输出", cache_read: "缓存读取", cache_write: "缓存写入", cache_write_1h: "1 小时缓存写入" };
+const MODEL_FILTERS = [{ id: "all", short: "全部" }, ...STUDIO_AREAS, { id: "llm", short: "LLM" }];
+const LLM_RATE_LABELS = { input: "普通输入", output: "输出", cache_read: "缓存读取", cache_write: "缓存写入", cache_write_1h: "1 小时缓存写入" };
 
 function HomeFeatureEntry({ area, onOpen, title, description, illustration, back, children }) {
   const id = `studio-${area}-entry`;
@@ -48,10 +51,10 @@ function HomeFeatureEntry({ area, onOpen, title, description, illustration, back
   </button>;
 }
 
-function PptModelCard({ model }) {
-  const rates = Object.entries(PPT_RATE_LABELS).filter(([key]) => Number.isFinite(model.credits_per_million?.[key]));
+function LlmModelCard({ model }) {
+  const rates = Object.entries(LLM_RATE_LABELS).filter(([key]) => Number.isFinite(model.credits_per_million?.[key]));
   return <article className="studio-model-card">
-    <div><span className="studio-model-icon text-accent"><Presentation size={21} /></span><small>一键 PPT</small></div>
+    <div><span className="studio-model-icon text-accent"><BrainCircuit size={21} /></span><small>LLM</small></div>
     <h2>{model.name}</h2><code>{model.id}</code>
     <footer><div className="w-full">
       {rates.length ? <><strong className="text-xs font-medium text-text-secondary">每百万 Token 所需积分</strong>
@@ -66,11 +69,13 @@ const TavernWorkspace = lazy(() => import("../tavern/TavernWorkspace"));
 const CreationCanvasWorkspace = lazy(() => import("../CreationCanvasWorkspace"));
 const SceneStudio = lazy(() => import("../spatial/Studio"));
 const GameStudio = lazy(() => import("../spatial/GameStudio"));
+const AgentReturn = lazy(() => import("../agent/AgentReturn.jsx"));
+const AgentWorkspace = lazy(() => import("../agent/AgentWorkspace.jsx"));
 const ChatWorkspace = lazy(() => import("../ChatWorkspace"));
 const PptWorkspace = lazy(() => import("../ppt/PptWorkspace"));
 const CommunitySquare = lazy(() => import("../community/CommunitySquare"));
 const openUsageNotice = () => window.open("/legal/", "_blank", "noopener,noreferrer");
-const PAGE_TITLES = { chat: "AI 对话", home: "创作总览", community: "作品广场", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
+const PAGE_TITLES = { agent:"PosterFlow Agent", chat: "AI 对话", home: "创作总览", community: "作品广场", canvas: "AI 创作画布", ppt: "一键 PPT", video: "视频创作", music: "音乐创作", audio: "音频创作", materials: "创作素材", models: "模型一览", tavern: "AI 酒馆" };
 const PAGE_GROUPS = { community: "社区中心", materials: "资料与工具", models: "资料与工具" };
 export default function StudioWorkspace({ area, onAreaChange, topbarPreference, onStartImage, backgroundImport, onBackgroundImportHandled, username, identity, authHeaders, canvasGenerationContext, authReady, onGuideResourcesChange, session, account, accountLoading, onLogin, onAccountRefresh, musicHistoryRestore, videoHistoryRestore, onMediaDraft, presetLibrary, onImportCompanion, communityAccess, communityPublished, onCommunityPublishedShown, communityImport, onCommunityImportHandled, incoming, onImported, onSpatialLogin }) {
   const [runningStudios,setRunningStudios]=useState({});
@@ -114,7 +119,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
     requestPpt("config", undefined, undefined, undefined, controller.signal).then(config => {
       if (!Array.isArray(config.models)) throw new Error("Invalid PPT model catalog");
       if (!controller.signal.aborted) setPptModels(config.models.map(({ id, label, credits_per_million }) => ({
-        id, name: label, area: "ppt", credits_per_million,
+        id, name: label, area: "llm", credits_per_million,
       })));
     }).catch(() => {
       if (!controller.signal.aborted) { setPptModels(null); setPptRateError(true); }
@@ -123,10 +128,11 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
   }, [area, pptRateRetry]);
   const scrollRef = useRef(null);
   const navigate = next => onAreaChange(next);
+  useEffect(()=>{if(authReady)visitArea(identity,area);},[identity,area,authReady]);
   const {order} = useModelBadges();
   const models = orderModels([...MODEL_CATALOG, ...(pptModels || [])], order);
   const filteredModels = models.filter(model => (modelFilter === "all" || model.area === modelFilter) && `${model.name} ${model.id} ${model.maker || ""} ${model.area}`.toLowerCase().includes(modelSearch.trim().toLowerCase()));
-  const showPptStatus = (modelFilter === "all" || modelFilter === "ppt") && pptModels === null;
+  const showPptStatus = (modelFilter === "all" || modelFilter === "llm") && pptModels === null;
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0, behavior: "instant" });
@@ -153,8 +159,10 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
     if (kind === "music" && text) setMusic({ ...defaultSuno(), prompt: text });
     onAreaChange(kind);
   }
+  const editing=authReady&&area!=="agent"&&new URLSearchParams(location.search).get("refine");
   return <div className="studio-workspace" data-studio-area={area}>
-    {area !== "3d" && area !== "game" && area !== "chat" && area !== "tavern" && area !== "canvas" && area !== "community" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
+    {editing&&<Suspense fallback={null}><AgentReturn key={identity+editing} owner={identity} area={area} token={editing}/></Suspense>}
+    {area !== "agent" && area !== "3d" && area !== "game" && area !== "chat" && area !== "tavern" && area !== "canvas" && area !== "community" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
       <div><span className="studio-breadcrumb">{PAGE_GROUPS[area] || "工作空间"}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
       {area === "home" && <a className="studio-github-support" href="https://github.com/Something11235/PosterFlow-AI" target="_blank" rel="noopener noreferrer"><span>AI全功能生成工作台已完全开源至GitHub，如果帮到了你，请点一颗小小的Star，这对我们意义重大</span><ArrowUpRight size={16} aria-hidden="true" /></a>}
       <div>
@@ -174,8 +182,12 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
             <p className="studio-intro-copy">{username ? `${username}，欢迎回来。` : "欢迎来到你的创作空间。"}从一段文字出发，探索图像、音乐、视频、音频与角色故事。</p>
           </div>
           <StudioPromo />
-          <CreationCanvasFeature onOpen={() => navigate("canvas")} />
+          <div className="studio-start-pair">
+            <AgentFeature onOpen={() => navigate("agent")} />
+            <CreationCanvasFeature onOpen={() => navigate("canvas")} />
+          </div>
         </section>
+        {authReady&&<RecentCreations key={identity} owner={identity} navigate={navigate}/>}
         <section className="studio-media-grid studio-creation-grid" aria-label="选择创作类型">
           {STUDIO_AREAS.map(({id, en, label, description}, index) => {
             const Icon = ICONS[id];
@@ -241,6 +253,10 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
             onLogin={onSpatialLogin} onAccountRefresh={onAccountRefresh}/>
         </Suspense>;
       })}
+      {area==="agent"&&authReady&&<Suspense fallback={<div className="studio-page" role="status">正在读取任务…</div>}>
+        <AgentWorkspace key={identity} admin={account?.is_admin} owner={identity} session={session} authHeaders={authHeaders}
+          context={{...canvasGenerationContext,videoPricing,videoConnection}} onAccountRefresh={onAccountRefresh} onLogin={onLogin}/>
+      </Suspense>}
       {(area === "chat" || chatVisited) && authReady && <div hidden={area !== "chat"}>
         <Suspense fallback={<div className="studio-page" role="status">正在打开 AI 对话…</div>}>
           <ChatWorkspace admin={account?.is_admin} key={identity} owner={identity} signedIn={Boolean(session?.user?.id)} authHeaders={authHeaders}
@@ -270,22 +286,22 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
           session={session} account={account} accountLoading={accountLoading} onLogin={onLogin} onAccountRefresh={onAccountRefresh} />
       </Suspense>}
 
-      {area === "materials" && <CreativeMaterials identity={identity} presetLibrary={presetLibrary} onImportCompanion={onImportCompanion} onUseStylePrompt={onStartImage} />}
+      {area === "materials" && <CreativeMaterials key={identity} identity={identity} presetLibrary={presetLibrary} onImportCompanion={onImportCompanion} onUseStylePrompt={onStartImage} />}
       {area === "community" && <Suspense fallback={<div className="studio-page" role="status">正在打开作品广场…</div>}>
         <CommunitySquare access={communityAccess} authHeaders={authHeaders} onLogin={onLogin} published={communityPublished} onPublishedShown={onCommunityPublishedShown}/>
       </Suspense>}
 
       {area === "models" && <div className="studio-page">
-        <div className="studio-page-title"><div><p className="studio-eyebrow">A CURATED STARTING POINT</p><h1>选对工具，让灵感更进一步。</h1><p>按创作类型查看图像、音乐、视频、音频与 PPT 模型及定价。</p></div><span className="studio-outline-badge">{models.length} 个模型 · 分阶段接入</span></div>
+        <div className="studio-page-title"><div><p className="studio-eyebrow">A CURATED STARTING POINT</p><h1>选对工具，让灵感更进一步。</h1><p>按创作类型查看图像、音乐、视频、音频与 LLM 模型及定价。</p></div><span className="studio-outline-badge">{models.length} 个模型 · 分阶段接入</span></div>
         <div className="studio-model-toolbar"><div className="studio-model-filters">{MODEL_FILTERS.map(item => <button type="button" key={item.id} aria-pressed={modelFilter === item.id} onClick={() => setModelFilter(item.id)}>{item.short}</button>)}</div><label className="studio-model-search"><Search size={16} /><input aria-label="搜索候选模型" placeholder="搜索模型名称" value={modelSearch} onChange={event => setModelSearch(event.target.value)} /></label></div>
         <div className="studio-model-grid">{filteredModels.map(model => {
-          if (model.area === "ppt") return <PptModelCard key={model.id} model={model} />;
+          if (model.area === "llm") return <LlmModelCard key={model.id} model={model} />;
           const Icon = ICONS[model.area];
           return <article className={`studio-model-card studio-tone-${model.area}`} key={model.id}>
             <div><span className="studio-model-icon"><Icon size={21} /></span><small>{STUDIO_AREAS.find(item => item.id === model.area).short} / {model.maker}</small></div><h2>{model.name}<ModelBadge model={model.id === "nano-banana-2.1" ? "gemini-nano-banana-2.1" : model.id}/></h2><p>{model.summary}</p><footer><span>{model.area === "image" ? <>{model.capability}<span className="mt-1 block leading-relaxed">{model.pricing}</span></> : model.area === "audio" ? model.pricing || "按实际费用结算 · 0.5 积分为一档" : model.area === "music" ? "音乐创作 · 2 积分 / 次" : model.available ? "按实际费用结算 · 0.5 积分为档 · 提交先预留" : "模型预览 · 规划接入"}</span></footer>
           </article>;
         })}</div>
-        {showPptStatus && <div className="studio-help" role="status">{pptRateError ? <>PPT 模型定价暂时无法读取。 <button type="button" className="studio-text-button" onClick={() => setPptRateRetry(value => value + 1)}>重试</button></> : "正在读取 PPT 模型定价…"}</div>}
+        {showPptStatus && <div className="studio-help" role="status">{pptRateError ? <>LLM 模型定价暂时无法读取。 <button type="button" className="studio-text-button" onClick={() => setPptRateRetry(value => value + 1)}>重试</button></> : "正在读取 LLM 模型定价…"}</div>}
         {!filteredModels.length && !showPptStatus && <div className="studio-empty-state"><Search size={28} /><h2>没有找到匹配的模型</h2><p>试试其他名称，或选择全部创作类型。</p><button type="button" className="studio-secondary" onClick={() => { setModelSearch(""); setModelFilter("all"); }}>清除筛选</button></div>}
         <p className="studio-help">现有图像工作区继续使用原图片服务配置。模型预览不会替换已配置模型。</p>
       </div>}

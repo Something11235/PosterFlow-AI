@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, AudioLines, Box, Gamepad2, Check, Copy, Download, FolderHeart, PencilLine, Presentation, Workflow } from "lucide-react";
+import { ArrowLeft, AudioLines, Box, Clapperboard, Sparkles, Gamepad2, Check, Copy, Download, FolderHeart, PencilLine, Presentation, Workflow } from "lucide-react";
 import { categories, statusFor } from "../lib/myWorks";
 import HistoryImagePreviews from "./HistoryImagePreviews";
 import { WorkPreview, sizeLabel } from "./LocalWorksPanel";
@@ -46,7 +46,7 @@ export default function WorkDetails({ row, now, owner, modalRoot, authHeaders, o
   const { draft, local, history, time, title, type, expires } = row;
   const [readError, setReadError] = useState(false);
   const state = readError ? {tone:"urgent",text:"本机原件不可用"} : statusFor(row, now);
-  const Icon = { canvas:Workflow, ppt:Presentation, "3d":Box, game:Gamepad2, audio:AudioLines }[type];
+  const Icon = { motion:Clapperboard, agent:Sparkles, canvas:Workflow, ppt:Presentation, "3d":Box, game:Gamepad2, audio:AudioLines }[type];
   return <article className="mw-detail" aria-label="作品详情">
     <div className="mw-detail-scroll">
       <button className="mw-back" onClick={onBack}><ArrowLeft size={17}/>返回列表</button>

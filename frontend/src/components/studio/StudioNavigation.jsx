@@ -5,6 +5,7 @@ import "./daylight.css";
 import { userCredits } from "../../lib/credits";
 import React, {useEffect,useLayoutEffect,useRef,useState} from "react";
 import PromptReferences from "../PromptReferences";
+import swift from "./posterflow-swift.svg";
 import { Aperture, ArrowUpRight, BookOpen, ChartNoAxesCombined, ChevronDown, ChevronRight, Download, ExternalLink, Gift, Globe2, Grid2X2, FolderHeart, House, Layers3, LayoutGrid, LibraryBig, ListChecks, PanelLeftClose, PanelLeftOpen, UserRound, Users, X } from "lucide-react";
 import { CREATION_LINKS, CREATION_SECTIONS, SHORTCUTS, restoreNavSections } from "./studioNavSections.js";
 import "./studio-mobile-navigation.css";
@@ -51,7 +52,7 @@ function MobileDock({ onOpenHistory, area, onAreaChange, accountName, session, a
   const dialog = useRef(null);
   const mobile = useRef(null);
   useEffect(() => {
-    mobile.current = window.matchMedia("(max-width: 767px)");
+    mobile.current = window.matchMedia("(max-width: 1023px)");
     const onResize = () => { if (!mobile.current.matches) dialog.current?.close(); };
     mobile.current.addEventListener("change", onResize);
     return () => mobile.current.removeEventListener("change", onResize);
@@ -93,7 +94,7 @@ function MobileDock({ onOpenHistory, area, onAreaChange, accountName, session, a
         {sheet === "mine" && <button type="button" className="studio-phone-profile" onClick={() => run(session ? onOpenAccount : onOpenAuth)}>
           <AccountAvatar/><span><strong>{accountName}</strong>{session && <small>平台积分 · {accountLoading ? "同步中…" : userCredits(account?.credits?.balance, account?.is_admin)}</small>}</span><ChevronRight size={17} />
         </button>}
-        <div className="studio-phone-links">{destinations.map(item => <button type="button" key={item.label} onClick={() => run(item.action)}>
+        <div className="studio-phone-links">{destinations.map(item => <button type="button" key={item.label} data-area={item.id} onClick={() => run(item.action)}>
           <item.icon size={19} aria-hidden="true" />{item.label}</button>)}</div>
         {sheet === "mine" && <>
           <PromptReferences /><TavernResources guideTarget={false} />
@@ -120,7 +121,7 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
   useEffect(() => {
     try { localStorage.setItem(SECTION_PREFERENCE, JSON.stringify(folded)); } catch {}
   }, [folded]);
-  const noTopbar = ["chat", "canvas", "tavern", "community", "3d", "game"].includes(area);
+  const noTopbar = ["agent", "chat", "canvas", "tavern", "community", "3d", "game"].includes(area);
   const compactMobile = ["home", "canvas", "ppt", "3d", "game"].includes(area);
   const tavernResources = useRef(null);
   useLayoutEffect(() => {
@@ -152,7 +153,7 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
     requestAnimationFrame(() => tavernResources.current?.querySelector("summary")?.focus());
   }
   function areaButton(item) {
-    return <button type="button" key={item.id} title={collapsed ? item.label : undefined} aria-label={item.label}
+    return <button type="button" key={item.id} data-area={item.id} title={collapsed ? item.label : undefined} aria-label={item.label}
       aria-current={area === item.id ? "page" : undefined} onClick={() => onAreaChange(item.id)}>
       <item.icon size={18} strokeWidth={1.7} aria-hidden="true" /><span>{item.label}</span>
       {area === item.id && <span className="studio-nav-dot" />}
@@ -160,11 +161,11 @@ export default function StudioNavigation({ area, guideResourcesOpen, onAreaChang
   }
   return (
     <aside ref={sidebar} className={`studio-nav studio-with-mobile-dock${collapsed?' is-collapsed':''}${compactMobile ? ' has-compact-tools' : ''}${guideResourcesOpen ? ' showing-resource-guide' : ''}`}>
-      <div className="studio-brand"><span className="studio-brand-mark"><Aperture size={26} strokeWidth={1.4} /></span><div><strong>PosterFlow<span>AI</span></strong><small>THE CREATIVE STUDIO</small></div></div>
-      {area === "home" && <button type="button" className="studio-phone-install studio-phone-home-install" onClick={openInstall}><Download size={16} />添加到桌面</button>}
+      <div className="studio-brand"><span className="studio-brand-mark"><img src={swift} alt="" width="39" height="39"/></span><div><strong>PosterFlow<span>AI</span></strong><small>THE CREATIVE STUDIO</small></div></div>
+      {area === "home" && <button type="button" className="studio-phone-install studio-phone-home-install" aria-label="添加到桌面" title="添加到桌面" onClick={openInstall}><Download size={16} />添加到桌面</button>}
       <div className="studio-nav-divider">
         {noTopbar && <TaskButton/>}
-        <ThemeButton />
+        <ThemeButton/>
         <button type="button" className="studio-nav-toggle" onClick={() => setCollapsed(value => !value)}
           aria-label={collapsed ? '展开侧栏' : '折叠侧栏'} title={collapsed ? '展开侧栏' : '折叠侧栏'}
           aria-expanded={!collapsed} aria-controls="studio-shortcuts-navigation studio-primary-navigation studio-applications-navigation studio-community-navigation studio-secondary-navigation">

@@ -676,7 +676,10 @@ function ReferencePreview({ preview, closeButtonRef, onClose }) {
   );
 }
 
+import {remapNumbers,numberProblem} from "../lib/namedReferences.js";
+import {fileLink} from "../lib/personalAssets.js";
 export default function FabricCanvasWorkspace({
+  owner,
   galleryImages,
   pendingImport,
   onImportHandled,
@@ -784,7 +787,7 @@ export default function FabricCanvasWorkspace({
     const editor = new WorkspaceCanvas(canvasElementRef.current, {
       width: Math.max(320, host.clientWidth),
       height: Math.max(420, host.clientHeight),
-      backgroundColor: "#111821",
+      backgroundColor: "",
       preserveObjectStacking: true,
       selection: true,
       stopContextMenu: true,
@@ -842,11 +845,17 @@ export default function FabricCanvasWorkspace({
         persist(scene);
       }, 180);
     };
+    // Older local scenes stored the editor's solid background as if it were artwork.
+    const restoreDrawing = async (drawing, options) => {
+      await editor.loadFromJSON(drawing, undefined, options);
+      if (editor.backgroundColor === "#111821") editor.backgroundColor = "";
+    };
+
     const restoreScene = async (entry) => {
       if (!entry) return;
       restoringRef.current = true;
       editor.discardActiveObject();
-      await editor.loadFromJSON(entry.scene.canvas);
+      await restoreDrawing(entry.scene.canvas);
       if (entry.scene.viewportTransform?.length === 6) {
         editor.setViewportTransform(entry.scene.viewportTransform);
       }
@@ -1164,7 +1173,7 @@ export default function FabricCanvasWorkspace({
         if (disposed) return;
         if (stored?.canvas) {
           restoringRef.current = true;
-          await editor.loadFromJSON(stored.canvas, undefined, { signal: restoreController.signal });
+          await restoreDrawing(stored.canvas, { signal: restoreController.signal });
           if (disposed) return;
           if (stored.viewportTransform?.length === 6) editor.setViewportTransform(stored.viewportTransform);
           restoringRef.current = false;
@@ -1228,7 +1237,10 @@ export default function FabricCanvasWorkspace({
 
   const setPrimaryImage = (image) => {
     if (!canvas || isBusy) return;
+    const before=selectionSnapshot(canvas).images.map(i=>i.raw);
     canvas.setPrimaryImage(image.raw);
+    const after=selectionSnapshot(canvas).images.map(i=>i.raw);
+    setDrafts(prev=>({...prev,[workflow]:remapNumbers(prev[workflow]||"",before,after)}));
     setAiError(null);
   };
 
@@ -1242,7 +1254,9 @@ export default function FabricCanvasWorkspace({
         // Keep only one phone photo decoder active at a time.
         for (const file of files) {
           const image = await canvasImportFile(file);
-          objects.push(await createImageObject(image, { source: "local" }));
+          const object=await createImageObject(image,{source:"local"});
+          if(fileLink(file))object.posterflowAsset=fileLink(file);
+          objects.push(object);
         }
         if (canvas.disposed || canvas.destroyed) return [];
         // A web reference joins the selection after the main image and any earlier references.
@@ -1627,6 +1641,8 @@ export default function FabricCanvasWorkspace({
         };
       } else {
         endpoint = "/api/modify";
+        const problem=numberProblem(drafts[workflow],currentSelection.imageCount);
+        if(problem)throw new Error(problem);
         const { selectedImages, cleanReferences, annotationReference, maskBlob, selectionRegions } = await prepareRedrawReferences(currentSelection);
         const referenceEntries = cleanReferences.map((blob, index) => ({
           blob,
@@ -1919,7 +1935,7 @@ export default function FabricCanvasWorkspace({
         </div>
       )}
 
-      <div className="relative min-h-0 flex-1 overflow-hidden bg-[#111821]">
+      <div className="iw-infinite-grid relative min-h-0 flex-1 overflow-hidden">
         <div ref={canvasHostRef} className="absolute inset-0 overflow-hidden">
           <canvas ref={canvasElementRef} aria-label="可编辑无限画布" />
         </div>
@@ -1992,14 +2008,17 @@ export default function FabricCanvasWorkspace({
         )}
 
         {aiPanelOpen && (
-          <CanvasAiPanel
+          <CanvasAiPanel owner={owner}
             onWebImage={async file => {
               if (!canvasReady || isBusy) throw new Error("请等待画布准备完成。");
               const current = selectionSnapshot(canvas);
               if (current.imageCount + Number(Boolean(current.annotationCount)) >= modelReferenceLimit) {
                 throw new Error("参考图片已达当前模型上限，请先移除部分选择。");
               }
-              if (!(await addFiles([file], undefined, undefined, true)).length) throw new Error("参考图片未能加入画布。");
+              const [added]=await addFiles([file],undefined,undefined,true);
+              const index=selectionSnapshot(canvas).images.findIndex(i=>i.raw===added);
+              if(!added || index<0)throw new Error("参考图片未能加入画布选区。");
+              return index;
             }}
             imageModel={imageModel}
             mjSettings={mjSettings}
