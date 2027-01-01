@@ -63,7 +63,7 @@ class MinimaxH3Tests(unittest.TestCase):
             with self.assertRaises(v.VideoError):h.validate_references(refs)
 
     def test_estimate_and_actual_cost_formula_use_decimal_half_rounding(self):
-        for resolution,estimated,reserved in [('768p','6.5','10.5'),('2k','10.5','16.5')]:
+        for resolution,estimated,reserved in [('768p','6.5','8'),('2k','10.5','13')]:
             q=h.estimate(self.body(resolution=resolution),[])
             self.assertEqual(q['estimated'],Decimal(estimated));self.assertEqual(q['reserved'],Decimal(reserved))
             self.assertEqual(v.video_price(self.body(resolution=resolution),[]),Decimal(reserved))

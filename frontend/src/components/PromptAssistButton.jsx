@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Sparkles, X } from "lucide-react";
 import WebReference from "./WebReference";
 import { tokenBillingHint } from "../lib/textBilling";
-import { ASSIST_MODEL_NAME, canvasTextFailure, canvasTextReceipt, fetchCanvasText } from "../lib/creationCanvasText";
+import { ASSIST_MODEL_NAME, ASSIST_MEDIA_INPUT, canvasTextFailure, canvasTextReceipt, fetchCanvasText, prepareMediaAssist } from "../lib/creationCanvasText";
 import { PromptAssistSession, TavernPromptAssist, promptSkillNames } from "../lib/promptAssistSession";
 import "./promptAssist.css";
 
@@ -27,7 +27,7 @@ function AssistDialog({ close, children, title }) {
   </dialog>, document.body);
 }
 
-function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fieldLabel, disabled, session, tavern, tavernSessionId }) {
+function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, freePrompt, fieldLabel, disabled, session, tavern, tavernSessionId }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState("draft");
   const [context, setContext] = useState("");
@@ -40,8 +40,12 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
   const source = String(value ?? "");
   const selected = selection?.source === source && selection.end > selection.start ? selection : null;
   const part = selected ? source.slice(selected.start, selected.end) : source;
-  const capacity = Math.min(6000, (maxLength || Infinity) - (source.length - part.length));
-  const valid = part.length <= 6000 && capacity > 0 && (mode !== "complete" || part.length + 1 < capacity)
+  const media = freePrompt && !tavern && ["image", "video"].includes(purpose);
+  const inputLimit = media ? ASSIST_MEDIA_INPUT : 6000;
+  const capacity = media ? 6000 : Math.min(6000, (maxLength || Infinity) - (source.length - part.length));
+  const partLength = Array.from(part).length;
+  const contextLength = Array.from(context).length;
+  const valid = partLength <= inputLimit && contextLength <= inputLimit && capacity > 0 && (media || mode !== "complete" || part.length + 1 < capacity)
     && (part.trim() || (mode === "draft" && context.trim()));
   const skills = tavern ? [] : promptSkillNames(purpose);
   const modelLabel = tavern ? session.label : ASSIST_MODEL_NAME;
@@ -57,6 +61,7 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
         ...(tavern && {model:session.model, billingMode:session.billingMode, label:modelLabel, sessionId:tavernSessionId}),
         end: selected?.end ?? source.length, input: { action: mode, kind: purpose, text: part,
           context, fieldLabel, maxLength: capacity } };
+      if (!previous && media) active.input = prepareMediaAssist(active.input);
       setTask(active);
       const response = tavern ? await session.run(active, submit) : await fetchCanvasText(session.authHeaders, active, submit);
       if (response.status === "processing") {setMessage("任务处理中，可稍后查询。"); return;}
@@ -106,10 +111,11 @@ function FieldAssistant({ value = "", onApply, purpose = "text", maxLength, fiel
         {source && <label>当前内容<textarea rows={3} readOnly value={source} onSelect={event => { const el = event.currentTarget;
           if (!task) setSelection({source,start:el.selectionStart,end:el.selectionEnd});
         }}/></label>}
-        {source.length > 6000 && !selected && <small>请在原文里选中要处理的段落，每次最多 6000 字。</small>}
-        {selected && <small>仅修改选中的 {part.length} 字</small>}
-        <label>创作要求<textarea rows={2} maxLength={6000} disabled={Boolean(task)} value={context} onChange={e=>setContext(e.target.value)} placeholder="希望保留或完善哪些内容？"/></label>
-        <WebReference value={context} onChange={setContext} maxLength={6000} disabled={Boolean(task)}/>
+        {partLength > inputLimit && <small role="status">请在当前内容中选中要处理的段落，每次最多 {inputLimit} 字符。其他部分保持原样。</small>}
+        {selected && <small>仅修改选中的 {partLength} 个字符</small>}
+        <label>创作要求<textarea rows={2} disabled={Boolean(task)} value={context} onChange={e=>setContext(e.target.value)} placeholder="希望保留或完善哪些内容？"/></label>
+        {contextLength > inputLimit && <small role="status">创作要求超出单次处理上限 {contextLength - inputLimit} 个字符，请分段处理。</small>}
+        <WebReference value={context} onChange={setContext} disabled={Boolean(task)}/>
         {message && <p role="status">{message}</p>}
         <footer><small>{tavern && (task?.billingMode || session.billingMode) === "own_key" ? "由自带 API 服务商计费，不扣平台积分" : tokenBillingHint}</small>
           {tavern && task && !busy && <button type="button" onClick={reset} title="仅结束查询，原任务可能仍在计费">结束查询</button>}

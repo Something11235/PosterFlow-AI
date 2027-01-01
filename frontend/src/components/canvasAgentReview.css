@@ -1,0 +1,91 @@
+.cc-node-contents .cc-shot-hint {
+  padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-size:12px;line-height:18px;color:var(--pf-blue);font-weight:600;
+  background:color-mix(in srgb,var(--pf-bg) 88%,var(--pf-blue));
+}
+.cc-node-contents .cc-shot-hint+textarea {height:calc(100% - 30px);display:block}
+.cc-agent-steps {
+  --flow:color-mix(in srgb,var(--pf-bg) 95%,var(--pf-blue));
+  flex:none;display:flex;align-items:center;gap:10px;padding:6px 18px;
+  border-bottom:1px solid var(--pf-edge);background:var(--flow);font-size:13px;
+}
+.cc-ar-badge,.cc-ar-end,.cc-ar-actions,.cc-ar-amount,.cc-ar-kind,.cc-ar-cost,
+.cc-ar-dialog header,.cc-ar-dialog label,.cc-ar-frame {display:flex;align-items:center;gap:7px}
+.cc-ar-badge {color:var(--pf-blue);font-size:14px}
+.cc-ar-badge b,.cc-ar-copy b {font-weight:630}
+.cc-agent-steps>[role=status] {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cc-ar-end {margin-left:auto;flex-shrink:0}
+.cc-ar-end button {min-height:32px;padding:4px 10px}
+.cc-ar-end .cc-agent-review {color:var(--pf-blue);border-color:color-mix(in srgb,var(--pf-blue) 50%,var(--pf-edge));background:color-mix(in srgb,var(--pf-blue) 10%,var(--pf-bg))}
+.cc-agent-steps .cc-ar-dialog {
+  margin:auto;width:min(680px,calc(100vw - 24px));max-height:min(86dvh,820px);
+  padding:0;background:var(--pf-bg);border:1px solid var(--pf-edge);
+  box-shadow:0 26px 90px #05102547;border-radius:18px;overflow:hidden;
+}
+.cc-ar-dialog[open] {display:flex;flex-direction:column}
+.cc-ar-dialog::backdrop {background:#020919ae;backdrop-filter:blur(4px)}
+.cc-ar-dialog header {justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--pf-edge)}
+.cc-ar-dialog h2 {font-size:19px;line-height:1.5;font-weight:650}
+.cc-ar-dialog header button {padding:6px;border-color:transparent;background:none}
+.cc-ar-dialog ol {min-height:0;padding:0 22px;list-style:none;overflow:auto;overscroll-behavior:contain}
+.cc-ar-dialog li+li {border-top:1px solid var(--pf-edge)}
+.cc-ar-dialog summary {display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto auto;gap:12px;padding:14px 0;cursor:pointer}
+.cc-ar-dialog summary::-webkit-details-marker {display:none}
+.cc-ar-dialog summary:hover .cc-ar-copy b,.cc-ar-cost {color:var(--pf-blue)}
+.cc-ar-dialog details[open] summary>svg {transform:rotate(90deg)}
+.cc-ar-dialog details p {white-space:pre-wrap;padding:12px 15px;margin:0 0 12px;border-radius:10px;font-size:13px;background:var(--flow);line-height:1.75}
+.cc-ar-kind {align-self:start;color:var(--pf-blue);padding:8px;border-radius:10px;background:var(--flow)}
+.cc-ar-copy {display:grid;gap:2px}
+.cc-ar-copy>span,.cc-ar-frame,.cc-ar-dialog header span,.cc-ar-dialog footer p {font-size:12px;color:var(--pf-mute)}
+.cc-ar-frame {padding:11px 0}
+.cc-ar-cost {text-align:right;font-size:13px;font-variant-numeric:tabular-nums}
+.cc-ar-cost small {display:block;color:var(--pf-mute);font-size:11px}
+.cc-ar-dialog :is(.cc-ar-copy,details p) {overflow-wrap:anywhere}
+.cc-ar-dialog header,.cc-ar-dialog footer {flex:none}
+.cc-ar-dialog footer {border-top:1px solid var(--pf-edge);padding:16px 22px;max-height:45dvh;overflow:auto}
+.cc-ar-dialog p[role=alert] {font-size:14px;color:var(--pf-ink)}
+.cc-ar-amount {justify-content:space-between;flex-wrap:wrap;margin-bottom:4px}
+.cc-ar-amount strong {font-size:17px}
+.cc-ar-export {display:flex;align-items:center;gap:10px;margin-top:8px;color:var(--pf-mute);font-size:12px;line-height:1.55}
+.cc-ar-dialog .cc-ar-export button {flex:none;gap:6px;font-size:13px;color:var(--pf-blue);padding:6px 9px}
+.cc-ar-actions {margin-top:12px;justify-content:flex-end}
+.cc-ar-actions button {min-height:40px;padding:7px 16px}
+.cc-ar-dialog label {margin-top:7px;font-size:13px}
+.cc-ar-dialog input {min-height:16px;width:16px}
+.cc-ar-problem {padding:22px}
+@container canvas-workspace (max-width:560px){
+  .cc-agent-steps {gap:5px;padding:6px 9px;font-size:12px;flex-wrap:wrap}
+  .cc-ar-badge b,.cc-ar-end svg {display:none}
+  .cc-ar-end {gap:5px}
+  .cc-ar-end button {font-size:12px;min-height:38px;padding:4px 9px}
+  .cc-agent-steps>[role=status] {max-width:42%}
+}
+@media(max-width:540px){
+  .cc-ar-dialog header,.cc-ar-dialog footer {padding:12px 15px}
+  .cc-ar-dialog ol {padding:0 15px}
+  .cc-ar-dialog summary {grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+  .cc-ar-kind {display:none}
+  .cc-ar-dialog header span,.cc-ar-copy>span {line-height:1.6}
+  .cc-ar-dialog h2 {font-size:17px}
+  .cc-ar-actions button {flex:1;padding-inline:7px}
+}
+/* Use the extra reading space on large screens without displacing mobile controls. */
+@media(min-width:768px){
+  .cc-agent-steps .cc-ar-dialog {
+    width:min(736px,calc(100vw - 32px));max-height:min(90dvh,880px);
+    font-size:16px;line-height:1.55;
+  }
+  .cc-ar-dialog h2 {font-size:clamp(20px,2vw,22px)}
+  .cc-ar-copy {gap:3px}
+  .cc-ar-copy b {font-size:clamp(16px,1.5vw,17px)}
+  .cc-ar-cost {font-size:16px;font-weight:550}
+  .cc-ar-cost small {font-size:14px;font-weight:400}
+  .cc-ar-copy>span,.cc-ar-frame,.cc-ar-dialog header span,.cc-ar-dialog footer p,.cc-ar-export {font-size:14px}
+  .cc-ar-dialog details p,.cc-ar-dialog .cc-ar-export button,.cc-ar-dialog label {font-size:15px}
+  .cc-ar-amount strong {font-size:20px}
+  .cc-ar-dialog .cc-ar-actions button {min-height:44px;font-size:16px;padding:8px 16px}
+}
+@media(max-height:530px){
+  .cc-agent-steps .cc-ar-dialog {overflow:auto}
+  .cc-ar-dialog ol,.cc-ar-dialog footer {flex:none;max-height:none;overflow:visible}
+}

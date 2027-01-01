@@ -1,3 +1,4 @@
+import SectionTopbar from "../studio/SectionTopbar";
 import {useRecentProject} from "../../lib/recentCreations.js";
 import { useTaskSource } from '../../lib/taskCenter';
 import { projectTasks } from '../../lib/spatial/records';
@@ -7,6 +8,8 @@ import { ArrowUpRight, Box, Check, Download, FolderOpen, Gamepad2, Orbit, Pencil
 import {communityPostUrl, publishCommunityWork} from '../../lib/community';
 import {checkProject, kindLabel, thumbnail} from '../../lib/spatial/projects';
 import {Tool} from './Ui';
+import {useProjectDrop} from '../../lib/useProjectDrop.js';
+import {readProjectFile} from './readProjectFile.js';
 import {useProjects} from './useProjects';
 import {ProjectLibrary, RenameSheet, ExportSheet} from './ProjectSheets';
 import LiveStage from './LiveStage';
@@ -133,6 +136,26 @@ export default function Studio({kind,owner,incoming,onImported,onLogin,game,visi
     setTab('ai');
     setQueryId(action==='query' && entry.pending===row.id && !jobs.has(entry.id) ? row.id : null);
   },!!draft);
+  const blender=is3d && sheet==='blender' && assistant?.id===id;
+  useEffect(()=>{
+    if(sheet==='blender' && !blender)setSheet('');
+  },[sheet,blender]);
+  const dropSession=useRef(0);
+  useEffect(()=>()=>{dropSession.current++;},[id,owner,sheet,visible,locked]);
+  const {dragging,dropProps}=useProjectDrop({
+    disabled:!is3d || !visible || !ready || locked || !['','files','import','blender'].includes(sheet),
+    ignoreImages:true,
+    onError:message=>setNote({message,error:true,sheet}),
+    async onFile(file){
+      if(save==='error')throw new Error('当前项目未保存，请先导出备份。');
+      const session=dropSession.current;
+      const entry=await readProjectFile('3d',file);
+      if(session!==dropSession.current)return;
+      book.open(entry);
+      close();
+      notify('已导入场景。');
+    }
+  });
   if(!visible)return null;
   if(!draft)return <div role="status" className="pfsp-loading">正在打开本地项目…</div>;
   const restoring=draft.pending && !busy && owner!=='guest' && recovery.get(draft.pending)!=='manual';
@@ -226,9 +249,19 @@ export default function Studio({kind,owner,incoming,onImported,onLogin,game,visi
     setPreview(project);
     return true;
   }
-  return <section className={'pfsp pfsp-'+kind} aria-label={kindLabel[kind]}>
-    <header className="pfsp-header">
-      <div className="pfsp-title"><Icon size={21}/><h1>{kindLabel[kind]}</h1></div>
+  const dropNotice=dragging?<div className="pfsp-drop" role="status">
+    <strong>松开以导入场景</strong><span>JSON · Three.js · HTML</span>
+  </div>:note?.error && note.sheet===sheet?<div role="alert" className="pfsp-toast">{note.message}</div>:null;
+  return <section className={'pfsp pfsp-'+kind} aria-label={kindLabel[kind]} data-blender={blender||undefined} {...(is3d?dropProps:{})}>
+    {!sheet && dropNotice}
+    <SectionTopbar area={kind} className="pfsp-header">
+      {is3d?<div className="pfsp-workspaces" role="group" aria-label="3D 创作工作区">
+        <button type="button" aria-pressed={!blender} onClick={close}><Box size={17}/>网页建模</button>
+        <button type="button" className="pfsp-blender" aria-pressed={blender} onClick={()=>showBlender(id)}>
+          <Orbit size={17}/>Blender 建模</button>
+      </div>:<div className="pfsp-title"><Icon size={21}/><h1>{kindLabel[kind]}</h1></div>}
+      {blender?<><h1 className="pfsp-blender-heading">Blender AI 助手</h1>
+        <div className="pfsp-blender-account"><AccountEntry compact/></div></>:<>
       <div className="pfsp-segment pfsp-modes" role="group" aria-label="创作模式">
         {[true,false].map(value=><button key={String(value)} type="button" aria-pressed={freeWorkspace===value}
           onClick={()=>book.switchMode(value,generated)}>{value?'自由创作':'灵感 Demo'}
@@ -245,15 +278,15 @@ export default function Studio({kind,owner,incoming,onImported,onLogin,game,visi
         <span className="pfsp-save">{save==='saved'?<><Check size={14}/>已存本机</>:save==='saving'?'保存中…':''}</span>
         <button type="button" onClick={()=>setSheet('files')} aria-label="我的项目"><FolderOpen size={16}/>我的项目
           {activeCount>0 && <span className="pfsp-running-count" title={activeCount+' 个项目正在生成'}>{activeCount}</span>}</button>
-        {is3d && data.mode!=='html' && <button type="button" className="pfsp-blender" aria-haspopup="dialog" onClick={()=>showBlender(id)}>
-          <Orbit size={17}/>Blender AI 助手</button>}
         <button type="button" disabled={busy||restoring||empty||editingGame} onClick={()=>setSheet('export')}><Download size={16}/>导出</button>
         <button type="button" className="pfsp-main" disabled={busy||restoring||empty||editingGame} onClick={share}><Share2 size={16}/>分享到社区</button>
         <AccountEntry compact/>
       </div>
-    </header>
+      </>}
+    </SectionTopbar>
     {save==='error' && <div className="pfsp-warn" role="alert">{checkpoint?'阶段草稿未存入本机，请释放存储空间并保留此页面。':'本机保存失败，请导出工程再离开。'}</div>}
-    <div className="pfsp-body">
+    {/* Keep the web editor mounted, including unsaved code and the live GLB export API. */}
+    <div className="pfsp-body" inert={blender||undefined}>
       {job ? <Building key={id} kind={kind} draft={draft} job={job}/> :
         restoring ? <LiveStage key={id} kind={kind} draft={draft} source={draft.checkpoint || ''} phase={recovery.get(draft.pending)||'checking'}/> :
         free ? <FreeView key={editorKey} kind={kind} {...shared} busy={busy} resumable={checkpoint && !draft.pending} title={draft.title} demo={!freeWorkspace} autoRun={preview===data}
@@ -283,15 +316,15 @@ export default function Studio({kind,owner,incoming,onImported,onLogin,game,visi
         </div>
       </aside>
     </div>
-    {is3d && data.mode!=='html' && assistant?.id===id && <Suspense fallback={sheet==='blender' && <div role="status" className="pfsp-toast">正在打开助手…</div>}>
-      <BlenderAssistant key={id} draft={draft} owner={owner} api={api} open={sheet==='blender'} onClose={close}
+    {is3d && assistant?.id===id && <Suspense fallback={sheet==='blender' && <div role="status" className="pfsp-toast">正在打开助手…</div>}>
+      <BlenderAssistant key={id} dropNotice={dropNotice} draft={draft} owner={owner} api={api} open={blender}
         initial={assistant.initial} onLogin={initial=>{close();onLogin({...draft,blender:initial});}} {...service}/>
     </Suspense>}
-    {(sheet==='files'||sheet==='import') && <ProjectLibrary jobs={jobs} recovery={recovery} importOnly={sheet==='import'} kind={kind} book={book} notify={notify} onExample={generated} onClose={close}/>}
+    {(sheet==='files'||sheet==='import') && <ProjectLibrary dropNotice={dropNotice} jobs={jobs} recovery={recovery} importOnly={sheet==='import'} kind={kind} book={book} notify={notify} onExample={generated} onClose={close}/>}
     {sheet==='name' && <RenameSheet draft={draft} patch={book.patch} onClose={close}/>}
     {sheet==='draft' && inspect && <SceneDraft key={id} source={draft.checkpoint} draft={draft} book={book} notify={notify} onClose={close}/>}
     {sheet==='export' && <ExportSheet api={api} draft={draft} kind={kind} gameExports={game?.exports} onClose={close}/>}
     {sheet==='add' && <PartPicker onPick={add} onClose={close}/>}
-    {note && <div role="status" className="pfsp-toast">{note.message}</div>}
+    {note && !note.error && <div role="status" className="pfsp-toast">{note.message}</div>}
   </section>;
 }

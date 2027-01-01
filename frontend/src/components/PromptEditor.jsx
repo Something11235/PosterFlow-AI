@@ -8,7 +8,7 @@ import WebReference from "./WebReference";
 import React, { useMemo, useRef, useState } from "react";
 import ReferenceThumbnail from "./ReferenceThumbnail";
 import { Clipboard, FileImage, PenLine, Loader2, Paperclip, Plus, Sparkles, Trash2, Undo2, X } from "lucide-react";
-import { MAX_REFERENCE_IMAGES } from "../lib/provider";
+import { MAX_REFERENCE_IMAGES, imageSubmitPrice } from "../lib/provider";
 import { MAX_REFERENCE_FILE_BYTES } from "../lib/referenceImage";
 import { REFERENCE_FILE_ACCEPT, referenceFileKey } from "../lib/referenceSelection";
 
@@ -16,7 +16,7 @@ import MidjourneyControls from "./MidjourneyControls";
 import ImageModelSelect from "./ImageModelSelect";
 import ReferenceUploadProgress from "./ReferenceUploadProgress";
 import "./mobileWorkspaceControls.css";
-import { PROMPT_CHARACTER_LIMIT } from "../lib/imageInspiration";
+import { deliveryNotice, promptMeasure } from "../lib/promptDelivery.js";
 
 const NamedAssets=React.lazy(()=>import("./NamedAssets"));
 
@@ -26,6 +26,7 @@ export default function PromptEditor({
   imageReferenceCount = 0,
   imageResolution,
   imageOutputFormat,
+  imageCount,
   mjSettings, onMjSettingsChange,
   shareParameters,
   onImageModelChange,
@@ -61,18 +62,20 @@ export default function PromptEditor({
   const localRef = useRef(null);
   const promptRef = editorRef || localRef;
   const [mentionHint, setMentionHint] = useState("");
-  const charCount = Array.from(prompt.trim()).length;
-  const promptTooLong = charCount > PROMPT_CHARACTER_LIMIT;
+  const { count: charCount, extra } = promptMeasure(prompt);
+  const promptTooLong = extra > 0;
+  const negativeExtra = negativeSupported ? promptMeasure(negativePrompt).extra : 0;
   const referencesDisabled = referenceLimit === 0;
   const tooManyReferences = !referencesDisabled && referenceFiles.length > referenceLimit;
   const paused = usePlatformStatus(imageModel, billingMode) === "paused";
-  const generationDisabled = paused || preparingReferences || providerConfigured && (isGenerating || generationLimitReached || (!allowBlankPrompt && !prompt.trim()) || promptTooLong || tooManyReferences);
+  const price = billingMode === "platform" && imageSubmitPrice(imageModel, imageReferenceCount, imageResolution, imageOutputFormat, imageCount, mjSettings);
+  const generationDisabled = paused || preparingReferences || providerConfigured && (isGenerating || generationLimitReached || (!allowBlankPrompt && !prompt.trim()) || tooManyReferences);
   const promptQuality = useMemo(() => {
-    if (charCount > PROMPT_CHARACTER_LIMIT) return "超出限制";
+    if (promptTooLong) return "发送前确认";
     if (charCount > 180) return "信息充分";
     if (charCount > 60) return "可生成";
     return "待完善";
-  }, [charCount]);
+  }, [charCount, promptTooLong]);
 
   const files = referenceFiles;
   const referenceLimitReached = referencesDisabled || files.length >= referenceLimit;
@@ -96,7 +99,7 @@ export default function PromptEditor({
       </div>
       {charCount > 0 && presetName && <div className="iw-preset">当前预设 · {presetName} {presetCategory}</div>}
 
-      <ImageModelSelect mjSpeed={mjSettings?.mj_speed} onCompare={onCompare} model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
+      <ImageModelSelect mjSettings={mjSettings} onCompare={onCompare} model={imageModel} resolution={imageResolution} outputFormat={imageOutputFormat} referenceCount={imageReferenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} />
 
       <MidjourneyControls model={imageModel} settings={mjSettings} onChange={onMjSettingsChange}
         referenceCount={imageReferenceCount} billingMode={billingMode} />
@@ -107,7 +110,7 @@ export default function PromptEditor({
           </label>
           <div className="flex items-center gap-2">
             {undoExample && <button type="button" className="iw-undo" onClick={undoExample}><Undo2 size={14}/>撤销示例</button>}
-            <span id="prompt-character-count" className={`text-xs tabular-nums ${promptTooLong ? "text-error" : "text-text-muted"}`} title="最多6000个字符，首尾空白不计入限制">{charCount}/{PROMPT_CHARACTER_LIMIT}<span className="sr-only"> 字符</span></span>
+            <span id="prompt-character-count" className="text-xs tabular-nums text-text-muted" title="首尾空白不计入">{charCount} 字符</span>
             {(currentPrompt || prompt) && (
               <button
                 type="button"
@@ -126,7 +129,6 @@ export default function PromptEditor({
           value={prompt}
           onChange={(event) => onPromptChange(event.target.value)}
           aria-describedby={`prompt-character-count${promptTooLong ? " prompt-length-warning" : ""}`}
-          aria-invalid={promptTooLong || undefined}
           placeholder={mode === "iterative" && hasPreviousImage ? "描述想修改的部分，例如把背景换成雨后的街道…" : "描述主体、场景和风格，输入 @ 引用素材…"}
           rows={5}
           className="min-h-52 w-full resize-y rounded-lg border border-border-default bg-bg-primary/78 px-4 py-3 text-base leading-7 text-text-primary placeholder:text-text-muted transition focus:border-accent/65"
@@ -134,7 +136,7 @@ export default function PromptEditor({
         {mode==="create" && owner && <React.Suspense fallback={null}><NamedAssets key={owner} owner={owner} field={promptRef} prompt={prompt}
           files={files} disabled={preparingReferences} limits={{limit:referenceLimit,maxBytes:maxReferenceBytes,maxTotalBytes:maxTotalReferenceBytes}}
           onChange={onReferencesChange}/></React.Suspense>}
-        {promptTooLong && <p id="prompt-length-warning" role="alert" className="mt-2 text-xs leading-5 text-error">提示词最多 6000 个字符，请精简后再生成。</p>}
+        {promptTooLong && <p id="prompt-length-warning" role="status" className="mt-2 text-xs leading-5 text-text-secondary">{deliveryNotice(extra)}</p>}
         {mode === "create" && <div className="iw-advanced">
           {recipes}
           <details className="group/negative">
@@ -144,16 +146,18 @@ export default function PromptEditor({
               {negativePrompt.trim() && <span className="rounded bg-accent/10 px-1.5 py-0.5 text-xs text-accent">已填写</span>}
             </summary>
             <textarea value={negativePrompt} aria-label="负面提示词" rows={3}
-              maxLength={PROMPT_CHARACTER_LIMIT} onChange={e => onNegativePromptChange(e.target.value)}
+              aria-describedby={negativeExtra ? "negative-length-warning" : undefined}
+              onChange={e => onNegativePromptChange(e.target.value)}
               placeholder="希望画面中避免的内容，如行人、车辆"
               className="w-full resize-y rounded-lg border border-border-default bg-bg-primary/80 px-4 py-3 leading-6 text-text-primary placeholder:text-text-muted focus:border-accent/65" />
-            <WebReference value={negativePrompt} onChange={onNegativePromptChange} maxLength={PROMPT_CHARACTER_LIMIT} plain/>
+            {negativeExtra > 0 && <p id="negative-length-warning" role="status" className="text-xs text-text-secondary">负面提示词{deliveryNotice(negativeExtra)}</p>}
+            <WebReference value={negativePrompt} onChange={onNegativePromptChange} plain/>
             {!negativeSupported && !negativePrompt.trim() && <p className="text-xs leading-5 text-text-muted">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
           </details>
           {!negativeSupported && negativePrompt.trim() && <p role="status" className="text-xs leading-5 text-amber-300">当前模型不支持负面提示词，本次仅使用正面提示词</p>}
         </div>}
         <div className="iw-tools flex flex-wrap items-center gap-x-3 gap-y-1">
-        <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} maxLength={PROMPT_CHARACTER_LIMIT}
+        <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" fieldLabel={mode === "iterative" ? "图像修改提示词" : "图像生成提示词"} freePrompt
           onImage={!referencesDisabled && onReferenceAdd ? async file=>{
             if(!await onReferenceAdd([file]))throw new Error('未添加参考图，请检查是否重复或超过当前模型的素材限制。');
           } : undefined}
@@ -251,6 +255,7 @@ export default function PromptEditor({
               : mode === "iterative"
                 ? "生成首张参考图"
                 : activeTaskCount ? `继续生成（${activeTaskCount} 个进行中）` : "生成图片"}
+        {price && !generationLimitReached && !isGenerating && <span className="shrink-0 text-xs font-medium">{price}</span>}
       </button>
       </>, submitBar)}
     </div>

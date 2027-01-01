@@ -15,7 +15,7 @@
 .ai-chat header, .ai-chat h1, .ai-chat button, .ai-chat aside div, .chat-actions {
   display: flex; align-items: center; gap: 8px;
 }
-.ai-chat header { padding: 14px clamp(12px, 3vw, 40px); border-bottom: 1px solid #253347; }
+.ai-chat > header { min-height: var(--pf-topbar-height); padding: var(--pf-topbar-inset) clamp(12px, 3vw, 40px); border-bottom: 1px solid #253347; }
 .ai-chat h1 { font-size: 18px; font-weight: 600; margin-right: auto; white-space: nowrap; }
 .ai-chat svg { width: 17px; height: 17px; flex-shrink: 0; }
 .ai-chat h1 svg { color: #88b9ff; width: 22px; height: 22px; }
@@ -33,7 +33,7 @@
 .ai-chat button:hover:not(:disabled), .ai-chat select:hover { background: #223652; color: #fff; }
 .ai-chat :disabled { opacity: .55; cursor: default; }
 .ai-chat aside {
-  position: absolute; right: 3%; top: 62px; z-index: 5; width: min(94%, 340px);
+  position: absolute; right: 3%; top: var(--pf-topbar-height); z-index: 5; width: min(94%, 340px);
   max-height: 70%; overflow-y: auto; border: 1px solid var(--chat-line); background: #131e2e;
   padding: 12px; border-radius: 14px; box-shadow: 0 15px 45px #0006;
 }
@@ -146,7 +146,6 @@
 @media(max-width:720px) {
   .ai-chat header > .chat-header-action { width:36px; justify-content:center; }
   .ai-chat .chat-header-action span { display:none; }
-  .ai-chat aside { top:56px; }
 }
 @media(max-width:370px) {
   .ai-chat header h1 svg { display:none; }
@@ -204,3 +203,63 @@
 .ai-chat button.pa-chat-request {display:inline-flex;align-items:center;min-height:32px;padding:3px 8px;border:1px solid var(--chat-line);border-radius:8px;color:inherit;background:transparent;font-size:12px;margin-inline-start:8px}
 .ai-chat .chat-composer button.pa-chat-request {margin:0 0 4px}
 .ai-chat button.pa-chat-request:hover {background:#619adc22}
+
+/* Regular AI chat. Agent and Blender supply their own tool rows. */
+.ai-chat .chat-composer[data-standalone] {
+  border-radius:18px;padding:clamp(9px,1.3vw,14px);
+}
+.ai-chat .chat-composer[data-standalone]:focus-within {
+  border-color:var(--aurora-focus-ring,#6695dc);box-shadow:0 0 0 3px #5e96ef20,0 8px 26px #04163b0f;
+}
+.ai-chat .chat-composer[data-standalone] .chat-input-wrap textarea {
+  display:block;padding:4px 6px;border:none;box-shadow:none;
+}
+.ai-chat .chat-composer[data-standalone]>.chat-actions {
+  container:chatbar / inline-size;display:flex;align-items:center;flex-wrap:nowrap;
+  min-width:0;gap:5px;margin-top:10px;
+}
+.chat-spacer {flex:1 1 12px}
+.ai-chat .chat-composer[data-standalone] .chat-actions :is(.chat-upload,.pf-web-trigger,.pa-tool) {
+  gap:6px;border:0;border-radius:20px;background:transparent;
+  font-size:14px;line-height:1.35;min-height:36px;justify-content:center;
+  color:var(--aurora-ink,var(--color-text-secondary));white-space:nowrap;
+}
+.ai-chat .chat-composer[data-standalone] .chat-actions .chat-upload {
+  width:36px;flex:none;padding:0;background:color-mix(in srgb,currentColor 7%,transparent);
+}
+.ai-chat .chat-composer[data-standalone] .chat-upload svg {width:20px;height:20px}
+.ai-chat .chat-composer[data-standalone] .chat-actions .pa-tool {
+  flex:0 1 auto;min-width:36px;max-width:49%;font-weight:500;
+  background:color-mix(in srgb,currentColor 7%,transparent);padding-inline:12px;
+}
+.ai-chat .chat-composer[data-standalone] .pa-tool .lucide-chevron-down {width:13px;opacity:.7}
+.ai-chat .chat-composer[data-standalone] .chat-actions :is(em,.pa-tool .lucide-infinity) {
+  color:#c4b2ff;font-style:normal;
+}
+:root[data-theme=light] .ai-chat .chat-composer[data-standalone] .chat-actions :is(em,.pa-tool .lucide-infinity) {color:#6440ad}
+.ai-chat .chat-composer[data-standalone] .chat-actions .pf-web-link {color:var(--color-accent)}
+.ai-chat .chat-composer[data-standalone] .chat-actions :is(.chat-upload,.pf-web-trigger,.pa-tool):is(:enabled:hover,[aria-expanded=true]) {
+  background:color-mix(in srgb,currentColor 12%,transparent);
+}
+.ai-chat .chat-composer[data-standalone] .chat-actions .chat-submit {
+  flex:none;min-width:38px;min-height:38px;height:38px;margin-left:3px;padding-inline:11px;white-space:nowrap;
+}
+.ai-chat .chat-composer[data-standalone] .chat-actions .chat-submit:has(svg) {width:38px;padding:0}
+@container chatbar (max-width:560px) {
+  .ai-chat .chat-composer[data-standalone] .chat-actions .pf-web-trigger {width:36px;padding:0;flex:none}
+  .chat-composer[data-standalone] .pf-web-trigger span {display:none}
+  .ai-chat .chat-composer[data-standalone] .chat-actions .pa-tool {padding-inline:8px;gap:4px}
+  .chat-composer[data-standalone] .pa-tool .lucide-chevron-down {display:none}
+}
+@container chatbar (max-width:410px) {
+  .chat-composer[data-standalone] .pa-tool :is(em,small) {display:none}
+  .ai-chat .chat-composer[data-standalone] .chat-actions .pa-tool[data-preview] small {display:inline;padding:0 2px}
+  .chat-composer[data-standalone] .chat-spacer {flex-basis:0}
+}
+@container chatbar (max-width:300px) {
+  .ai-chat .chat-composer[data-standalone] .chat-actions .pa-tool {padding-inline:4px}
+  .chat-composer[data-standalone] .chat-spacer {display:none}
+  .ai-chat .chat-composer[data-standalone] .chat-actions .pa-tool {margin-left:auto}
+  .chat-composer[data-standalone] .pa-tool[data-agent=model] span {display:none}
+  .chat-composer[data-standalone] .pa-tool[data-agent=model]::before {content:"模型";font-size:12px}
+}

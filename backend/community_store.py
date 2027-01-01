@@ -210,6 +210,8 @@ class CommunityStore:
         post = {key: row[key] for key in ('id','kind','title','description','author_name','media_url','created_at',
                                           'like_count','save_count','comment_count')}
         doc = json.loads(row['document'])
+        doc.setdefault('adult', False)
+        doc.setdefault('adult_locked', False)
         if summary:
             doc.pop('content', None)
         return {**post, **doc, 'liked': bool(row['liked']), 'saved': bool(row['saved']), 'is_mine': viewer == row['owner']}
@@ -220,6 +222,8 @@ class CommunityStore:
         if kind:
             where.append('p.kind=:kind')
             params['kind'] = kind
+        if sort == 'adult':
+            where.append("json_type(p.document,'$.adult')='true'")
         if query:
             where.append('(instr(lower(p.title),lower(:q)) OR instr(lower(p.description),lower(:q)) OR instr(lower(p.author_name),lower(:q)))')
             params['q'] = query
@@ -279,13 +283,15 @@ class CommunityStore:
     def list_moderation(self, offset, limit):
         with self.connect() as conn:
             rows = conn.execute("""SELECT h.kind,h.target_id AS id,p.id AS post_id,
+                    json_extract(p.document,'$.adult') AS adult,
+                    json_extract(p.document,'$.adult_locked') AS adult_locked,
                     CASE h.kind WHEN 'post' THEN p.title ELSE substr(c.text,1,160) END AS title,e.reason,e.moderated_at
                 FROM community_hidden h
                 JOIN community_moderation_events e ON e.seq=h.event_seq
                 JOIN community_posts p ON p.id=e.post_id AND p.status='published'
                 LEFT JOIN community_comments c ON h.kind='comment' AND c.id=h.target_id
                 ORDER BY h.event_seq DESC LIMIT ? OFFSET ?""", (limit+1, offset)).fetchall()
-            return [dict(row) for row in rows]
+            return [dict(row, adult=bool(row['adult']), adult_locked=bool(row['adult_locked'])) for row in rows]
 
     def react(self, post_id, owner, reaction, active):
         with self.connect(write=True) as conn:

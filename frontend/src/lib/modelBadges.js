@@ -2,7 +2,7 @@ import {useSyncExternalStore} from 'react';
 import {MODEL_BADGE_OPTIONS} from './modelBadgeCatalog.js';
 import {parseModelOrder} from './modelOrder.js';
 import {isHappyWan} from './happywan.js';
-import {isMidjourney} from './provider.js';
+import {MIDJOURNEY_V9, isMidjourney} from './provider.js';
 import {isSeedance26} from './seedance25.js';
 import {SEED_TTS_MODEL} from './audioModels.js';
 import {CLAUDE_OPUS} from './textModels.js';
@@ -20,7 +20,7 @@ export function visibleModelBadge(tag, billingMode = 'platform') {
 function defaultBadge(id) {
   if (id === CLAUDE_OPUS) return 'new';
   if (id.startsWith('gpt-image-2.6-') || id === 'seedance-2-5-flash') return 'hot';
-  if (isMidjourney(id) || isSeedance26(id) || id === 'muse-video-2-ext' || id === 'kling-v4.5-preview' || id === 'gemini-nano-banana-3' || id === 'seed-audio-1.5' || id === SEED_TTS_MODEL || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
+  if (id === MIDJOURNEY_V9 || isSeedance26(id) || id === 'muse-video-2-ext' || id === 'kling-v4.5-preview' || id === 'gemini-nano-banana-3' || id === 'seed-audio-1.5' || id === SEED_TTS_MODEL || id.startsWith('seedream-') || isHappyWan(id)) return 'new';
   return '';
 }
 export const DEFAULT_MODEL_BADGES = Object.fromEntries(MODEL_BADGE_OPTIONS.map(({ value }) => [value, defaultBadge(value)]));
@@ -42,7 +42,8 @@ export function parseModelBadges(data) {
   for (const model of MODEL_BADGE_OPTIONS) {
     const stored = Object.hasOwn(data.badges, model.value) ? data.badges[model.value] : DEFAULT_MODEL_BADGES[model.value];
     // Older cached responses may contain retired tags. Preserve explicit blanks.
-    const value = stored === 'unstable' || stored === 'insufficient' ? '' : stored;
+    const oldNew = !Object.hasOwn(data.badges, MIDJOURNEY_V9) && model.value !== MIDJOURNEY_V9 && isMidjourney(model.value) && stored === 'new';
+    const value = oldNew || stored === 'unstable' || stored === 'insufficient' ? '' : stored;
     if (typeof value !== 'string' || !Object.hasOwn(BADGE_LABELS, value)) throw new Error('模型角标数据无效。');
     badges[model.value] = value;
   }

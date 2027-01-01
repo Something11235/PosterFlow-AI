@@ -3,10 +3,12 @@ import re
 from decimal import Decimal
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.video_provider import VideoError, video_text
     from backend.music_provider import safe_media_url
     from backend.seedance20 import cost_credits
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from video_provider import VideoError, video_text
     from music_provider import safe_media_url
     from seedance20 import cost_credits
@@ -91,7 +93,7 @@ def estimate(body,refs,require_content=True):
     ms=validate_references(refs,body,require_content)
     seconds=Decimal(30) if body['duration']==-1 else Decimal(body['duration'])+Decimal(ms)/1000
     usd=seconds*RATES[body['resolution']]
-    return {'estimated':cost_credits(usd),'reserved':cost_credits(usd*Decimal('1.6')),'estimated_usd':usd,'reference_ms':ms,'profile':PROFILE}
+    return video_estimate(MODEL, body['resolution'], body['duration'], ms, usd, PROFILE, cost_credits)
 
 
 def payload(body,refs,urls):

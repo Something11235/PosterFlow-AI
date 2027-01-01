@@ -15,7 +15,15 @@ function currentSnapshot() {
 
 test('default badges mark the configured hot and new models', () => {
   assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'hot').map(([id]) => id), ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash']);
-  assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'new').map(([id]) => id), ['gemini-nano-banana-3', 'seedream-5-5', 'seedream-5-0-pro', 'seedream-5-0-flash','midjourney-v8.2','midjourney-niji-8','seedance-2-6','seedance-2-6-flash','muse-video-2-ext','kling-v4.5-preview','happywan-prime','happywan','doubao-seed-tts-3.0','seed-audio-1.5','claude-opus-5-6']);
+  assert.deepEqual(Object.entries(DEFAULT_MODEL_BADGES).filter(([,v]) => v === 'new').map(([id]) => id), ['gemini-nano-banana-3', 'seedream-5-5', 'seedream-5-0-pro', 'seedream-5-0-flash','midjourney-v9','seedance-2-6','seedance-2-6-flash','muse-video-2-ext','kling-v4.5-preview','happywan-prime','happywan','doubao-seed-tts-3.0','seed-audio-1.5','claude-opus-5-6']);
+});
+test('legacy cache shows only V9 as new and respects subsequent administrator changes', () => {
+  const old = {'midjourney-v8.2':'new', 'midjourney-niji-8':'new'};
+  const {badges} = parseModelBadges({revision:1,badges:old});
+  assert.deepEqual(['midjourney-v9',...Object.keys(old)].map(id=>badges[id]), ['new','','']);
+  const manual = {...old, 'midjourney-v9':''};
+  const next = parseModelBadges({revision:2,badges:manual});
+  for(const [id,value] of Object.entries(manual)) assert.equal(next.badges[id],value);
 });
 test('parser permits explicit removal, fills newly added models, and strips private fields', () => {
   const result = parseModelBadges({revision: 2, badges: {'seedream-5-0-pro': ''}, updated_by: 'private'});
@@ -30,8 +38,8 @@ test('parser permits explicit removal, fills newly added models, and strips priv
 });
 
 test('active image, music, video, audio and text models have unique editable badge slots',()=>{
-  assert.deepEqual(MODEL_BADGE_GROUPS.map(group=>[group.value,group.options.length]),[['image',13],['music',2],['video',16],['audio',2],['text',4]]);
-  assert.equal(new Set(MODEL_BADGE_OPTIONS.map(option=>option.value)).size,37);
+  assert.deepEqual(MODEL_BADGE_GROUPS.map(group=>[group.value,group.options.length]),[['image',14],['music',2],['video',16],['audio',2],['text',4]]);
+  assert.equal(new Set(MODEL_BADGE_OPTIONS.map(option=>option.value)).size,38);
   for (const model of ['gpt-6.3-astra','gpt-6.2-sol','deepseek-v4.1-flash']) assert.equal(DEFAULT_MODEL_BADGES[model],'');
   const models=[...MUSIC_MODELS,...VIDEO_MODELS.filter(model=>model.available)];
   for(const model of models)assert.equal(DEFAULT_MODEL_BADGES[model.id],model.id==='seedance-2-5-flash'?'hot':model.id==='seedance-2-6'||model.id==='seedance-2-6-flash'||model.id==='muse-video-2-ext'||model.id==='kling-v4.5-preview'||model.id.startsWith('happywan')?'new':'');

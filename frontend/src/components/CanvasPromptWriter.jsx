@@ -38,9 +38,9 @@ export default function CanvasPromptWriter({ nodeId, project, quote, configured,
       <div className="cc-writer-options"><label>写作用途<select value={kind} onChange={e => setKind(e.target.value)}><option value="image">图片</option><option value="video">视频</option></select></label>
         <label>处理方式<select value={action} onChange={e => setAction(e.target.value)}>{Object.entries(modes).map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select></label></div>
       {text && <label>当前提示词<textarea readOnly value={text} rows={3}/></label>}
-      <label>创作要求<textarea rows={3} maxLength={6000} value={context} onChange={e => setContext(e.target.value)} placeholder="例如，保留人物的红围巾，补全夜雨中的灯光和运镜"/></label>
+      <label>创作要求<textarea rows={3} value={context} onChange={e => setContext(e.target.value)} placeholder="例如，保留人物的红围巾，补全夜雨中的灯光和运镜"/></label>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <WebReference value={context} onChange={setContext} maxLength={6000} disabled={busy}/>
+        <WebReference value={context} onChange={setContext} disabled={busy}/>
         <small title={promptSkillNames(kind).join(" · ")}>{ASSIST_MODEL_NAME} · {tokenBillingHint}</small>
       </div>
       <p role="status">{project.textRequest ? "AI 正在处理，刷新后可继续查看。" : project.textProposal ? "请先处理项目中已有的 AI 建议。" : configured === false ? "AI 文字服务等待开通。" : project.textError}</p>

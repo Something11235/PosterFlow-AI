@@ -1,7 +1,7 @@
 import { buildVideoParameters } from "./video.js";
 import { buildMusicParameters, defaultSuno } from "./music.js";
 import { buildAudioOperationParameters, musicOperations } from "./musicReferences.js";
-import { NANO_BANANA_3, imagePricingLabel, imageSelectedPricingLabel } from "./provider.js";
+import { NANO_BANANA_3, imageCatalogPricingLabel } from "./provider.js";
 import { AUDIO_MODELS } from "./audioModels.js";
 // Connected models are selectable; remaining entries preserve the integration roadmap.
 export const STUDIO_AREAS = [
@@ -23,6 +23,7 @@ export const IMAGE_MODELS = [
   { id: "seedream-5-5", name: "（即梦）Seedream 5.5", maker: "即梦", summary: "单图创作 · 多图参考与标注编辑", capability: "文生图 · 参考图 · 标注编辑", available: true, provider: "apimart" },
   { id: "seedream-5-0-pro", name: "（即梦）Seedream 5.0 Pro", maker: "即梦", summary: "单图创作 · 多图参考与标注编辑", capability: "文生图 · 参考图 · 标注编辑", available: true, provider: "apimart" },
   { id: "seedream-5-0-flash", name: "（即梦）Seedream 5.0 Flash", maker: "即梦", summary: "单图创作 · 多图参考与标注编辑", capability: "文生图 · 参考图 · 标注编辑", available: true, provider: "apimart" },
+  { id: "midjourney-v9", name: "Midjourney V9", maker: "Midjourney", summary: "多主体构图与空间关系 · 可选思考和高清模式", capability: "文生图 · 参考图 · 思考模式", available: true, provider: "apimart" },
   { id: "midjourney-v8.2", name: "Midjourney V8.2", maker: "Midjourney", summary: "电影感场景与艺术海报 · 支持多图参考和指令编辑", capability: "文生图 · 参考图 · 指令编辑", available: true, provider: "apimart" },
   { id: "midjourney-niji-8", name: "Midjourney Niji 8", maker: "Midjourney", summary: "动漫插画与角色设计 · 支持多图参考和指令编辑", capability: "文生图 · 参考图 · 指令编辑", available: true, provider: "apimart" },
 ];
@@ -51,9 +52,7 @@ export const VIDEO_MODELS = [
 export const MODEL_CATALOG = [
   ...IMAGE_MODELS.map(model => {
     const providerModel = model.id === "nano-banana-2.1" ? "gemini-nano-banana-2.1" : model.id;
-    const pricing = providerModel === NANO_BANANA_3
-      ? [imagePricingLabel(providerModel), ...["1K", "2K"].map(tier => imageSelectedPricingLabel(providerModel, 0, tier, "svg"))].join("；")
-      : imagePricingLabel(providerModel);
+    const pricing = imageCatalogPricingLabel(providerModel);
     return { ...model, area: "image", pricing };
   }),
   ...MUSIC_MODELS.map(model => ({ ...model, area: "music" })),

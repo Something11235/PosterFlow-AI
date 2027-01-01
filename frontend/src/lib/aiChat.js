@@ -1,6 +1,6 @@
 import { generationFetch } from "./generationQueue.js";
 import { premiumTextModels } from "./textModels.js";
-import { chatTransportRoom, clipJsonText, clipTokens, countTokens, IMAGE_TOKENS, inputTokenLimit, isPlatformClaude,
+import { ContextCounterUnavailable, chatTransportRoom, clipJsonText, clipTokens, countTokens, IMAGE_TOKENS, inputTokenLimit, isPlatformClaude,
   jsonBytes, REQUEST_BODY_LIMIT, SEARCH_TOKENS, TEXT_BODY_LIMIT } from "./contextTokens.js";
 import { strToU8, zipSync } from "fflate";
 
@@ -135,6 +135,32 @@ export async function prepareContext(turns, next) {
   // or unresolved requests as completed assistant messages.
   const history = turns.flatMap(t => t.reply ? [t] : t.cancelled
     ? [{...t, reply:(t.incomplete || "") + "\n[用户已停止本次回复]"}] : []);
+  try {
+    return await measureChat(history,next);
+  } catch (error) {
+    // A stale asset, blocked module or lost connection must not strand a short
+    // message. Only keep intact, small text-only conversations. No estimation
+    // is used to fit attachments, truncate history or determine a charge.
+    if (!(error instanceof ContextCounterUnavailable) || next.images?.length || next.files?.length ||
+        history.some(turn=>turn.files?.length || turn.imageCount || turn.images?.length)) throw error;
+    const budget = chatTextBudget(0, next.search || next.assisted, next);
+    const messages = history.flatMap(t=>[
+      {role:"user",content:contentFor(t,false)}, {role:"assistant",content:t.reply},
+    ]);
+    messages.push({role:"user",content:contentFor(next)});
+    // UTF-8 bytes upper-bound byte-pair tokens. The API checks the actual input.
+    const cap = Math.min(16384,Math.floor(budget*.5));
+    let tokens = 0;
+    for (const {content} of messages) {
+      if (typeof content !== "string" || content.length > cap - tokens) throw error;
+      tokens += bytes(content) + messageOverhead;
+      if (tokens > cap) throw error;
+    }
+    return {messages,files:[],summary:"",compressed:0,promptEdit:isPromptEdit(next),tokens,budget,estimated:true};
+  }
+}
+
+async function measureChat(history,next) {
   const budget = chatTextBudget(next.images?.length, next.search || next.assisted, next);
   if (next.images?.length && !next.text?.trim()) next = {...next,text:imagePrompt};
   const {model} = next;

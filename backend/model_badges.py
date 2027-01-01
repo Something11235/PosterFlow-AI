@@ -1,13 +1,13 @@
 """Public display metadata with administrator-only, revision-checked writes."""
 from flask import Blueprint, jsonify, request
 try:
-    from backend.apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS
+    from backend.apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS, MIDJOURNEY_V9
     from backend.seed_tts import MODEL as SEED_TTS_MODEL
     from backend.supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from backend.ppt_routes import MODELS as TEXT_MODELS
     from backend.video_provider import MUSE_VIDEO, KLING45, HAPPYWAN_MODELS, SEEDANCE25_FLASH_MODEL, SEEDANCE26_MODELS
 except ModuleNotFoundError:
-    from apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS
+    from apimart_image_provider import ACTIVE_MODELS as MODELS, MIDJOURNEY_MODELS, MIDJOURNEY_V9
     from seed_tts import MODEL as SEED_TTS_MODEL
     from supabase_service import SupabaseGateway, SupabaseError, is_supabase_configured
     from ppt_routes import MODELS as TEXT_MODELS
@@ -32,7 +32,7 @@ DEFAULTS[MUSE_VIDEO] = "new"
 DEFAULTS[KLING45] = "new"
 DEFAULTS[SEEDANCE25_FLASH_MODEL] = "hot"
 DEFAULTS.update(dict.fromkeys(HAPPYWAN_MODELS, "new"))
-DEFAULTS.update(dict.fromkeys(MIDJOURNEY_IDS, "new"))
+DEFAULTS[MIDJOURNEY_V9] = "new"
 NANO_BANANA_3 = "gemini-nano-banana-3"
 DEFAULTS[NANO_BANANA_3] = "new"
 DEFAULTS.update(dict.fromkeys(AUDIO_MODEL_IDS, "new"))
@@ -50,6 +50,7 @@ SUPPORTED_KEY_SETS += tuple(keys.difference(missing) for keys in SUPPORTED_KEY_S
                             for missing in (SEEDANCE26_MODELS, (SEEDANCE26_FLASH_MODEL,)))
 SUPPORTED_KEY_SETS += tuple(keys.difference(missing) for keys in SUPPORTED_KEY_SETS
                             for missing in (MIDJOURNEY_IDS, (SEED_TTS_MODEL,), (*MIDJOURNEY_IDS, SEED_TTS_MODEL)))
+SUPPORTED_KEY_SETS += tuple(keys - {MIDJOURNEY_V9} for keys in SUPPORTED_KEY_SETS if MIDJOURNEY_V9 in keys)
 SUPPORTED_KEY_SETS += tuple(keys - {"claude-opus-5-6"} for keys in SUPPORTED_KEY_SETS if "claude-opus-5-6" in keys)
 
 
@@ -73,6 +74,10 @@ def model_order(stored, *, strict=False):
         if strict and (len(known) != len(values) or len(known) != len(defaults)):
             raise ValueError()
         arranged = list(known)
+        if group == "image" and MIDJOURNEY_V9 not in known:
+            first = next((i for i, model in enumerate(arranged) if model in MIDJOURNEY_IDS), None)
+            if first is not None:
+                arranged.insert(first, MIDJOURNEY_V9)
         if group == "text" and "claude-opus-5-6" not in known and "deepseek-v4.1-flash" in known:
             arranged.insert(arranged.index("deepseek-v4.1-flash"), "claude-opus-5-6")
         if group == "video":
@@ -124,7 +129,8 @@ def create_model_badge_blueprint(server):
         badges = {}
         for key in MODEL_IDS:
             value = result["badges"].get(key, DEFAULTS[key])
-            badges[key] = "" if value in ("unstable", "insufficient") else value
+            old_new = MIDJOURNEY_V9 not in result["badges"] and key in MIDJOURNEY_IDS and key != MIDJOURNEY_V9 and value == "new"
+            badges[key] = "" if old_new or value in ("unstable", "insufficient") else value
         validate_badges({"revision": result["revision"], "badges": badges})
         public = {"success": True, "revision": result["revision"], "badges": badges, "order": model_order(result.get("order"))}
         health = result.get("health")

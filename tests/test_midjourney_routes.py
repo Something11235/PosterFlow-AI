@@ -7,9 +7,9 @@ from unittest.mock import Mock, call, patch
 
 from PIL import Image
 
-from backend import apimart_image_provider as provider, apimart_image_routes as routes, server
+from backend import apimart_image_provider as provider, apimart_image_routes as routes, prompt_history, server
 from tests.test_apimart_images import REQUEST, TASK, USER
-from tests.test_midjourney_provider import CREATED, GRID, NIJI, PARENT, V8
+from tests.test_midjourney_provider import CREATED, GRID, NIJI, PARENT, V8, V9
 
 OWNER = "user-" + USER
 SOURCE = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
@@ -17,6 +17,7 @@ JOB = "33333333-3333-4333-8333-333333333333"
 ENDPOINT = "/api/apimart-images"
 KEY = "synthetic-platform"
 PLATFORM = {"X-Billing-Mode": "platform"}
+V9_RPC = "begin_midjourney_v9_image_job"
 
 
 def reference(color):
@@ -51,9 +52,9 @@ class MidjourneyRouteTests(unittest.TestCase):
     def query(self):
         return self.client.get(ENDPOINT + "/tasks/" + REQUEST, headers=PLATFORM)
 
-    def reservation(self):
+    def reservation(self, rpc="begin_midjourney_image_job"):
         begin, submitted = self.db.rpc.call_args_list
-        self.assertEqual(begin.args[0], "begin_midjourney_image_job")
+        self.assertEqual(begin.args[0], rpc)
         params = begin.args[1]
         self.assertRegex(params["p_fingerprint"], r"^[0-9a-f]{64}$")
         self.assertEqual(submitted, call("apply_image_tier_job", {
@@ -85,6 +86,112 @@ class MidjourneyRouteTests(unittest.TestCase):
         self.assertEqual(self.db.rpc.call_args, call("begin_midjourney_image_job", params))
         self.db.record_image_settings.assert_called_once()
         self.api.assert_called_once()
+
+    def test_v9_config_and_generation_reserve_the_exact_tier_and_replay_safely(self):
+        models = self.client.get(ENDPOINT + "/config").json["models"]
+        self.assertEqual([m["model"] for m in models[-3:]], [V9, V8, NIJI])
+        spec = models[-3]
+        self.assertEqual(spec["speed_credit_costs"], {"fast": 2})
+        self.assertTrue(spec["canvas_edit"])
+        self.assertEqual(spec["mj_credit_costs"], {"standard": 2, "hd": 3, "thinking": 4, "hd_thinking": 5})
+        fingerprints = set()
+        for hd, thinking, unit in ((False, False, 2), (True, False, 3), (False, True, 4), (True, True, 5)):
+            with self.subTest(hd=hd, thinking=thinking):
+                self.db.rpc.reset_mock()
+                self.api.reset_mock()
+                self.job.update(model=V9, mj_speed="fast", mj_hd=hd, mj_thinking=thinking, unit_credit_cost=unit)
+                fields = {"platform_model": V9, "mj_hd": hd, "mj_thinking": thinking}
+                self.db.rpc.return_value = {"ok": True, "job": self.job, "balance": 100 - unit * 4}
+                response = self.post(**fields)
+                self.assertEqual(response.status_code, 202, response.json)
+                params = self.reservation(V9_RPC)
+                self.assertEqual((params["p_model"], params["p_count"], params["p_speed"], params["p_hd"],
+                                  params["p_thinking"], params["p_action"]), (V9, 4, "fast", hd, thinking, "imagine"))
+                fingerprints.add(params["p_fingerprint"])
+                wire = {"prompt": "海岸", "version": "9", "speed": "fast"}
+                if hd:
+                    wire["hd"] = True
+                if thinking:
+                    wire["thinking"] = True
+                self.assertEqual(self.api.call_args.kwargs["body"], wire)
+                self.assertEqual(response.json["credit_balance"], 100 - unit * 4)
+                for name in ("mj_hd", "mj_thinking", "mj_speed", "unit_credit_cost"):
+                    self.assertEqual(response.json["job"][name], self.job[name])
+                self.db.rpc.return_value = {"ok": True, "existing": True, "job": self.job}
+                self.assertTrue(self.post(**fields).json["idempotent"])
+                self.assertEqual(self.db.rpc.call_args, call(V9_RPC, params))
+                self.api.assert_called_once()
+        self.assertEqual(len(fingerprints), 4)
+
+    def test_v9_followups_reserve_inherited_flags_and_omit_them_upstream(self):
+        self.db._request.return_value = [dict(self.parent, model=V9, mj_speed="fast", mj_hd=True, mj_thinking=True)]
+        for action in ("variation", "reroll"):
+            self.db.rpc.reset_mock()
+            self.api.reset_mock()
+            response = self.post(platform_model=V9, mj_action=action, mj_index=1, mj_parent_request_id=SOURCE,
+                                 task_id="browser-supplied-id")
+            self.assertEqual(response.status_code, 202, response.json)
+            params = self.reservation(V9_RPC)
+            self.assertEqual((params["p_hd"], params["p_thinking"], params["p_count"]), (True, True, 4))
+            wire = {"task_id": PARENT, "speed": "fast"}
+            if action == "variation":
+                wire["index"] = 1
+            self.api.assert_called_once_with("POST", "/midjourney/generations/" + action, KEY, request_id=JOB, body=wire)
+
+    def test_v9_canvas_frame_is_an_imagine_reference_only(self):
+        refs = [reference("blue")]
+        response = self.post(platform_model=V9, mj_action="edits", reference_images_b64=refs)
+        self.assertEqual((response.status_code, response.json["code"]), (400, "IMAGE_OPERATION_UNSUPPORTED"))
+        self.db.rpc.assert_not_called()
+        self.api.assert_not_called()
+        self.job.update(model=V9, mj_speed="fast", mj_thinking=False, unit_credit_cost=2)
+        response = self.post(platform_model=V9, mj_action="imagine", reference_images_b64=refs)
+        self.assertEqual(response.status_code, 202, response.json)
+        params = self.reservation(V9_RPC)
+        self.assertEqual((params["p_action"], params["p_reference_count"]), ("imagine", 1))
+        self.api.assert_called_once_with("POST", "/midjourney/generations", KEY, request_id=JOB,
+                                         body={"prompt": "海岸", "speed": "fast", "version": "9", "image_urls": refs})
+
+    def test_v9_bad_parent_or_mismatched_tier_never_reserves(self):
+        parent = dict(self.parent, model=V9, mj_speed="fast", mj_hd=True, mj_thinking=True)
+        for changes, fields in (({"mj_speed": "relax"}, {}), ({"mj_hd": None}, {}), ({"mj_thinking": None}, {}),
+                                ({}, {"mj_hd": False}), ({}, {"mj_thinking": False})):
+            self.db._request.return_value = [{**parent, **changes}]
+            response = self.post(platform_model=V9, mj_action="reroll", mj_parent_request_id=SOURCE, **fields)
+            self.assertEqual(response.status_code, 409)
+        self.db._request.return_value = [dict(parent, mj_hd=False)]
+        for action in ("upscale", "upscale_creative", "edits"):
+            response = self.post(platform_model=V9, mj_action=action, mj_index=1, mj_parent_request_id=SOURCE)
+            self.assertEqual(response.status_code, 400)
+        self.db.rpc.assert_not_called()
+        self.api.assert_not_called()
+
+    def test_v9_history_exposes_portable_tier_only(self):
+        for model in (V9, V8, NIJI):
+            fields = prompt_history.work_history_fields({"parameters": {"model": model, "mj_hd": True,
+                "mj_thinking": True, "mj_speed": "fast", "mj_action": "variation", "mj_parent_request_id": SOURCE}})
+            expected = {"mj_speed": "fast", "mj_hd": True}
+            if model == V9:
+                expected["mj_thinking"] = True
+            self.assertEqual(fields, {"model": model, "parameters": expected})
+
+    def test_v9_own_key_supports_reference_generation_without_platform_charge(self):
+        key = "synthetic-personal"
+        headers = {"X-Billing-Mode": "own_key", "X-Provider-Endpoint": provider.BASE + "/images/generations",
+                   "X-Provider-Api-Key": key, "X-Provider-Model": V9}
+        self.job.update(model=V9, mj_speed="fast", mj_thinking=True, billing_mode="own_key", unit_credit_cost=0)
+        refs = [reference("red")]
+        response = self.post(headers=headers, reference_images_b64=refs, mj_thinking=True)
+        self.assertEqual(response.status_code, 202, response.json)
+        params = self.reservation(V9_RPC)
+        self.assertEqual((params["p_mode"], params["p_model"], params["p_reference_count"]), ("own_key", V9, 1))
+        self.assertEqual(params["p_owner"], OWNER + "-" + hashlib.sha256(key.encode()).hexdigest())
+        self.api.assert_called_once_with("POST", "/midjourney/generations", key, request_id=JOB,
+                                         body={"prompt": "海岸", "speed": "fast", "version": "9",
+                                               "image_urls": refs, "thinking": True})
+        self.assertEqual(response.json["job"]["unit_credit_cost"], 0)
+        self.db.record_image_settings.assert_not_called()
+        self.assertNotIn(key, str(self.db.mock_calls))
 
     def test_niji_edits_preserve_reference_order_and_reserve_fast_before_submission(self):
         refs = [reference("red"), reference("blue")]

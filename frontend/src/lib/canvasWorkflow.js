@@ -4,7 +4,7 @@ import {publicText} from "./creativeRecipe.js";
 
 const format="posterflow-workflow-1";
 const fields=new Set(("size resolution duration imageMode aspect_ratio ratio generation_type workflow task "+
-  "omni_reference_task_type mj_speed mj_action audio generate_audio watermark return_last_frame seed output_format").split(" "));
+  "omni_reference_task_type mj_speed mj_action mj_hd mj_thinking audio generate_audio watermark return_last_frame seed output_format").split(" "));
 const sound=new Set(["mode","output_format","speed","volume","language_code","watermark"]);
 const unsafe=/(?:sk[-_]|pk[-_]|sb_secret_|AIza|gh[pousr]_)[\w-]{6,}|[a-z]{2,15}:\/\/|(?:api[_ -]?key|secret|token|authorization|password|signature|密钥)\s*[:=：]|[A-Za-z0-9_+/=-]{80,}/i;
 const modelId=v=>typeof v==="string"&&/^[\w.-]{1,80}$/.test(v)&&!unsafe.test(v);

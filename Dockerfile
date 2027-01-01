@@ -4,7 +4,9 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 COPY backend/agent_catalog.json /build/backend/agent_catalog.json
+COPY backend/video_reserve_tiers.json /build/backend/video_reserve_tiers.json
 COPY backend/seed_tts_languages.json /build/backend/seed_tts_languages.json
+COPY backend/image_reverse_prompt.json /build/backend/image_reverse_prompt.json
 COPY backend/token_data/deepseek-v4.1.bin /build/backend/token_data/deepseek-v4.1.bin
 RUN npm run build
 

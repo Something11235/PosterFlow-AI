@@ -74,7 +74,7 @@ function configuredOrigin(kind, context) {
     : providerOrigin(imageEndpoint(new Headers(context.providerHeaders)));
 }
 
-export function canvasGenerationSettings({ kind, context = {}, model, params = {}, resolution, duration, billingMode, providerOrigin: savedOrigin }) {
+export function canvasGenerationSettings({ kind, context = {}, model, params = {}, resolution, duration, billingMode, providerOrigin: savedOrigin, imageCount }) {
   if (kind !== 'video' && kind !== 'image') throw new Error('请选择生图或视频节点。');
   billingMode ||= billingFor(kind, context);
   if (!['platform', 'own_key'].includes(billingMode)) throw new Error('请选择有效的积分或自带 Key 模式。');
@@ -85,6 +85,14 @@ export function canvasGenerationSettings({ kind, context = {}, model, params = {
   model ||= options.find(item => item.value === preferred)?.value || options[0]?.value;
   if (!options.some(item => item.value === model)) throw new Error('请在当前服务中选择或配置可用模型。');
   const settings = { model, billingMode };
+  // An explicit image batch uses a single native provider request. The
+  // quantity must affect both the quote and the actual request identically.
+  if (kind === 'image' && imageCount != null) {
+    const spec = imageResolutionSpec(model);
+    if (!Number.isSafeInteger(imageCount) || imageCount < 1 || imageCount > (spec?.maxCount || 1) ||
+        (spec?.fixedCount && imageCount !== spec.fixedCount)) throw new Error('请按当前模型支持的张数生成。');
+    if (imageCount > 1) settings.imageCount = imageCount;
+  }
   if (billingMode === 'own_key') {
     const origin = configuredOrigin(kind, context);
     if (savedOrigin && origin !== savedOrigin) throw new Error('请恢复此任务原来的服务地址和 API Key。');
@@ -103,7 +111,7 @@ function inputKind(ref) {
   return ref?.kind || (mime.startsWith('audio/') ? 'audio' : mime.startsWith('video/') ? 'video' : 'image');
 }
 
-function imageRoles(settings, refs) {
+export function imageRoles(settings, refs) {
   const images = refs.filter(ref => inputKind(ref) === 'image');
   const mode = settings.params.imageMode;
   const mixed = images.length !== refs.length;
@@ -213,7 +221,7 @@ function videoParameters(settings, prompt, refs) {
 }
 
 function canvasImageCredits(settings, referenceCount) {
-  return imageCreditCost(settings.model, referenceCount, settings.resolution, 'png', settings.params.mj_speed)
+  return imageCreditCost(settings.model, referenceCount, settings.resolution, 'png', settings.params)
     * (settings.imageCount || 1);
 }
 
@@ -352,8 +360,8 @@ async function imageResult(data, context, settings) {
   const filename = data?.images?.[0]?.filename || data?.job?.image_keys?.[0];
   if (filename && (!status || ['succeeded', 'completed'].includes(status))) {
     try {
-      const names = isMidjourney(settings.model)
-        ? (data.images?.length ? data.images.map(item => item.filename) : data.job.image_keys) : [filename];
+      const names = isMidjourney(settings.model) || settings.imageCount > 1
+        ? (data.images?.length ? data.images.map(item => item.filename) : data.job.image_keys).slice(0, settings.imageCount || 4) : [filename];
       const outputs = await Promise.all(names.map(async name => {
         let blob = await fetchImageBlob(name, { authenticated: context.authenticated, headers: context.authHeaders });
         if (!blob.type || blob.type === 'application/octet-stream') {
@@ -388,7 +396,7 @@ async function submitImage({ context, settings, prompt, requestId, references, s
     return failed(maxReferences ? `当前模型最多支持 ${maxReferences} 张参考图。` : '当前模型仅支持文字生图，请断开参考图或切换模型。');
   }
   if (spec && !spec.automaticResolution && !spec.resolutions.includes(settings.resolution)) return failed('当前模型不支持所选清晰度。');
-  const imageSettings = isMidjourney(settings.model) ? midjourneyFields(settings.model, settings.params, references.length) : { count: 1, quality: 'auto' };
+  const imageSettings = isMidjourney(settings.model) ? midjourneyFields(settings.model, settings.params, references.length) : { count: settings.imageCount || 1, quality: 'auto' };
   const paths = references.length ? await uploadReferenceBlobs(references.map(refEntry), { model: settings.model, headers: uploadHeaders, onUploadProgress }) : [];
   let maskPath;
   try {
@@ -505,7 +513,7 @@ export async function queryCanvasGeneration(options) {
     // Older snapshots may reference retired models or a different billing mode
     // than today's picker. Read them using their original model and billing mode.
     const settings = { model: options.model || (kind === 'video' ? SEEDANCE26 : DEFAULT_PLATFORM_MODEL),
-      billingMode: options.billingMode || 'platform', providerOrigin: options.providerOrigin };
+      billingMode: options.billingMode || 'platform', providerOrigin: options.providerOrigin, imageCount: options.imageCount };
     if (kind === 'video') {
       const data = await videoApi('/tasks/' + encodeURIComponent(requestId), videoOptions(context, settings, signal));
       return await videoResult(data, signal);

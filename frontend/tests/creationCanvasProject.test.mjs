@@ -1,11 +1,48 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connectCanvasNodes } from "../src/lib/creationCanvasProject.js";
-import { canvasNodeAtPoint, moveCanvasNode, canvasNodeBox, resizeCanvasNode, initialCanvasFields, placeBeside } from "../src/components/creationCanvasLayout.js";
+import { canvasNodePrompt } from "../src/lib/creationCanvasStoryboard.js";
+import { canvasViewProject, newCanvasNode, canvasNodeAtPoint, moveCanvasNode, canvasNodeBox, resizeCanvasNode, initialCanvasFields, placeBeside } from "../src/components/creationCanvasLayout.js";
 import {
   CANVAS_LOGIN_READY, confirmGuestCanvasLogin, forgetGuestCanvasLogin,
   readGuestCanvasLogin, rememberGuestCanvasForLogin,
 } from "../src/lib/creationCanvasLogin.js";
+
+test("legacy references use the same name as new reference nodes without renaming custom assets", () => {
+  const ref = initialCanvasFields().nodes.find(n=>n.type==="reference");
+  assert.equal(ref.title,"参考素材");
+  const legacy = {...ref,title:"参考图",assetKind:"video",filename:"主角.mp4",assetId:"keep"};
+  const named = newCanvasNode("reference",100,200,"雨夜街头");
+  const image = newCanvasNode("image",300,100,"参考图");
+  const source = {nodes:[legacy,named,image],edges:[]};
+  const view = canvasViewProject(source);
+  assert.deepEqual(view.nodes[0],{...legacy,title:"参考素材"});
+  assert.equal(view.nodes[1],named);
+  assert.equal(view.nodes[2],image);
+  assert.equal(legacy.title,"参考图");
+  assert.equal(canvasViewProject(view),view);
+});
+
+test("prompt nodes work for either model and old video shortcuts have one display name", () => {
+  const shared = {...newCanvasNode("prompt",0,300),text:"雨夜街道"};
+  const legacy = {...newCanvasNode("prompt",0,0,"视频提示词"),text:"镜头推进"};
+  const named = newCanvasNode("prompt",0,600,"我的运镜");
+  const video = newCanvasNode("video",500,0), image = newCanvasNode("image",500,300);
+  const clean = {nodes:[shared,named,video,image], edges:[]};
+  assert.equal(canvasViewProject(clean),clean);
+  let saved = {...clean,nodes:[...clean.nodes,legacy]};
+  saved = connectCanvasNodes(saved,shared.id,image.id);
+  saved = connectCanvasNodes(saved,shared.id,video.id);
+  saved = connectCanvasNodes(saved,legacy.id,video.id);
+  saved = connectCanvasNodes(saved,named.id,video.id);
+  const view = canvasViewProject(saved);
+  assert.equal(view.nodes.at(-1).title,"提示词");
+  assert.equal(saved.nodes.at(-1).title,"视频提示词");
+  assert.equal(view.nodes[1].title,"我的运镜");
+  assert.equal(view.edges,saved.edges);
+  assert.equal(canvasNodePrompt(view,image.id),"雨夜街道");
+  assert.equal(canvasNodePrompt(view,video.id),"雨夜街道\n镜头推进");
+});
 
 test("context insertion respects canvas scale, pan and the taller video card", () => {
   const view = {x:-200,y:60,k:1.5};

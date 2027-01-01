@@ -3,10 +3,12 @@ import re
 from decimal import Decimal, ROUND_CEILING
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.music_provider import safe_media_url
     from backend.seedance25 import cost_credits
     from backend.video_provider import HAPPYWAN_MODELS as MODELS, SIZES, VideoError, video_text
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from music_provider import safe_media_url
     from seedance25 import cost_credits
     from video_provider import HAPPYWAN_MODELS as MODELS, SIZES, VideoError, video_text
@@ -147,8 +149,8 @@ def estimate(body, refs):
     output_rate, input_rate = map(Decimal, RATES[body['model']][body['resolution']])
     usd = output_seconds * output_rate + input_seconds * input_rate
     reserve_seconds = (output_seconds + input_seconds * input_rate / output_rate).to_integral_value(rounding=ROUND_CEILING)
-    return {'estimated': cost_credits(usd), 'reserved': cost_credits(reserve_seconds * output_rate * Decimal('1.6')),
-            'estimated_usd': usd, 'reference_ms': reference_ms, 'profile': PROFILE}
+    return video_estimate(body['model'], body['resolution'], body['duration'], reference_ms, usd,
+                          PROFILE, cost_credits, reserve_usd=reserve_seconds * output_rate)
 
 
 def payload(body, refs, urls):

@@ -117,6 +117,7 @@ test('gallery shows the observed cause and the action allowed for the actual tas
       {code,message:'旧版本：请重新登录',detail:'请立即重新登录',recovery:['重新生成']},
       ['请先刷新页面','刷新后仍提示需要登录，再重新登录','刷新页面</button>'],['旧版本','请立即重新登录','重新生成'],
     ]),
+    [{code:'IMAGE_COPYRIGHT_NOTICE',refunded:true}, ['可能涉及版权','调整提示词或参考图','预留积分已退回'], ['具体原因暂未确认','已侵权','请等待']],
     [{code:'BUYTOKEN_REQUEST_REJECTED',refunded:true}, ['图片服务未接受本次请求','发起新生成'], ['失败一般为以下原因']],
     [{code:'GENERATE_FAILED'},['具体原因暂未确认','可排查以下情况'],['BACKEND_OFFLINE']],
     [{code:'IMAGE_UNDELIVERED_REFUNDED',refunded:true},['具体失败原因','预留积分已退回'],['BACKEND_OFFLINE']],

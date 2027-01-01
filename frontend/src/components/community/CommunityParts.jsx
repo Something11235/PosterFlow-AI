@@ -1,5 +1,6 @@
 import React, {useId, useLayoutEffect, useRef, useState} from 'react';
 import { AudioLines, Box, Gamepad2, BookOpen, Bookmark, Heart, Image, Layers3, MessageCircle, Quote, Users, Video, X } from 'lucide-react';
+import { CommunityVeil, HidePreview } from './CommunityVeil';
 import { CommunityArtwork } from './CommunityArtwork';
 import { COMMUNITY_KINDS, communityDate, communitySourceUrl, isCommunityProject } from '../../lib/community.js';
 
@@ -39,7 +40,7 @@ export function AccessControls({access, onLogin}) {
   </div>;
 }
 
-export function WorkCover({post, detail = false}) {
+export function WorkCover({post, detail = false, onHide}) {
   const Icon = KIND_ICONS[post.kind] || Quote;
   const [failed, setFailed] = useState(false);
   const [dimensions, setDimensions] = useState(null);
@@ -62,6 +63,7 @@ export function WorkCover({post, detail = false}) {
       {showExcerpt && <span>{excerpt}</span>}
     </div>}
     {media}
+    {onHide && <HidePreview onHide={onHide}/>}
     {detail && media && dimensions && <small className="community-image-size">原图 {dimensions.width} × {dimensions.height} px</small>}
     {!detail&&post.rank>0&&<span className="cq-rank">第 {post.rank} 名 · {post.score} 分</span>}
     {!detail && <span className="community-kind"><Icon size={13}/>{post.kind==='game'?'游戏 · 在线试玩':COMMUNITY_KINDS[post.kind]}</span>}
@@ -72,11 +74,14 @@ export function WorkCover({post, detail = false}) {
   </div>;
 }
 
-export function WorkCard({post, onOpen, onReact, reactionState, loading, fetchedAt}) {
+export function WorkCard({post, adultFeed, revealed, onReveal, onOpen, onReact, reactionState, loading, fetchedAt}) {
   return <article className="community-card">
     <button className="community-card-open" type="button" onClick={onOpen} aria-label={'查看' + COMMUNITY_KINDS[post.kind] + '《' + post.title + '》'}/>
-    <WorkCover post={post}/><div className="community-card-body">
-      <h2>{post.title}</h2>
+    {post.adult && !adultFeed && !revealed
+      ? <CommunityVeil post={post} onShow={() => onReveal(true)}/>
+      : <WorkCover post={post} onHide={post.adult && !adultFeed ? () => onReveal(false) : undefined}/>}
+    <div className="community-card-body">
+      <h2>{post.adult && (adultFeed || revealed) && <span className="cq-r18-tag">R18</span>}{post.title}</h2>
       <div className="community-byline" title={communityDate(post.created_at)}>
         <span className="community-avatar" aria-hidden="true">{Array.from(post.author_name || '?')[0].toUpperCase()}</span>
         <span className="community-author">{post.author_name}</span>

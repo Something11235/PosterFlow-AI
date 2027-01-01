@@ -5,26 +5,49 @@ import {areaEdit,editMethod,region,linkedImage,imageAction} from "./imageModes.j
 import {jsonFile} from "./content.js";
 import {toolFor} from "./catalog.js";
 import {boundedFiles,creativePrompt,dispatchHeaders,pauseForQuery,withinLimit} from "./serviceCommon.js";
+import {filmMediaPrompt} from "./filmPrompts.js";
+
+// Derive defaults from the same model controls for the quote and the request.
+// Frame-based models may lock the aspect ratio to that of the input image.
+function filmMediaSettings(options,settings,{ratio,seconds,filmCount}){
+  const {params,referenceInfo}=options;
+  for(const c of canvasEffectiveControls(settings,referenceInfo)){
+    if(c.disabled||params[c.key]!=null)continue;
+    if(["generate_audio","audio","return_last_frame"].includes(c.key))params[c.key]=false;
+    if(c.key==="size"||c.key==="aspect_ratio"){
+      const match=c.options.find(o=>o.value===ratio||o.label===ratio);
+      if(match)params[c.key]=match.value;
+    }
+    if(c.key==="duration"){
+      const lengths=c.options.map(o=>o.value).filter(n=>n>0);
+      if(lengths.length)params.duration=lengths.find(n=>n>=seconds/filmCount)??lengths.at(-1);
+    }
+  }
+  return canvasGenerationSettings(options);
+}
 
 export function mediaOptions(step,context,referenceInfo){
   const kind=toolFor(step.tool).runner;
-  const params=kind==="video"?videoParams(step):{...step.params.settings};
+  const params=kind==="video"?videoParams(step,referenceInfo):{...step.params.settings};
   for(const key of ["mj_stylize","mj_chaos","mj_weird","mj_seed"]){
     if(params[key]==="")delete params[key];
     else if(params[key]!=null)params[key]=Number(params[key]);
   }
+  const film=step.params.filmShot!=null;
+  if(film&&step.tool==="animate")referenceInfo=referenceInfo?.slice(0,1);
   const options={kind,model:step.model,context,billingMode:step.source,params,
-    providerOrigin:step.params.origin,referenceInfo};
-  const settings=canvasGenerationSettings(options);
+    providerOrigin:step.params.origin,referenceInfo,...(kind==="image"&&{imageCount:step.params.imageCount})};
+  let settings=canvasGenerationSettings(options);
+  if(film)settings=filmMediaSettings(options,settings,step.params);
   if(step.tool==="inpaint"){
     const method=editMethod(settings.model);
     if(!method)throw new Error("请选择支持选区重绘的模型。");
     if(method==="region")options.referenceInfo=[];
   }
-  if(step.tool==="ends"&&settings.params.imageMode!=="frames")throw new Error("此模型不支持指定首尾帧，请更换模型。");
   const controls=canvasEffectiveControls(settings,referenceInfo).filter(c=>
     !["task","web_search","link_url","omni_reference_task_type","workflow","safety_tolerance"].includes(c.key)&&
-    (c.key!=="mj_action"||step.tool!=="generate")&&(c.key!=="imageMode"||step.tool==="animate")&&
+    (c.key!=="mj_action"||step.tool!=="generate")&&
+    (!["imageMode","generation_type"].includes(c.key)||step.tool==="animate"&&!film)&&
     (c.type!=="select"||c.options?.length));
   try{
     const quote=canvasGenerationQuoteDetails(options);
@@ -38,7 +61,8 @@ export async function mediaTool(ctx,connection){
   const {step,signal}=ctx;
   const kind=toolFor(step.tool).runner;
   const context=connection&&kind==="video"?{...ctx.context,videoConnection:connection}:ctx.context;
-  const original={kind,context,signal,requestId:step.rid,model:step.model,billingMode:step.source,providerOrigin:step.params.origin};
+  const original={kind,context,signal,requestId:step.rid,model:step.model,billingMode:step.source,providerOrigin:step.params.origin,
+    ...(kind==="image"&&{imageCount:step.params.imageCount})};
   let result;
   if(!ctx.querying&&linkedVideo(step.tool)){
     await submitLinkedVideo(ctx,connection,creativePrompt(ctx));
@@ -48,6 +72,8 @@ export async function mediaTool(ctx,connection){
     result=await submitCanvasGeneration({...original,model:step.model,action:action.body,references:[],prompt:step.label,
       dispatchHeaders:()=>dispatchHeaders(ctx)});
   }else if(!ctx.querying){
+    const film=step.params.filmCount!=null||step.params.filmShot!=null;
+    const prompt=film?await filmMediaPrompt(ctx):creativePrompt(ctx);
     const references=kind==="video"?await videoReferences(ctx):await boundedFiles(ctx,"image");
     if(step.tool==="ends"&&references.length!==2)throw new Error("请选择一张首帧和一张尾帧。");
     if(step.tool==="inpaint"&&references.length!==1)throw new Error("重绘请选择一张原图。");
@@ -55,7 +81,6 @@ export async function mediaTool(ctx,connection){
     const {options,settings,quote}=mediaOptions(step,context,references);
     if(step.tool!=="inpaint"||editMethod(step.model)!=="region")validateCanvasInputs(settings,references);
     withinLimit(step,quote.reservedCredits);
-    const prompt=creativePrompt(ctx);
     const edit=step.tool==="inpaint"?await areaEdit(step,references[0],prompt):{prompt};
     signal.throwIfAborted();
     result=await submitCanvasGeneration({...options,...original,...edit,references,

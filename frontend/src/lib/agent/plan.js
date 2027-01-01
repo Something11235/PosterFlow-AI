@@ -1,3 +1,7 @@
+import {asksForImage} from "./visualIntent.js";
+import {pictureIntent} from "./pictureIntent.js";
+import {requestedModel} from "./modelIntent.js";
+import {addShotFilm,wantsShotFilm,filmLabel,narrationTool} from "./filmPlan.js";
 import {toolFor,units,assertGraph,MAX_STEPS} from "./catalog.js";
 import {referenceLinks} from "../webReference.js";
 import {CINEMATIC_PRESET} from "../cinematicPreset.js";
@@ -10,11 +14,15 @@ const count=(text,re,fallback,max)=>{
   if(!Number.isInteger(n)||n<1||n>max)throw new Error("请把数量调整到 1 至 "+max+" 之间。");
   return n;
 };
-export function constraints(goal,opts={}){
+export function scopeFlags(goal,opts={}){
   const onlyPlan=/(?:只|仅)(?:要|想要|做|写|给|出|用|需)?(?:一份)?(?:方案|提纲|大纲|脚本|计划|文案)|先(?:做|写)?(?:提纲|大纲)|不(?:要|用)?(?:实际)?生成(?:任何)?媒体/.test(goal);
   const uploadsOnly=/(?:只|仅)(?:能|许|限)?(?:使用|用|采用)?(?:我|用户)?(?:已)?(?:上传|提供|给的|现有)/.test(goal)||!!opts.uploadsOnly;
   const {noVoice,noScore}=omissions(goal);
   const free=/(?:只|仅)(?:用|使用)?本机|不要付费|免费完成|不(?:花|扣|用)(?:平台)?积分|不联网/.test(goal);
+  return {onlyPlan,free,uploadsOnly,noVoice,noScore};
+}
+export function constraints(goal,opts={},defaultBudget=0){
+  const {onlyPlan,free,uploadsOnly,noVoice,noScore}=scopeFlags(goal,opts);
   const caps=[];
   if(opts.budget!==undefined&&opts.budget!==null&&opts.budget!=="")caps.push(units(opts.budget));
   const terms=quantities(goal);
@@ -22,14 +30,14 @@ export function constraints(goal,opts={}){
     caps.push(units(match[1]));
   for(const match of terms.matchAll(/积分(?:上限|预算|限额|最多|不得超过|不超(?:过)?)[约是为：:\s]*(\d+(?:\.\d+)?)/g))
     caps.push(units(match[1]));
-  const budget=free||!caps.length?0:Math.min(...caps);
+  const budget=free?0:caps.length?Math.min(...caps):defaultBudget;
   return {onlyPlan,uploadsOnly,noVoice,noScore,free,budget,
     allowCustom:!free&&!!opts.allowCustom,allowWeb:!free&&!!opts.allowWeb};
 }
 const id=()=>crypto.randomUUID();
 export function createStep(tool,params={},deps=[],refs=[],reason="按本次要求加入",settings={}){
   const spec=toolFor(tool);
-  return {id:id(),rid:id(),tool,toolVersion:spec.version,params,reason,label:spec.name,
+  return {id:id(),rid:id(),tool,toolVersion:spec.version,params,reason,label:filmLabel(tool,params,spec.name),
     deps:[...new Set(deps.filter(Boolean))],refs:[...new Set(refs)],status:"ready",locked:false,
     outputs:[],note:"",source:spec.local?"local":spec.paid?settings.source||"platform":"public",
     model:spec.paid?settings.model||"":"",limit:spec.paid&&settings.source!=="own_key"?settings.limit||0:0};
@@ -52,8 +60,18 @@ export function planGoal(goal,assets=[],opts={}){
   const refImages=files("image"),audio=files("audio"),clips=files("video");
   const add=(name,params,deps,refs,reason)=>{
     if(!permits(policy,name))return;
-    const choices=opts.services?.[toolFor(name).runner]||{};
+    if(name==="personalVoice"&&requestedModel(goal,"tts",params.filmShot)?.model)questions.push("个人音色需要 Seed Audio，系统朗读音色请使用 Seed TTS。");
+    const {runner}=toolFor(name);
+    const choices=opts.services?.[runner]||{};
+    const intent=["search","compare"].includes(name)?null:requestedModel(goal,runner,params.filmShot,params.filmCount);
+    if(intent?.error&&!questions.includes(intent.error))questions.push(intent.error);
     const step=createStep(name,params,deps,refs,reason,choices);
+    if(intent?.model){
+      step.params={...params,requestedModel:intent.model};
+      step.model=intent.model;
+      if(intent.model!==choices.model)step.limit=0;
+      step.reason+="。按要求预选 "+intent.label;
+    }
     steps.push(step);return step.id;
   };
   const sources=[];
@@ -81,9 +99,12 @@ export function planGoal(goal,assets=[],opts={}){
   if(movie&&(!original||/^(?:[，、。 ]|\d+秒|横版|竖版|和|一支|字幕|封面)+$/.test(original))&&!refImages.length&&!clips.length)
     questions.push("产品是什么？可以补充名称、图片，或选择使用虚构的澄音 H1 耳机样例。");
   if(movie&&policy.uploadsOnly&&!refImages.length&&!clips.length)questions.push("只使用上传素材时，需要至少一张产品图或一个视频。");
-  if(movie&&(duration<5||duration>120))questions.push("网页分镜支持 5 到 120 秒，请调整片长。");
+  const shotFilm=!!opts.film||(opts.film!==false&&!timelineOnly&&!wantsSlides&&!policy.free&&!policy.uploadsOnly&&wantsShotFilm(original));
+  if(movie&&!shotFilm&&(duration<5||duration>120))questions.push("网页分镜支持 5 到 120 秒，请调整片长。");
   const brief=add("brief",{},sources,files("text","document","character","recipe"),"统一各份作品使用的名称和事实，缺少的数据会标为待补充");
+  if(opts.film&&policy.onlyPlan)questions.push("要求中写了只做文字方案，请关闭逐镜制作或调整要求。");
   if(policy.onlyPlan)add("outline",{},[brief],[],"仅输出文字提纲，不调用媒体工具");
+  else if(shotFilm)addShotFilm({goal,opts,policy,questions,steps,add,brief,sources,refImages,audio,clips});
   else{
     const logo=refImages.slice(0,1);
     const ref=have("character")?add("role",{},[brief],files("character"),"仅读取选中角色的公开设定"):null;
@@ -101,16 +122,20 @@ export function planGoal(goal,assets=[],opts={}){
       add("canvasPrompt",{mode:clean.includes("续写")?"complete":clean.includes("助写")?"draft":"polish",
         target:/视频/.test(clean)?"video":/音乐/.test(clean)?"music":"image"},[brief,...sources],[],"调用画布写作服务，结果保留为独立文字");
     let generated,voice,song;
+    const imageIntent=requestedModel(goal,"image"),videoIntent=requestedModel(goal,"video");
     const compare=/模型对比|对比.*生图/.test(clean);
-    if(!compare&&/文生图|AI 生图|生成.{0,10}(?:张图|图片|背景图)|图生图|重绘/i.test(clean))
+    if(!compare&&(!movie&&!wantsSlides&&(!refImages.length||/重绘|生图|生成|(?:帮我|请|给我)?画(?:一|个|张|只)/.test(clean))&&asksForImage(clean)||/文生图|AI 生图|生成.{0,10}(?:张图|图片|背景图)|图生图|重绘/i.test(clean)||
+       imageIntent&&/生图|出图|画图|分镜图|图片|图像|海报|插画|图用|图选/.test(clean)))
       generated=add(/重绘/.test(clean)?"inpaint":refImages.length?"reference":"generate",{},[brief],refImages,"按要求生成新素材");
     if(generated){
       const action=/整组重抽/.test(clean)?"mjReroll":/创意放大/.test(clean)?"mjCreative":
         /细节放大/.test(clean)?"mjUpscale":/生成变体/.test(clean)?"mjVariation":"";
       if(action)generated=add(action,{index:count(clean,/第\s*(\d+)\s*张/,1,4)},[generated],[],"使用前一步原单编号，沿用原图的速度和计费来源");
     }
+    const pictures=pictureIntent(clean,refImages);
+    if(pictures?.error)questions.push(pictures.error);
     const groups=compare?[0,1].map(n=>add("compare",{n},[brief],refImages,"每个模型单独报价，结果并排保留")).filter(Boolean):[];
-    if(/(?:用|选|取|保留|挑出|选择|选定)(?:出|中)?第\s*(\d+)\s*(?:张|幅)/.test(quantities(clean))&&
+    if(!pictures&&/(?:用|选|取|保留|挑出|选择|选定)(?:出|中)?第\s*(\d+)\s*(?:张|幅)/.test(quantities(clean))&&
         !/整组重抽|创意放大|细节放大|生成变体/.test(clean)){
       const index=count(clean,/第\s*(\d+)\s*(?:张|幅)/,1,120);
       generated=add("pickImage",{index},groups.length?groups:generated?[generated]:[],groups.length||generated?[]:refImages,
@@ -118,7 +143,7 @@ export function planGoal(goal,assets=[],opts={}){
     }
     const visuals=steps.find(s=>s.id===generated)?.tool==="pickImage"?[]:refImages;
     if(/朗读|配音|旁白|念出来/.test(clean)&&!policy.noVoice&&!/不要.{0,4}配音|翻配/.test(clean))
-      voice=add(/(?:个人|本人|我的|已授权|自有|指定的)音色/.test(clean)?"personalVoice":/文字配音/.test(clean)?"voice":"speech",{},[brief,copy],[],"使用明确选择的音色");
+      voice=add(narrationTool(goal),{},[brief,copy],[],"使用明确选择的音色");
     if(wantsSong&&!(movie&&audio.length))song=add(audio.length?(/改编/.test(clean)?"adapt":"inspo"):"song",{},[brief],audio,"按授权创作原创音频");
     if(/(?:图片|参考图|照片)配声/.test(clean))add("photoSound",{},[brief],logo,"只发送选定的图片");
     if(/参考(?:录音|音频)生成声音|录音配声/.test(clean))add("soundReference",{},[brief],audio,"仅使用取得授权的录音");
@@ -129,16 +154,18 @@ export function planGoal(goal,assets=[],opts={}){
     const canvas=/画布(?!图片反推|反推|提示词)|工作流|只(?:做|要)分镜/.test(clean)?
       add("canvas",{},[...brand,split,generated],visuals,"在独立画布建立分镜与素材引用，原件不变"):null;
     if(/工作流/.test(clean))add("workflow",{},[canvas],[],"只生成脱敏预览，不直接发布");
-    const mode=/生成.{0,6}(?:视频)?样片|视频样片/.test(clean)?"draft":
+    const mode=pictures?.error?"":pictures?.mode?pictures.mode:
+      /生成.{0,6}(?:视频)?样片|视频样片/.test(clean)?"draft":
       /续写视频|视频(?:续写|延长)|延长视频/.test(clean)?"extend":
       /(?:AI|模型)\s*(?:编辑|修改)(?:原|已有的?)?视频|视频(?:模型|AI)编辑/i.test(clean)?"videoEdit":
-      /多模态参考|混合参考|参考(?:素材|音频|视频|文档).{0,8}(?:生成|做)(?:一段)?视频/.test(clean)?"videoReference":
-      /首尾帧/.test(clean)?"ends":/图生视频/.test(clean)?"animate":
-      /文生视频|模型视频|AI\s*生成视频/i.test(clean)?(/文生视频/.test(clean)?"movie":clips.length?"videoReference":refImages.length||generated?"animate":"movie"):"";
-    const modelRefs=mode==="movie"?[]:["animate","ends"].includes(mode)?visuals:
-      [...refImages,...clips,...audio,...(mode==="videoReference"?assets.filter(a=>a.kind==="document"&&/\.(pdf|docx?|pptx?|xlsx?)$/i.test(a.name)).map(a=>a.id):[])];
+      /首尾帧/.test(clean)?"ends":
+      /多图参考|多张(?:图|图片)参考|参考多张(?:图|图片)|多模态参考|混合参考|参考(?:素材|音频|视频|文档).{0,8}(?:生成|做)(?:一段)?视频/.test(clean)?"videoReference":
+      /图生视频/.test(clean)?"animate":
+      /文生视频|模型视频|AI\s*生成视频/i.test(clean)||videoIntent&&/视频|宣传片|短片/.test(clean)?(/文生视频/.test(clean)?"movie":clips.length?"videoReference":refImages.length||generated?"animate":"movie"):"";
+    const modelRefs=pictures?.refs || (mode==="movie"?[]:["animate","ends"].includes(mode)?visuals:
+      [...refImages,...clips,...audio,...(mode==="videoReference"?assets.filter(a=>a.kind==="document"&&/\.(pdf|docx?|pptx?|xlsx?)$/i.test(a.name)).map(a=>a.id):[])]);
     const videoFlags=policy.noScore||policy.noVoice?{settings:{audio:false,generate_audio:false}}:{};
-    let raw=mode?add(mode,videoFlags,[brief,mode!=="movie"&&generated],modelRefs,"按要求交给视频模型生成"):null;
+    let raw=mode?add(mode,videoFlags,[brief,!pictures&&mode!=="movie"&&mode!=="ends"&&generated],modelRefs,pictures?.reason||"按要求交给视频模型生成"):null;
     if(raw&&mode==="draft"&&/再.{0,8}正式片|转正式片/.test(clean))
       raw=add("finalVideo",{},[raw],[],"沿用本人已结算的样片，正式片单独计费");
     if(raw&&/再.{0,10}(?:Omni|原任务|原单).{0,4}续写/i.test(clean))
@@ -226,7 +253,7 @@ export function planGoal(goal,assets=[],opts={}){
   }
   assertGraph(steps);
   const subject=original.match(/[《「“]([^」”》]{1,32})[」”》]/)?.[1];
-  const name=policy.onlyPlan?"内容提纲":movie?"宣传片":wantsSlides?"演示与物料":steps.some(s=>["scene","game"].includes(s.tool))?"互动作品":steps.at(-1).label;
+  const name=policy.onlyPlan?"内容提纲":shotFilm?"逐镜短片":movie?"宣传片":wantsSlides?"演示与物料":steps.some(s=>["scene","game"].includes(s.tool))?"互动作品":steps.at(-1).label;
   return {id:id(),version:1,parent:null,goal,title:subject?subject+" · "+name:(original||goal).split(/[。！；\n]/)[0].slice(0,30),policy,steps,assets,questions,
     status:"ready",events:[],spent:0,approved:false};
 }
@@ -311,8 +338,12 @@ export function appendTool(plan,name,params={}){
 export function changeStep(plan,id,patch){
   const item=plan.steps.find(s=>s.id===id);
   if(!item)throw new Error("步骤已变化。");
+  if(item.params.filmCount&&(!patch||patch.deps||patch.refs))throw new Error("逐镜短片按镜头配对，请在制作要求里调整镜头数和素材。");
   if(item.locked&&(!patch||Object.keys(patch).some(k=>k!=="locked")))throw new Error("请先解锁此步骤。");
   if(!patch&&plan.steps.some(s=>s.deps.includes(id)&&s.locked))throw new Error("锁定的步骤仍依赖此项。");
+  if(patch?.refs && ["ends","videoReference"].includes(item.tool)) {
+    patch={...patch,reason:item.tool==="ends"?"请按当前图片顺序确认首帧和尾帧。":"请按当前顺序核对图片和提示词中的图号。"};
+  }
   if((patch?.refs||patch?.deps)&&item.params.rights)patch={...patch,params:{...item.params,rights:false}};
   if(patch&&toolFor(item.tool).paid&&Object.keys(patch).some(k=>!["allowUpload","locked"].includes(k)))patch={...patch,allowUpload:false};
   const affectsOutput=!patch||Object.keys(patch).some(k=>!["locked","allowUpload","limit"].includes(k));

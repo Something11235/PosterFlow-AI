@@ -81,7 +81,7 @@ export default function CommunityModeration({headers, revision, onRestore, onClo
         : !result.items.length ? <div className="community-mod-empty"><ShieldCheck size={24}/><p>暂无隐藏记录</p></div>
         : <ul className="community-mod-list">{result.items.map(item => <li key={item.kind + ':' + item.id}>
             <div className="community-mod-copy">
-              <div className="community-mod-meta"><span>{TYPES[item.kind]}</span> <time dateTime={item.moderated_at}>{communityDate(item.moderated_at)}</time></div>
+              <div className="community-mod-meta"><span>{TYPES[item.kind]}{item.adult && " · R18"}</span> <time dateTime={item.moderated_at}>{communityDate(item.moderated_at)}</time></div>
               <p className="community-mod-title">{item.title}</p>
               <p className="community-muted">隐藏原因 · {item.reason}</p>
             </div>

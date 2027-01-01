@@ -1,0 +1,105 @@
+.cc-ref-strip, .cc-refs-dialog {
+  --ref-accent:#97d6ff;
+  --ref-border:#354c69;
+  --ref-tile:#12233a;
+  --ref-ink:#edf5ff;
+  --ref-muted:#b6c7df;
+  --ref-background:#111d30;
+}
+:root[data-theme="light"] :is(.cc-refs-dialog,.cc-ref-strip) {
+  --ref-accent:#175e9f;
+  --ref-border:#bbcde2;
+  --ref-tile:#eef5fe;
+  --ref-ink:#183157;
+  --ref-muted:#49617e;
+  --ref-background:#fff;
+}
+.cc-ref-wire {
+  position:absolute; left:calc(100% + 10px); top:calc(50% - 27px); border-radius:5px; padding:2px 5px;
+  font-size:11px; font-weight:600; white-space:nowrap; color:var(--studio-blue,#a3dbff);
+  background:var(--studio-surface,#102038); border:1px solid var(--studio-line,#365b7e); pointer-events:none;
+}
+.cc-node.cc-ref-highlight { outline:2px solid #80deef; outline-offset:3px; }
+.cc-node-header .cc-ref-open {
+  display:inline-flex; align-items:center; gap:3px; flex-shrink:0; margin-left:auto;
+  color:var(--studio-blue,#9dd5ff); border-radius:5px; padding:3px 5px;
+  font-size:11px; font-weight:500; line-height:1.4; background:#669ff51a;
+}
+.cc-ref-open + .cc-more { margin-left:0; }
+.cc-node-header .cc-ref-open:hover { background:#75aaff30; }
+.cc-ref-strip {
+  display:flex; align-items:stretch; height:100%; width:100%; gap:4px; padding:3px;
+  background:var(--ref-background); color:var(--ref-ink); font-size:11px;
+}
+.cc-ref-strip.is-pair { gap:1px; }
+.cc-ref-strip button, .cc-refs-dialog button { cursor:pointer; }
+.cc-ref-strip button:disabled, .cc-refs-dialog button:disabled { cursor:default; }
+.cc-ref-tile {
+  flex:1 1 0; min-width:0; border-radius:5px; position:relative; display:flex; align-items:center;
+  justify-content:center; background:var(--ref-tile); color:var(--ref-muted); overflow:hidden;
+  box-shadow:inset 0 0 0 1px var(--ref-border);
+}
+.cc-ref-tile.is-empty { box-shadow:none; border:1px dashed var(--ref-border); color:var(--ref-accent); }
+.cc-ref-tile:disabled { opacity:.48; }
+.cc-ref-tile :is(svg,span) { margin-bottom:17px; }
+.cc-ref-tile span:not(.cc-ref-wait) { display:none; }
+.cc-ref-tile .cc-ref-wait { font-size:10px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.cc-ref-tile img { min-width:0; width:100%; height:100%; object-fit:contain; }
+.cc-ref-tile b {
+  position:absolute; bottom:3px; left:4px; display:inline-block; color:#f2f7ff; padding:1px 5px;
+  background:#071424dd; border-radius:4px; line-height:15px; font-size:10px; font-weight:600;
+}
+.cc-ref-tile:not(:has(img)) b { color:var(--ref-accent); background:none; left:0; right:0; text-align:center; }
+.cc-ref-tile:is(:hover,:focus-visible):enabled { outline:1px solid var(--ref-accent); outline-offset:-1px; }
+.cc-ref-swap, .cc-ref-extra { flex:0 0 24px; align-self:center; height:28px; color:var(--ref-accent); display:grid; place-items:center; border-radius:5px; }
+.cc-ref-swap:disabled { opacity:.35; }
+.cc-ref-swap:enabled:hover,.cc-ref-extra:hover { background:#7ea9db26; }
+.cc-refs-dialog {
+  margin:auto; width:min(484px,calc(100vw - 24px)); max-height:min(650px,calc(100dvh - 32px));
+  padding:0; color:var(--ref-ink); background:var(--ref-background); font-size:13px;
+  border-radius:16px; border:1px solid var(--ref-border); box-shadow:0 20px 80px #02091880;
+}
+.cc-refs-dialog[open] { display:flex; flex-direction:column; }
+.cc-refs-dialog::backdrop { background:#0208179c; }
+.cc-refs-dialog :is(header,footer),.cc-refs-dialog button,.cc-refs-row,.cc-refs-tools,.cc-refs-modes {
+  display:flex; gap:7px; align-items:center; min-width:0;
+}
+.cc-refs-dialog :is(header,footer) { padding:12px 16px; flex-shrink:0; justify-content:space-between; }
+.cc-refs-dialog header { border-bottom:1px solid var(--ref-border); }
+.cc-refs-dialog h2 { font-size:17px; font-weight:650; margin-right:auto; }
+.cc-refs-dialog button { justify-content:center; border-radius:7px; min-height:32px; padding:5px 8px; }
+.cc-refs-dialog button:enabled:hover { background-color:#79acff1a; color:var(--ref-accent); }
+.cc-refs-body { min-height:0; padding:14px 16px; overflow-y:auto; overscroll-behavior:contain; }
+.cc-refs-modes { border-radius:9px; background:var(--ref-tile); padding:3px; }
+.cc-refs-modes button { flex:1; }
+.cc-refs-modes [aria-pressed=true] { color:var(--ref-accent); background:#71a6ff26; font-weight:600; }
+.cc-refs-dialog p { color:var(--ref-muted); margin:10px 0 14px; line-height:1.6; }
+.cc-refs-dialog p:first-child { margin-top:0; }
+.cc-refs-dialog p[role="alert"] { color:var(--color-error,#ff8e89); padding:0 16px; }
+.cc-refs-row,.cc-refs-dialog .cc-refs-choice {
+  background:var(--ref-tile); border:1px solid var(--ref-border); margin-bottom:7px; border-radius:10px;
+  padding:6px 8px; width:100%; gap:6px; line-height:1.5; font-size:12px;
+}
+.cc-refs-row[draggable=true] { cursor:grab; }
+.cc-refs-row strong { color:var(--ref-accent); min-width:30px; font-weight:600; }
+.cc-refs-dialog .cc-refs-origin { padding:2px; flex:1; justify-content:flex-start; text-align:left; }
+.cc-refs-tools { gap:0; }
+.cc-refs-tools button:disabled { opacity:.3; }
+.cc-refs-thumb { width:64px; height:46px; display:grid; place-items:center; flex-shrink:0; overflow:hidden; border-radius:6px; background:var(--ref-background); color:var(--ref-accent); }
+.cc-refs-thumb span { display:none; }
+.cc-refs-thumb:has(.cc-ref-wait)::after { content:"···"; }
+.cc-refs-thumb img { width:100%; height:46px; object-fit:contain; }
+.cc-refs-label { flex:1; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.cc-refs-label small { display:block; font-size:11px; color:var(--ref-muted); }
+.cc-refs-choice[aria-pressed=true] { color:var(--ref-accent); border-color:var(--ref-accent); }
+.cc-refs-dialog .cc-refs-add { width:100%; padding:10px; border:1px dashed var(--ref-border); color:var(--ref-accent); }
+.cc-refs-dialog footer { color:var(--ref-muted); font-size:12px; border-top:1px solid var(--ref-border); }
+.cc-refs-dialog footer button:enabled { background:#2365c0; color:#fff; padding:6px 18px; }
+.cc-refs-dialog footer button:enabled:hover { background:#3675d4; color:#fff; }
+@media(max-width:480px) {
+  .cc-refs-body { padding:12px 10px; }
+  .cc-refs-row { gap:4px; padding:6px 4px 6px 7px; }
+  .cc-refs-thumb { width:44px; height:40px; }
+  .cc-refs-tools button { padding:4px 7px; min-height:38px; }
+  .cc-refs-dialog :is(header,footer) { padding:10px; }
+}

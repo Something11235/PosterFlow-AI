@@ -34,10 +34,32 @@ def synchronized(u,tid,old,state,ticket):
 store.write=synchronized
 jobs={}
 media='https://fixtures.media.invalid/'
-def reply(tool):
+def reply(tool, payload):
+    if tool == 'split' and '短片分镜剧本' in payload['messages'][0]['content']:
+        directed='你是短片导演' in payload['messages'][0]['content']
+        if '潮汐' in json.dumps(payload['messages'], ensure_ascii=False):
+            extra={'direction':dict(count=3,seconds=15,ratio='9:16',voice=True,captions=True,music=False,effects=False)} if directed else {}
+            return json.dumps({**extra,'style':'海边清晨，暖色逆光', 'shots':[
+                {'title':'潮汐','description':'潮水缓慢漫过沙滩','camera':'航拍俯视','narration':'潮水从远方来。'},
+                {'title':'礁石','description':'浪花拍打礁石','camera':'平视推近','narration':'越过黑色礁石。'},
+                {'title':'海鸟','description':'海鸟飞向远方','camera':'跟随拉远','narration':'海鸟越飞越远。'}
+            ]}, ensure_ascii=False)
+        if directed:
+            return json.dumps({'direction':dict(count=2,seconds=10,ratio='16:9',voice=False,captions=False,music=False,effects=False),
+                'style':'风帆与落日','shots':[
+                    {'title':'红日','description':'远方落日','camera':'全景','narration':''},
+                    {'title':'港湾','description':'停靠港湾','camera':'缓慢拉远','narration':''}
+                ]}, ensure_ascii=False)
+        return json.dumps({'style':'海边清晨，暖色逆光，白色风帆', 'shots':[
+            {'title':'启航','description':'小船离开沙滩','camera':'全景平移','narration':'从这里出发。'},
+            {'title':'迎风','description':'风帆越过海岬','camera':'近景推镜','narration':'向远方去。'}
+        ]}, ensure_ascii=False)
     if tool=='plan':return json.dumps({'steps':[{'tool':'poster','reason':'按画幅整理物料'},{'tool':'table','reason':'核对单价和数量'}]},ensure_ascii=False)
     if tool=='split':return json.dumps({'shots':[{'title':'第'+str(i+1)+'镜','description':'耳罩上的细节','camera':'微距'} for i in range(6)]},ensure_ascii=False)
     if tool=='search':return json.dumps({'text':'示例资料摘录','sources':[{'url':'https://source.invalid/about','title':'样本页','cited':True}]},ensure_ascii=False)
+    if tool=='write' and 'sheets' in str(payload):
+        return json.dumps({'sheets':[{'name':'书单','rows':[['日期','篇目'],['周三','春日']]}]},ensure_ascii=False)
+    if tool=='write' and '完整正文' in str(payload):return '春日计划\n第一周安排园艺活动，第二周阅读。'
     return '用于验证回执和内容回读的测试样本 · '+tool
 def studio_result(tool,d):
     from backend import chat_routes,spatial_projects as spatial
@@ -98,6 +120,13 @@ def discussion(d):
     text="可以考虑隔音耳机和轻便雨衣。通勤时你更在意防雨还是安静？"
     if len(d["messages"])>=3:
         text="先确定受众和场景。\n【制作要求】为「澄音 H1」通勤耳机写一份产品提案，只写提纲。"
+    if "本次只做一张静态图" in prompt:
+        text="【生图描述】一只奶白色的猫咪坐在云上钓星星，暖黄色星光，梦幻的蓝紫夜空，水彩手绘。"
+        if "TEST_ASK" in prompt or ("帮我画一张头像" in prompt and "奶白色小猫钓星星" not in prompt):
+            text="你希望以什么为主体？可以是小猫或小狗。"
+    if "为茶山设计两个镜头" in prompt:
+        assert "第1镜｜5秒｜具体画面｜运镜" in json.dumps(d,ensure_ascii=False)
+        text="前后呼应，先看山再看人。\n【制作要求】茶山短片，10秒，横屏。\n第1镜｜5秒｜晨雾漫过山谷｜慢慢推进\n第2镜｜5秒｜采茶人托起新芽｜手部特写"
     if "TEST_LONG" in prompt:
         text="创意"*3200
     if "对话图片" in prompt:
@@ -136,7 +165,7 @@ def paid():
     tid=request.headers.get('X-PosterFlow-Agent')
     sid=request.headers.get('X-Agent-Step')
     d=request.get_json()
-    if not tid and not sid and request.path.startswith('/api/chat/') and 'PosterFlow Agent 的创作搭档' in json.dumps(d,ensure_ascii=False):
+    if not tid and not sid and request.path.startswith('/api/chat/') and any(mark in json.dumps(d,ensure_ascii=False) for mark in ('PosterFlow Agent 的创作搭档', '本次只做一张静态图')):
         return discussion(d)
     if not tid or not sid:return {'message':'Missing protected headers'},403
     step=next(s for s in store.read(user.id,tid)['steps'] if s['id']==sid)
@@ -156,7 +185,7 @@ def paid():
         except Exception as err:
             return {'submission':'not_submitted','error':str(err),'message':str(err)},400
     elif 'chat/' in request.path:
-        try:text=studio_result(tool,d) if 'studio' in d else reply(tool)
+        try:text=studio_result(tool,d) if 'studio' in d else reply(tool,d)
         except Exception as e:
             import traceback
             traceback.print_exc()

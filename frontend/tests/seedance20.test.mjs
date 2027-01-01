@@ -17,11 +17,11 @@ test('standard model uses four resolutions and 4000 codepoints without exposing 
 });
 
 test('standard quotes use twenty percent and video-only duration while previous prices and ordering persist',()=>{
- for(const [resolution,expected,reserved] of [['480p','7.5','12'],['720p','16','25.5'],['1080p','39.5','63'],['4k','80','128']]){
+ for(const [resolution,expected,reserved] of [['480p','7.5','8.5'],['720p','16','18'],['1080p','39.5','43.5'],['4k','80','128']]){
   const q=seedance20Quote({...defaultSeedance20(),resolution});assert.equal(q.text,expected);assert.equal(q.reservedText,reserved);
  }
  const v={...defaultSeedance20(),resolution:'480p'},a={kind:'audio',duration_ms:3000};
- assert.equal(videoQuote(v,[a]).text,'7.5');assert.equal(videoQuote(v,[{kind:'video',duration_ms:3000},a]).reservedText,'11.5');
+ assert.equal(videoQuote(v,[a]).text,'7.5');assert.equal(videoQuote(v,[{kind:'video',duration_ms:3000},a]).reservedText,'9');
  assert.equal(videoQuote(defaultVideo()).text,'2.5');assert.equal(videoQuote(defaultSeedance25()).text,'11');
  assert.deepEqual(VIDEO_MODELS.filter(m=>m.id.startsWith("seedance-2.") || m.id==="seedance-2-5-flash").map(m=>m.id),['seedance-2.5','seedance-2-5-flash','seedance-2.0','seedance-2.0-fast','seedance-2.0-mini']);
  assert.equal(VIDEO_MODELS.find(m=>m.id==="seedance-2-5-flash").available,true);assert.equal(VIDEO_MODELS.find(m=>m.id==="seedance-2.0").available,true);

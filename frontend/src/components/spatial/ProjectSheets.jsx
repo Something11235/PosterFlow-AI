@@ -1,16 +1,17 @@
 import React, {useCallback, useRef, useState} from 'react';
 import {ArrowUpRight, Box, Check, Copy, FileArchive, FileJson, FileUp, FolderOpen, Image, LoaderCircle, LockKeyhole, Plus, Trash2} from 'lucide-react';
-import {blankProject, downloadBlob, exportFile, importFile, newProject, projectTitle, checkProject} from '../../lib/spatial/projects';
+import {blankProject, downloadBlob, exportFile, newProject, projectTitle, checkProject} from '../../lib/spatial/projects';
 import {blenderDownload,downloadGlb} from '../../lib/spatial/blender';
-import {isFree,sourceOf,checkFreeProject} from '../../lib/spatial/free';
-import {maxGameFiles,projectJsonLimit,projectPageLimit,sourceCapacity} from '../../lib/spatial/source';
+import {isFree,sourceOf} from '../../lib/spatial/free';
+import {maxGameFiles,sourceCapacity} from '../../lib/spatial/source';
 import {checkpointOf} from '../../lib/spatial/generation';
-import {offlinePage,previewPage,prepareSceneSource,restoreProject} from '../../lib/spatial/previewPage';
+import {offlinePage,previewPage} from '../../lib/spatial/previewPage';
 import {isBlankGame} from '../../lib/spatial/game';
 import {exampleProject, inFreeWorkspace, isSiteDemo, siteDemos} from '../../lib/spatial/demos';
+import {readProjectFile,sceneFileTypes} from './readProjectFile.js';
 import {Sheet,Tool} from './Ui';
 
-export function ProjectLibrary({kind,jobs,recovery,book,onClose,notify,importOnly,onExample}) {
+export function ProjectLibrary({kind,jobs,recovery,book,onClose,notify,importOnly,onExample,dropNotice}) {
   const [ask,setAsk]=useState(null);
   const [error,setError]=useState('');
   const file=useRef(null);
@@ -34,14 +35,8 @@ export function ProjectLibrary({kind,jobs,recovery,book,onClose,notify,importOnl
         const project=await importGameSources(entries);
         const name=entries.length===1?entry.name.replace(/\.zip$/i,''):'导入的游戏';
         switchTo({...newProject(kind,name,project),modify:true});
-      } else if(/\.json$/i.test(entry.name)){
-        if(entry.size>projectJsonLimit)throw new Error('请选择 3 MiB 以内的 JSON 工程。');
-        switchTo(importFile(kind,await entry.text()));
       } else {
-        if(entry.size>projectPageLimit)throw new Error('请选择 16 MiB 以内的网页或脚本。');
-        const text=await entry.text();
-        const project=is3d?await prepareSceneSource(text):checkFreeProject(kind,restoreProject(text,kind));
-        switchTo({...newProject(kind,entry.name.replace(/\.[^.]+$/,''),project),modify:true});
+        switchTo(await readProjectFile(kind,entry));
       }
     } catch(e){setError(e instanceof SyntaxError?'文件格式无效，请选择导出的 JSON 工程。':e.message);}
   }
@@ -49,15 +44,17 @@ export function ProjectLibrary({kind,jobs,recovery,book,onClose,notify,importOnl
     switchTo({...newProject(kind,item.title.slice(0,30)+' · 副本',item.project,item.source),prompt:item.prompt,demo:item.demo,effort:item.effort,modify:!isFree(item.project)||!!sourceOf(item.project)});
     notify('已打开副本。');
   }
-  const picker=<input ref={file} type="file" aria-label="从本地导入工程" multiple={!is3d} accept={is3d?'.json,.js,.html,.htm':'.json,.html,.htm,.zip,.js,.css'} hidden
+  const picker=<input ref={file} type="file" aria-label="从本地导入工程" multiple={!is3d} accept={is3d?sceneFileTypes:'.json,.html,.htm,.zip,.js,.css'} hidden
     onChange={e=>{read(Array.from(e.target.files));e.target.value='';}}/>;
   if(importOnly)return <Sheet title="导入工程" onClose={onClose}>
-    <p className="pfsp-hint">{is3d?'可导入完整 HTML 网页、Three.js 场景脚本（.js）或 JSON 工程。':'可导入离线 HTML、源码 ZIP 或本站 JSON 工程。也可同时选择同一目录的 index.html 和它引用的 .js、.css 文件。'}
+    {dropNotice}
+    <p className="pfsp-hint">{is3d?'可拖入完整 HTML 网页、Three.js 场景脚本（.js）或 JSON 工程。':'可导入离线 HTML、源码 ZIP 或本站 JSON 工程。也可同时选择同一目录的 index.html 和它引用的 .js、.css 文件。'}
       {!is3d && '含入口最多 '+maxGameFiles+' 个文件，'}源码合计最多 {sourceCapacity}。导入后保存为独立项目，点击运行后才执行。</p>
     <div className="pfsp-files">{picker}<button type="button" className="pfsp-main" onClick={()=>file.current.click()}><FileUp size={16}/>选择文件</button></div>
     {error && <p className="pfsp-error" role="alert">{error}</p>}
   </Sheet>;
   return <Sheet title="我的项目" onClose={onClose}>
+    {dropNotice}
     <div className="pfsp-files">
       <button className="pfsp-main" type="button" onClick={()=>switchTo(blankProject(kind,free))}>
         <Plus size={16}/>{is3d?'新建空白场景':'新建游戏'}</button>

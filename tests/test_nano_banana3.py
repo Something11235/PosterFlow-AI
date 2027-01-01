@@ -31,7 +31,7 @@ class NanoBanana3Tests(unittest.TestCase):
         self.submit = self.stack.enter_context(patch.object(provider, 'submit', return_value=TASK))
 
     def post(self, **fields):
-        data = {'platform_model': MODEL, 'request_id': RID, 'prompt': '调整试片构图', 'pricing_version': 3, **fields}
+        data = {'platform_model': MODEL, 'request_id': RID, 'prompt': '调整试片构图', 'pricing_version': 4, **fields}
         return self.client.post('/api/apimart-images/generations', json=data, headers=HEADERS)
 
     def test_svg_requests_and_unsupported_combinations(self):
@@ -80,7 +80,7 @@ class NanoBanana3Tests(unittest.TestCase):
                 {'model':MODEL,'prompt':'调整试片构图','n':count,'resolution':tier,'size':'auto'})
         for name, ratio in {**provider.RATIOS, **provider.NANO3_RATIOS}.items():
             self.assertEqual(provider.build_request(MODEL, {'prompt':'图','size':name})['size'], ratio)
-        for tier, expected in zip(pricing.TIERS[MODEL], ('1','1.5','2')):
+        for tier, expected in zip(pricing.TIERS[MODEL], ('1','1.5','2.5')):
             for refs in (0,1,14):
                 self.assertEqual(pricing.unit_cost(MODEL,tier,refs), Decimal(expected))
                 self.assertEqual(pricing.unit_cost(MODEL,tier,refs), pricing.unit_cost('gemini-nano-banana-2.1',tier,refs))

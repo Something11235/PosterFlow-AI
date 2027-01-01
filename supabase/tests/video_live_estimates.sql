@@ -74,6 +74,9 @@ begin
 
     expected:=ceil(item.expected_usd*7*1.2*2/0.38)/2;
     hold:=ceil(coalesce(item.hold_usd,item.expected_usd)*1.6*7*1.2*2/0.38)/2;
+    if item.rpc not in ('seedance_mini','flux3') and item.params->>'resolution'<>'4k' then
+      hold:=least(hold,ceil(expected*case when item.rpc='kling45' then 2.2 else 2.4 end)/2);
+    end if;
     select balance into balance_before from public.credit_accounts where user_id=u;
     rid:=gen_random_uuid();
     execute create_sql into result using owner,u,rid,fp,item.params,item.refs;

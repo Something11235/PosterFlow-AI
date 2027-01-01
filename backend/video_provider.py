@@ -9,8 +9,10 @@ from decimal import Decimal, ROUND_CEILING
 import requests
 
 try:
+    from backend.video_reserve import reserve_amount
     from backend.music_provider import safe_media_url, custom_endpoints, pinned_custom_response, MusicError
 except ModuleNotFoundError:
+    from video_reserve import reserve_amount
     from music_provider import safe_media_url, custom_endpoints, pinned_custom_response, MusicError
 
 MODEL = 'seedance-2.0-mini'
@@ -221,7 +223,11 @@ def video_price(body, references):
     reference_ms=validate_video_references(references)
     rate = MINI_USD[body['resolution']][int(reference_ms > 0)]
     usd = (Decimal(reference_ms) / 1000 + body['duration']) * rate
-    return (usd * 7 * Decimal('1.2') * Decimal('1.6') * 2 / Decimal('0.38')).to_integral_value(rounding=ROUND_CEILING) / 2
+    base = usd * 7 * Decimal('1.2') * 2
+    estimate = (base / Decimal('0.38')).to_integral_value(rounding=ROUND_CEILING) / 2
+    ceiling = (base * Decimal('1.6') / Decimal('0.38')).to_integral_value(rounding=ROUND_CEILING) / 2
+    return reserve_amount(MODEL, MINI_PROFILE['version'], body['resolution'], body['duration'],
+                          reference_ms, estimate, ceiling)
 
 
 def video_payload(body, references, urls):

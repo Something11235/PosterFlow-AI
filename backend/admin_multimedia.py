@@ -2,11 +2,11 @@
 import re
 try:
     from backend.music_failure_reasons import REASONS
-    from backend.generation_failures import IMAGE_TIMEOUT, REFERENCE_FAILURE_REASONS
+    from backend.generation_failures import IMAGE_COPYRIGHT_NOTICE, IMAGE_TIMEOUT, REFERENCE_FAILURE_REASONS
     from backend.video_provider import video_failure
 except ModuleNotFoundError:
     from music_failure_reasons import REASONS
-    from generation_failures import IMAGE_TIMEOUT, REFERENCE_FAILURE_REASONS
+    from generation_failures import IMAGE_COPYRIGHT_NOTICE, IMAGE_TIMEOUT, REFERENCE_FAILURE_REASONS
     from video_provider import video_failure
 
 LABELS = {
@@ -16,6 +16,7 @@ LABELS = {
     'MUSIC_AUDIO_POLICY_REJECTED': '参考音频上传审核',
     'MUSIC_LYRICS_COPYRIGHT': '歌词版权限制', 'MUSIC_ARTIST_REFERENCE': '艺人名称限制',
     'MUSIC_CONTENT_REJECTED': '内容审核', 'VIDEO_CONTENT_REJECTED': '内容审核',
+    'IMAGE_COPYRIGHT_NOTICE': '版权风险提示',
     'MUSIC_PROVIDER_TIMEOUT': '服务超时', 'IMAGE_PROVIDER_TIMEOUT': '服务超时',
     'VIDEO_PROVIDER_TIMEOUT': '服务超时', 'PROVIDER_TIMEOUT': '服务超时',
     'VIDEO_REFERENCE_RESOLUTION': '参考素材尺寸', 'VIDEO_REFERENCE_INVALID': '参考素材不符',
@@ -42,6 +43,8 @@ def explanation(kind, code):
         'VIDEO_OMNI_FRAME_INVALID', 'VIDEO_CONTINUATION_INVALID',
     }:
         reason = video_failure(code)[1]
+    elif kind == 'image' and code == 'IMAGE_COPYRIGHT_NOTICE':
+        reason = IMAGE_COPYRIGHT_NOTICE
     elif kind == 'image' and code in {'IMAGE_PROVIDER_TIMEOUT', 'PROVIDER_TIMEOUT'}:
         reason = IMAGE_TIMEOUT
     elif kind == 'image' and code in REFERENCE_FAILURE_REASONS:

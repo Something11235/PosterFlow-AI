@@ -7,6 +7,7 @@ import logging
 import math
 import re
 import socket
+from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 import requests
@@ -19,14 +20,16 @@ except ModuleNotFoundError:
 
 BASE = "https://api.apimart.ai/v1"
 MIDJOURNEY_REFERENCE_BYTES = 12 * 1024 * 1024
+MIDJOURNEY_V9 = "midjourney-v9"
+# Canvas can use a frame as an Imagine reference, even for V9 where Edits is unavailable.
+_MJ_BASE = {"references": 4, "count": 4, "automatic_resolution": True, "resolutions": (), "canvas_edit": True}
+_MJ8 = {**_MJ_BASE, "credit_cost": 1.5, "speed_credit_costs": {"relax": 1.5, "fast": 2}}
 MIDJOURNEY_MODELS = {
-    model: {"name": label, "version": version, "references": 4, "count": 4,
-            "credit_cost": 1.5, "speed_credit_costs": {"relax": 1.5, "fast": 2},
-            "automatic_resolution": True, "resolutions": (), "canvas_edit": True}
-    for model, label, version in (
-        ("midjourney-v8.2", "Midjourney V8.2", "8.2"),
-        ("midjourney-niji-8", "Midjourney Niji 8", "niji 8"),
-    )
+    MIDJOURNEY_V9: {**_MJ_BASE, "name": "Midjourney V9", "version": "9",
+                    "credit_cost": 2, "speed_credit_costs": {"fast": 2},
+                    "mj_credit_costs": {"standard": 2, "hd": 3, "thinking": 4, "hd_thinking": 5}},
+    "midjourney-v8.2": {**_MJ8, "name": "Midjourney V8.2", "version": "8.2"},
+    "midjourney-niji-8": {**_MJ8, "name": "Midjourney Niji 8", "version": "niji 8"},
 }
 NANO3 = "gemini-nano-banana-3"
 NANO3_REFERENCE_COUNT = 14
@@ -371,6 +374,34 @@ def submit(key, body, request_id):
     return task_id
 
 
+def _svg_cost(row, task_id):
+    """Read only a matching completed APIMart receipt. None means manual review."""
+    if (task_id not in (row.get("id"), row.get("task_id"))
+            or row.get("model", NANO3) != NANO3
+            or row.get("currency", "USD") not in ("USD", "usd")):
+        return None
+
+    def amount(value):
+        text = str(value)
+        if len(text) > 40 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]{1,2})?", text):
+            raise ValueError()
+        parsed = Decimal(text)
+        if not 0 < parsed <= 10000 or parsed.as_tuple().exponent < -18:
+            raise ValueError()
+        return parsed
+
+    try:
+        cost = amount(row.get("cost"))
+        if cost > 1000:
+            return None
+        credits = row.get("credits_cost")
+        if credits is not None and abs(amount(credits) - cost * 10) > Decimal("0.00001"):
+            return None
+        return str(cost)
+    except (InvalidOperation, ValueError):
+        return None
+
+
 def query(key, task_id, *, model=None):
     if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
         raise ImageTaskError("APIMART_TASK_INVALID", "图片任务编号无效。")
@@ -378,7 +409,7 @@ def query(key, task_id, *, model=None):
         return _midjourney().query(key, task_id)
     payload = api_request("GET", f"/tasks/{task_id}?language=zh", key)
     row = payload.get("data", payload)
-    if not isinstance(row, dict) or (row.get("id") and row["id"] != task_id):
+    if not isinstance(row, dict) or any(row.get(field) and row[field] != task_id for field in ("id", "task_id")):
         raise ImageTaskError("APIMART_TASK_INVALID", "图片任务状态暂时无法确认。", 503)
     images = (row.get("result") or {}).get("images", [])
     urls = []
@@ -391,8 +422,11 @@ def query(key, task_id, *, model=None):
     status = row.get("status")
     if status == "success":
         status = "completed"
-    return {"status": status if status in ("pending", "processing", "completed", "failed", "cancelled") else "unknown", "urls": urls,
-            "error_code": image_failure_code(row.get('error') or row) if status in ('failed', 'cancelled') else None}
+    result = {"status": status if status in ("pending", "processing", "completed", "failed", "cancelled") else "unknown", "urls": urls,
+              "error_code": image_failure_code(row.get('error') or row) if status in ('failed', 'cancelled') else None}
+    if model == NANO3 and status == "completed":
+        result["svg_cost_usd"] = _svg_cost(row, task_id)
+    return result
 
 
 def upload_reference(key, encoded, *, request_id=None, reference_index=None):

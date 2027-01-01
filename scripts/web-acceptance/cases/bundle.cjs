@@ -11,10 +11,17 @@ module.exports=async function bundle(key,files) {
   const build=await rolldown({
     input:entry,
     plugins:[{
-      // These focused probes don't load the optional HEIF wasm or node:fs path.
+      // Logic-only probes use Rolldown directly. The full UI cases load styles
+      // through Vite. Keep CSS side effects out of the standalone JS bundle.
       name:'bundled-urls',
-      resolveId(id){if(id==='node:fs/promises'||id.endsWith('?url'))return '\0asset'},
-      load(id){if(id==='\0asset')return 'export default "unavailable-in-test"'}
+      resolveId(id){
+        if(id.endsWith(".css"))return '\0standalone-style'
+        if(id==='node:fs/promises'||id.endsWith('?url'))return '\0asset'
+      },
+      load(id){
+        if(id==='\0standalone-style')return 'export {}'
+        if(id==='\0asset')return 'export default "unavailable-in-test"'
+      }
     }],
     transform:{define:{'import.meta.env':'{}','process.env.NODE_ENV':'"production"'}}
   })

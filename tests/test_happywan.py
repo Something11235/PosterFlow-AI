@@ -139,7 +139,7 @@ class HappyWanContractTests(unittest.TestCase):
         refs = [reference('video'), reference('audio', 'voice'), reference('image', 'portrait')]
         prime = parameters('happywan-prime', resolution='720P')
         quote = happywan.estimate(prime, refs)
-        self.assertEqual((quote['estimated_usd'], quote['estimated'], quote['reserved']), (Decimal('.83570'), Decimal('18.5'), Decimal('32')))
+        self.assertEqual((quote['estimated_usd'], quote['estimated'], quote['reserved']), (Decimal('.83570'), Decimal('18.5'), Decimal('22.5')))
         self.assertEqual(video_price(prime, refs), quote['reserved'])
         self.assertEqual(quote['profile']['version'], 'happywan-gold-usd-half-v1')
         self.assertEqual(happywan.estimate(prime, refs[:1]), quote)

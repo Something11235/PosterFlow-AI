@@ -1,7 +1,8 @@
+import { reviewPromptCopies } from "./reviewPromptCopies.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { validateCanvasScope } from "../lib/canvasAssistant.js";
 import { updateCanvasProject } from "../lib/creationCanvasProject";
-import { fetchCanvasText, finishCanvasText } from "../lib/creationCanvasText";
+import { ASSIST_MEDIA_INPUT, fetchCanvasText, finishCanvasText, prepareMediaAssist } from "../lib/creationCanvasText";
 
 const preflight = new Set(["CANVAS_AI_INPUT_INVALID", "CANVAS_AI_MODEL_UNAVAILABLE", "CANVAS_AI_PENDING_LIMIT",
   "ACCOUNT_FROZEN", "EMAIL_UNVERIFIED", "INSUFFICIENT_CREDITS"]);
@@ -72,10 +73,19 @@ export default function useCanvasTextAssistant({ owner, project, projectRef, con
 
   async function start(input) {
     if (configured === false) { report("AI 文字服务尚未配置，已编辑的内容已保存在本机。"); return; }
-    if (!contextRef.current.authenticated) { login(); return; }
     const id = projectRef.current?.id;
     if (!id) return;
-    const task = { id: crypto.randomUUID(), input, at: Date.now() };
+    if (input.action === "split" && Array.from(input.script.trim()).length > 16000) {
+      const copies = await reviewPromptCopies([{key:"script",label:"拆镜剧本",value:input.script,limit:16000}]);
+      if (!copies || !mounted.current || projectRef.current?.id !== id) return;
+      input = {...input, reviewedScript:copies.script};
+    }
+    if (!contextRef.current.authenticated) { login(); return; }
+    if (["video", "image"].includes(input.kind) &&
+        [input.text, input.context].some(text => text && Array.from(text).length > ASSIST_MEDIA_INPUT)) {
+      report("AI 助写单次可处理 " + ASSIST_MEDIA_INPUT + " 字符，请分段处理。原稿已保留。"); return;
+    }
+    const task = { id: crypto.randomUUID(), input:prepareMediaAssist(input), at: Date.now() };
     try {
       await queuedWrites.current;
       const next = await updateCanvasProject(owner, id, current => {

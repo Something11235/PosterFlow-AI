@@ -1,0 +1,23 @@
+.pa-film-overview,.pa-film-batch,.pa-film-budget,.pa-film-groups {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:8px;min-width:0;overflow-wrap:anywhere
+}
+.pa-film-overview,.pa-film-batch {
+  padding:14px;border-radius:13px;background:var(--pa-tint);border:1px solid var(--pf-edge);margin-block:2px 8px
+}
+.pa-film-overview strong,.pa-film-overview button,.pa-film-batch button {
+  display:flex;align-items:center;gap:7px;line-height:1.5;min-width:0;flex-wrap:wrap
+}
+.pa-film-overview strong {font-size:15px}
+.pa-film-overview strong svg,.pa-film-overview .pa-film-total,.pa-film-batch button svg {color:var(--pf-blue)}
+.pa-film-overview button,.pa-film-batch button,.pa-film-budget button {
+  justify-content:center;font-size:13px;padding:7px 10px;min-height:38px;white-space:normal
+}
+.pa-film-groups {gap:5px;margin-block:3px}
+.pa-film-groups button {display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;text-align:left;gap:6px}
+.pa-film-groups b {font-weight:600}
+.pa-film-groups button span {color:var(--pf-blue);font-variant-numeric:tabular-nums}
+.pa-film-groups button small {font-size:12px;text-align:right}
+.pa-film-overview small,.pa-film-batch small {line-height:1.6}
+.pa-film-batch button+small {padding-top:10px;border-top:1px solid var(--pf-edge)}
+.pa-film-budget {margin-block:8px}
+.pa-step[data-shot] .pa-step-body .pa-service {gap:8px}

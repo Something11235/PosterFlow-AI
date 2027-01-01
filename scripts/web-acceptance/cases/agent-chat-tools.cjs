@@ -1,5 +1,6 @@
 const {run,setup,assert,fail}=require('./paid.cjs')
 const {root}=require('./base.cjs')
+const {openPanel,dismiss,models,checkDefaultModel,attachFile}=require('./agent-toolbar.cjs')
 const hold="先帮我整理一份耳机的设计方案"
 const textFile=(name,text)=>({name,mimeType:"text/plain",buffer:Buffer.from(text)})
 async function exercise(b,width,fn){
@@ -10,7 +11,7 @@ async function exercise(b,width,fn){
  const settled=async()=>{await btn("用作制作要求").last().waitFor();await p.locator('.chat-run').waitFor({state:'detached'})}
  try{
   await go('agent')
-  await p.locator('.pa-agent-input .chat-model').filter({hasText:"GPT-6.3 Astra"}).waitFor()
+  await checkDefaultModel(p)
   await fn({...t,input,log,send,settled,requests})
   assert.doesNotMatch(await log.innerText(),/GPT-6\.3|DeepSeek|自定义 API|积分|思考强度/)
   assert(!calls.some(c=>c.headers['x-posterflow-agent']||c.path.includes("/generations")))
@@ -24,7 +25,7 @@ async function steering({p,btn,input,log,send,requests,settled,snap}){
  const queue=p.getByRole('region',{name:'待发送消息'})
  const start=async()=>{
    const posted=p.waitForRequest(root+'/api/chat/messages')
-   await send(hold);await posted;await btn('加入队列').waitFor()
+   await send(hold);await posted;await btn('停止生成').waitFor()
  }
  await start()
  await send("还想做一张海报")
@@ -37,7 +38,9 @@ async function steering({p,btn,input,log,send,requests,settled,snap}){
  await btn("移除待发送消息").last().click()
  await input.fill("先讨论佩戴舒适度，其他的稍后再说")
  await btn("立即引导").waitFor()
- assert(await btn("查看方案").isDisabled())
+ assert.equal(await btn("加入队列").locator("svg").count(),1)
+ assert.equal(await btn("停止生成").count(),0)
+ await btn("制作工具").click();assert(await btn("查看方案").isDisabled());await btn("制作工具").click()
  await snap("18-steer")
  assert.equal(requests().length,1)
  if(p.viewportSize().width>600)await input.press("Control+Enter")
@@ -71,14 +74,11 @@ async function steering({p,btn,input,log,send,requests,settled,snap}){
  await btn("回到最新消息").click()
 }
 async function materials({p,btn,input,log,send,requests,snap,settled}){
- const attach=async(label,file)=>{
-   const [picker]=await Promise.all([p.waitForEvent("filechooser"),btn(label).click()])
-   await picker.setFiles(file)
- }
- await attach("添加制作附件",textFile("制作私有.txt","PRODUCTION_ONLY"))
+ await attachFile(p,"添加制作附件",textFile("制作私有.txt","PRODUCTION_ONLY"))
  await btn("移除 制作私有.txt").waitFor()
- await attach("添加对话附件",textFile("想法.txt","CHAT_BRIEF"))
+ await attachFile(p,"添加对话附件",textFile("想法.txt","CHAT_BRIEF"))
  await p.locator(".chat-attachment-list button").waitFor()
+ await require('./agent.cjs').product(p)
  const base64=require('node:fs').readFileSync(__dirname+'/samples/product.png').toString("base64")
  await input.evaluate((el,raw)=>{
    const dt=new DataTransfer()
@@ -90,7 +90,10 @@ async function materials({p,btn,input,log,send,requests,snap,settled}){
  const tour=p.locator("dialog.cc-tour:modal")
  await btn("Agent新手指引").click()
  await tour.locator("h2").waitFor()
- for(let i=0;i<4;i++)await btn("下一步",tour).click()
+ for(const title of ["从一个想法开始","选模型，直接聊","对话附件 · 给 AI 看","制作附件 · 用在作品里"]){
+   assert.equal(await tour.locator("h2").innerText(),title)
+   await btn("下一步",tour).click()
+ }
  assert.equal(await tour.locator("h2").innerText(),"把聊过的素材用于制作")
  assert.match(await tour.locator("p").innerText(),/图片已压缩.*原图/)
  await p.keyboard.press("Escape")
@@ -149,7 +152,7 @@ async function compression({p,go,btn,log,send,settled,requests,snap}){
  assert.match(messages[0].content,/产品是轻量通勤耳机/)
  assert(JSON.stringify(messages).length<50000)
  assert.equal(requests().length,2)
- await btn("对话记录").click()
+ await btn("历史记录").click()
  const history=p.getByRole("dialog",{name:"Agent 对话记录"})
  await btn("导出",history).click()
  await history.getByRole("checkbox").first().check()
@@ -166,13 +169,20 @@ async function continuation({p,btn,log,input,send,requests,snap}){
  await log.getByText(/后半段，选好材料/).waitFor()
  assert.equal(requests().length,4)
  await send("建议一句追问")
- await btn("填入建议 帮我对比地铁和公交").waitFor()
- await input.press("Tab")
+ await p.locator(".chat-suggestion span").filter({hasText:"帮我对比地铁和公交"}).waitFor()
+ const suggest=p.locator(".chat-suggestion span")
+ const box=await suggest.boundingBox()
+ await input.click({position:{x:Math.max(2,box.x-(await input.boundingBox()).x+6),y:12}})
+ assert.equal(await input.inputValue(),"")
+ assert.equal(await input.evaluate(el=>document.activeElement===el),true)
+ const fill=btn("填入建议 帮我对比地铁和公交")
+ if(p.viewportSize().width<721)await fill.click()
+ else{assert(!await fill.isVisible()); await input.press("Tab")}
  assert.equal(await input.inputValue(),"帮我对比地铁和公交")
- await p.locator('.chat-persistent').click()
- await p.getByRole("switch",{name:"持续模式"}).click()
- await p.getByLabel("持续模式积分上限").selectOption("1")
- await p.keyboard.press("Escape")
+ const panel=await openPanel(p,models)
+ await panel.getByRole("switch",{name:"持续模式"}).click()
+ await panel.getByLabel("持续模式积分上限").selectOption("1")
+ await dismiss(p,panel)
  await input.press("Enter")
  await log.getByText(/已完成复核/).waitFor()
  assert.equal(requests().length,7)

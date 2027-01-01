@@ -8,6 +8,7 @@
   position:absolute; top:0; left:0; align-items:flex-start; max-width:calc(100% - 10px);
   min-height:0; padding:5px 6px; background:transparent; border:none; color:#97abc6;
   text-align:left; font-size:16px; font-weight:400; line-height:1.6;
+  display:flex; gap:8px; pointer-events:none; user-select:none; -webkit-user-select:none;
 }
 .ai-chat .chat-suggestion span {
   display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere;
@@ -16,56 +17,22 @@
   flex:none; font-family:inherit; font-weight:500; font-size:12px; line-height:18px; padding:0 5px; margin-top:3px;
   border:1px solid currentColor; border-radius:5px;
 }
-.ai-chat .chat-suggestion svg { display:none; }
+.ai-chat .chat-input-wrap .chat-suggestion button { display:none; }
 [data-theme="light"] .ai-chat .chat-input-wrap .chat-suggestion { color:#576f90; }
-.ai-chat .chat-input-wrap .chat-suggestion:hover { color:var(--color-accent); }
 @media(pointer:coarse),(max-width:720px) {
-  .ai-chat .chat-input-wrap .chat-suggestion { font-size:14px; min-height:40px; }
+  .ai-chat .chat-input-wrap .chat-suggestion { font-size:14px; width:100%; max-width:none; padding-right:0; justify-content:space-between; }
   .ai-chat .chat-suggestion kbd { display:none; }
-  .ai-chat .chat-suggestion svg { display:block; margin-top:3px; }
+  .ai-chat .chat-input-wrap .chat-suggestion button {
+    pointer-events:auto; display:flex; flex:none; justify-content:center; font-size:13px; margin-top:-4px;
+    border:1px solid var(--chat-line); color:inherit; background:transparent; min-height:40px; min-width:48px;
+    border-radius:12px; padding:0 8px;
+  }
 }
 .ai-chat .chat-persistent-note { display:block; margin-top:4px; line-height:1.6; overflow-wrap:anywhere; }
-.ai-chat .chat-body:not(.empty) .chat-composer:has(.chat-persistent) {
+.ai-chat .chat-body:not(.empty) .chat-composer[data-standalone] {
   min-height:0;
   overflow-y:auto;
   scrollbar-width:thin;
-}
-.ai-chat .chat-actions .chat-persistent {
-  flex:none;
-  align-items:center;
-  justify-content:center;
-  gap:6px;
-  border:1px solid var(--chat-line);
-  background:var(--color-bg-tertiary);
-  color:var(--color-text-secondary);
-}
-.ai-chat .chat-actions .chat-persistent svg:first-child { width:18px; height:18px; }
-.ai-chat .chat-actions .chat-persistent svg:last-child { width:14px; height:14px; }
-.ai-chat .chat-actions .chat-persistent:is([data-on=true],[aria-expanded=true]) {
-  color:#d6c6ff;
-  border-color:#856ac1;
-  background:#362956;
-}
-[data-theme="light"] .ai-chat .chat-actions .chat-persistent:is([data-on=true],[aria-expanded=true]) {
-  color:#562ab2;
-  border-color:#ae96e9;
-  background:#eee8ff;
-}
-.ai-chat .chat-actions .chat-persistent[data-on=true] svg:first-child { stroke-width:2.6; }
-@media(max-width:720px) {
-  .ai-chat .chat-composer .chat-actions:has(.chat-persistent) {
-    grid-template-columns:36px minmax(0,1fr) auto auto;
-  }
-  .ai-chat .chat-actions:has(.chat-persistent) .chat-model { grid-column:2 / 4; }
-  .ai-chat .chat-actions:has(.chat-persistent) .chat-submit { grid-column:4; max-width:50px; line-height:1.2; }
-  .ai-chat .chat-actions:has(.chat-persistent) .chat-effort { grid-column:2; grid-row:2; }
-  .ai-chat .chat-actions:has(.chat-persistent) .pf-web-trigger { width:36px; min-height:36px; }
-  .ai-chat .chat-actions:has(.chat-persistent) .pf-web-trigger span { display:none; }
-  .ai-chat .chat-actions .chat-persistent { grid-row:2; grid-column:3; min-width:36px; }
-  .ai-chat .chat-actions:not(:has(.chat-effort)) .chat-persistent { grid-column:2/4; }
-}
-@media(max-width:435px),(min-width:721px) and (max-width:975px) {
-  .ai-chat .chat-actions:has(.chat-effort) .chat-persistent :is(span,svg:last-child) { display:none; }
 }
 .ai-chat .chat-run button { display:inline-flex; align-items:center; gap:6px; min-height:34px; }
 .ai-chat .chat-run svg, .ai-chat .chat-queue svg { width:15px; height:15px; }
@@ -103,6 +70,6 @@
   .chat-attachments p { min-width:150px; }
 }
 @media(max-height:590px) {
-  .ai-chat .chat-body.empty:has(.chat-persistent) .chat-symbol { display:none; }
-  .ai-chat .chat-body.empty:has(.chat-persistent) .chat-welcome p { display:none; }
+  .ai-chat .chat-body.empty:has(.chat-composer[data-standalone]) .chat-symbol { display:none; }
+  .ai-chat .chat-body.empty:has(.chat-composer[data-standalone]) .chat-welcome p { display:none; }
 }

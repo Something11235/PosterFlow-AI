@@ -1,0 +1,20 @@
+.pa-shot-options {margin:12px 0 5px}
+.pa-shot-pick>button {color:var(--pf-blue);gap:7px;border-radius:20px;padding:7px 14px;font-size:14px}
+.pa-shot-pick>button[aria-pressed=true] {color:var(--pf-text);background:var(--pa-tint);border-color:var(--pf-blue)}
+.pa-shot-options fieldset {margin:16px 0 0;padding:12px 16px 14px;min-width:0;border:1px solid var(--pf-edge);border-radius:14px;background:var(--pa-tint);font-size:14px}
+.pa-shot-options legend {font-weight:600;padding:0 6px;color:var(--pf-blue);line-height:1.7}
+.pa-shot-spec {display:grid;grid-template-columns:1fr 1fr 1.45fr;gap:12px;margin:0 0 14px}
+.pa-shot-spec label {display:grid;gap:6px;min-width:0}
+.pa-shot-spec :is(input,select) {min-width:0;width:100%}
+.pa-shot-options .pf-row label {display:inline-flex;align-items:center;gap:6px}
+.pa-shot-options small {display:block;margin-top:10px}
+@media(max-width:520px){
+  .pa-shot-options fieldset {padding:10px 12px}
+  .pa-shot-spec {grid-template-columns:1fr 1fr;gap:8px}
+  .pa-shot-spec label:last-child {grid-column:1/-1}
+}
+.pa-shot-pick,.pa-shot-pick [role=group]{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pa-shot-pick [role=group]{gap:2px;padding:3px;border-radius:11px;border:1px solid var(--pf-edge);background:var(--pa-tint)}
+.pa-workspace .pa-shot-pick [role=group] button{min-height:30px;padding:5px 10px;border:1px solid transparent;background:transparent;color:var(--pf-mute);font-size:13px;border-radius:8px}
+.pa-workspace .pa-shot-pick [role=group] button[aria-pressed=true]{background:color-mix(in srgb,var(--pf-blue) 14%,transparent);color:var(--pf-ink);border-color:color-mix(in srgb,var(--pf-blue) 45%,transparent)}
+.pa-shot-options>small{display:block;font-size:13px;line-height:1.5;margin-top:8px;color:var(--pf-mute)}

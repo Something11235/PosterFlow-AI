@@ -9,11 +9,11 @@ begin
  assert private.omni_flash_charge(.88)=19.5 and private.omni_flash_charge(1)=22.5;
  assert private.omni_flash_charge(.296)=7 and private.omni_flash_charge(1.32)=29.5 and private.omni_flash_charge(2.64)=58.5;
  r:=public.begin_omni_flash_job(o,u,rid,'platform','generate',repeat('a',64),p,'[]');
- assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=19.5 and (r#>>'{job,reserved_credits}')::numeric=31.5,r::text;
+ assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=19.5 and (r#>>'{job,reserved_credits}')::numeric=23.5,r::text;
  assert r#>>'{job,requested_duration}'='-1' and r#>>'{job,pricing_profile,markup}'='1.2';
- assert (r->>'balance')::numeric=968.5;
+ assert (r->>'balance')::numeric=976.5;
  r:=public.begin_omni_flash_job(o,u,rid,'platform','generate',repeat('a',64),p,'[]');assert (r->>'existing')::boolean;
- assert (select balance from public.credit_accounts where user_id=u)=968.5;
+ assert (select balance from public.credit_accounts where user_id=u)=976.5;
  r:=public.begin_omni_flash_job(o,u,rid,'platform','generate',repeat('b',64),p,'[]');assert r->>'code'='VIDEO_REQUEST_CONFLICT';
  r:=public.apply_seedance20_fast_job(o,rid,'completed',null,null,'[]',.88);assert r->>'code'='VIDEO_NOT_FOUND';
  r:=public.apply_omni_flash_job('user-other',rid,'completed',null,null,'[]',.88);assert r->>'code'='VIDEO_NOT_FOUND';
@@ -48,9 +48,9 @@ begin
  -- Real-cost snapshot survives retries, and cannot deliver while awaiting topup.
  rid:=gen_random_uuid();r:=public.begin_omni_flash_job(o,u,rid,'platform','generate',repeat('d',64),p,'[]');
  update public.credit_accounts set balance=0 where user_id=u;
- r:=public.apply_omni_flash_job(o,rid,'completed',null,null,'[]',2);assert r#>>'{job,billing_status}'='awaiting_balance' and (r->>'required_credits')::numeric=13;
+ r:=public.apply_omni_flash_job(o,rid,'completed',null,null,'[]',2);assert r#>>'{job,billing_status}'='awaiting_balance' and (r->>'required_credits')::numeric=21;
  r:=public.begin_omni_flash_job(o,u,gen_random_uuid(),'platform','generate',repeat('e',64),p,'[]');assert r->>'code'='VIDEO_UNSETTLED_BALANCE';
- update public.credit_accounts set balance=13 where user_id=u;
+ update public.credit_accounts set balance=21 where user_id=u;
  r:=public.apply_omni_flash_job(o,rid,'completed',null,null,'[]',.1);assert r#>>'{job,billing_status}'='settled' and (r#>>'{job,charged_credits}')::numeric=44.5;
  -- BYOK is isolated by key/endpoint scope, with zero website charge even without USD.
  rid:=gen_random_uuid();r:=public.begin_omni_flash_job(o||'-'||repeat('a',64),u,rid,'own_key','generate',repeat('a',64),p,'[]');assert (r->>'ok')::boolean;

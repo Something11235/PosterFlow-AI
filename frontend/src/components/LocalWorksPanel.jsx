@@ -1,5 +1,6 @@
 import ImageToolButton from "./ImageToolButton";
 import React, { useEffect, useRef, useState } from "react";
+import LauncherNoticeButton from "./LauncherNoticeButton.jsx";
 import { Archive, ChevronDown, Download, FileAudio, FileImage, FileVideo, FolderOpen, HardDrive, RefreshCw, Share2, Trash2, Upload } from "lucide-react";
 import { saveBrowserFile } from "../lib/browserSave";
 import { canChooseLocalWorksDirectory, chooseLocalWorksDirectory, deleteLocalWork, getAutoSave, getLocalWorkBlob, getLocalWorksLocation, listLocalWorks, reconnectLocalWorksDirectory, setAutoSave, useBrowserLocalWorks } from "../lib/localWorksStore";
@@ -30,13 +31,17 @@ function InstallForAutoSave({ onInstall, busy }) {
     return () => window.removeEventListener("appinstalled", done);
   }, []);
   const mobile = appleMobile || /Android|Mobile/i.test(navigator.userAgent);
+  if(!mobile&&!installed)return <>
+    <div><h3>自动保存新作品</h3><p>桌面启动器即将上线。现在可以先手动保存或备份作品。</p></div>
+    <LauncherNoticeButton className="works-install" disabled={busy}/>
+  </>;
   return <>
     <div>
       <h3>自动保存新作品</h3>
       <p role="status">{installed ? "已安装。" : mobile ? "添加后，" : "安装后，"}从{mobile ? "主屏幕" : "桌面"}打开 PosterFlow，再到「保存与备份」开启自动保存。</p>
     </div>
     {!installed && <button type="button" className="works-install" onClick={onInstall} disabled={busy}>
-      <Download size={16} aria-hidden="true"/>{mobile ? "添加到手机桌面" : "安装桌面应用"}
+      <Download size={16} aria-hidden="true"/>添加到手机桌面
     </button>}
   </>;
 }

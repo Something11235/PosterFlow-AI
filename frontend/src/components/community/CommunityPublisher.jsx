@@ -2,6 +2,7 @@ import React, {useEffect, useRef, useState} from 'react';
 import { Check, FileUp, Send } from 'lucide-react';
 import { COMMUNITY_KINDS, communityDate, communityPostUrl, communityRequest, isCommunityBook, isCommunityMedia, isCommunityProject } from '../../lib/community.js';
 import { AccessControls, BookPreview, CommunityDialog, PromptParameters } from './CommunityParts';
+import { CommunityAdultChoice } from './CommunityAdultControls';
 import GalleryImagePreview from '../GalleryImagePreview';
 import WorkflowPreview from './WorkflowPreview';
 import './community.css';
@@ -15,6 +16,7 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
   const media = isCommunityMedia(kind), book = isCommunityBook(kind), project = isCommunityProject(kind);
   const [title, setTitle] = useState(draft.title || '');
   const [description, setDescription] = useState(draft.description || '');
+  const [adult, setAdult] = useState(draft.adult === true);
   const [prompt, setPrompt] = useState(draft.prompt || (typeof draft.content === 'string' ? draft.content : ''));
   const [sharePrompt, setSharePrompt] = useState(false);
   const initialId = draft.task_id || draft.source_id || '';
@@ -108,7 +110,7 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
     event.preventDefault();
     if (lock.current) return;
     setError('');
-    const body = {kind,title:title.trim(),description:description.trim()};
+    const body = {kind,title:title.trim(),description:description.trim(),adult};
     if (draft.fromAgent && !permission) {setError('请先核对素材授权和公开范围。');return;}
     if (!body.title) {setError('请填写作品名称。');return;}
     if (media) {
@@ -206,9 +208,10 @@ function PublicationForm({kind, draft, headers, onPublished, busy, setBusy}) {
       {kind === 'music' && !selected.prompt && <p className="community-muted">这首音乐的原始提示词未保留。站内提示词历史保存 7 天，仍可发布音频和下方已有的参数。</p>}
       <PromptParameters {...selected}/></details>}
     {kind === 'prompt' && (draft.model || Object.keys(draft.parameters || {}).length > 0) && <details className="community-disclosure" open><summary>即将公开的参数</summary><PromptParameters model={draft.model} parameters={draft.parameters}/></details>}
+    <CommunityAdultChoice checked={adult} onChange={setAdult}/>
     </fieldset>
     {error && <p className="community-error" role="alert">{error}</p>}
-    <footer className="community-form-footer"><span>发布后，访客可以查看此作品。</span>
+    <footer className="community-form-footer"><span>{adult ? "作品将公开发布，并显示 R18 标签。" : "发布后，访客可以查看此作品。"}</span>
       <button className="community-primary" disabled={busy || preparing || (media && !selected) || (book && !content) || (draft.fromAgent && !permission)} type="submit"><Send size={15}/>{busy ? '发布中…' : '确认发布'}</button></footer>
   </form>;
 }
@@ -218,7 +221,7 @@ export default function CommunityPublisher({draft, headers, access, onLogin, onC
   const [busy,setBusy] = useState(false);
   const [receipt,setReceipt] = useState(null);
   if (receipt) return <CommunityDialog title="作品已发布" onClose={onClose}><div className="community-dialog-body">
-    <p>《{receipt.title}》已发布到作品广场。</p>
+    <p>《{receipt.title}》已发布到作品广场。{receipt.adult && "已添加 R18 标签，预览默认模糊。"}</p>
     <div className="community-detail-actions"><button className="community-primary" type="button" onClick={onClose}>返回工作区</button>
       <a className="community-secondary" href={communityPostUrl(receipt.id)} target="_blank" rel="noopener noreferrer">在广场查看这件作品 ↗</a></div>
   </div></CommunityDialog>;

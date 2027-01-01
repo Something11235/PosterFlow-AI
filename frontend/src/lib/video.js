@@ -60,13 +60,22 @@ export function initialVideoValues(profile={}) {
   return defaultVideoForModel(SEEDANCE26);
 }
 
+// The editor always keeps the original. Only the selected generation service
+// determines whether an assembled request is ready to send.
+export const VIDEO_PROMPT_CAPACITY=32000;
+export function videoPromptLimit(model){
+  if(isSeedance20(model))return 4000;
+  if(isMinimaxH3(model))return 7000;
+  if(model===WAN30||isHappyWan(model))return 20000;
+  return VIDEO_PROMPT_CAPACITY;
+}
 export function cleanVideoHistory(parameters) {
   try {
     if (parameters?.model===KLING45) return buildKling45(parameters);
     if (isHappyWan(parameters?.model)) return buildHappyWan(parameters);
     return buildVideoParameters({...defaultVideoForModel(parameters?.model),...parameters,workflow:parameters?.draft_request_id?'final':parameters?.draft?'draft':'generate',web_search:parameters?.tools?.some(t=>t?.type==='web_search')});
   }
-  catch { return {model:VIDEO_MODEL,prompt:String(parameters?.prompt || '').slice(0,32000)}; }
+  catch { return {model:VIDEO_MODEL,prompt:Array.from(String(parameters?.prompt || '')).slice(0,VIDEO_PROMPT_CAPACITY).join('')}; }
 }
 export function restoreVideoHistory(entry) {
   const body=cleanVideoHistory(entry?.parameters);

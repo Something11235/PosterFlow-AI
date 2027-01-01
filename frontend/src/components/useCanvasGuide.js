@@ -1,3 +1,4 @@
+import { canvasOrderGuide, canvasVideoGuide } from "../lib/canvasInstructions.js";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 import { UsageNoticeReady } from "../lib/usageNotice";
@@ -5,12 +6,14 @@ import { guideBusy, ownsGuide, reserveGuide, releaseGuide } from "../lib/guideAc
 
 export const GuideAccount = createContext(null);
 
-const exportStep = { target: '[data-canvas-guide="export"]', title: "把成品打包带走", description: "在这里勾选项目里的参考图、生成结果和尾帧，一次下载为 ZIP 文件。" };
+const exportStep = { target: '[data-canvas-guide="export"]', title: "把成品打包带走", description: "在这里勾选项目里的参考素材、生成结果和尾帧，一次下载为 ZIP 文件。" };
 const replayStep = { target: '[data-canvas-guide="help"]', title: "随时重看指引", description: "点这里重看指引。旁边的播放按钮能看当前页面的实操演示，勾选「分步看」就能做一步、看一步。" };
 
 export const graphGuide = [
   { target: '[data-canvas-guide="storyboard"]', title: "从剧本开始做分镜", description: "打开分镜工作台，粘贴剧本或手动添加镜头。选好画面、模型和时长后，可以先看预计积分，再决定生成。" },
-  { target: ".cc-toolbar .cc-add", title: "在画布上搭建流程", description: "点「添加节点」放入参考图、提示词或生成节点。拖动节点标题调整位置，把右侧输出端连到下一节点的左侧输入端。" },
+  { target: ".cc-toolbar .cc-add", title: "在画布上搭建流程", description: "点「添加节点」放入参考素材或提示词。提示词可以接生图，也可以接视频。把右侧输出端连到下一节点的左侧输入端。" },
+  { target: ".cc-toolbar .cc-add", title: "从视频的最后一帧接着创作", description: canvasVideoGuide },
+  { target: ".cc-graph", title: "指定首尾帧和图号", description: canvasOrderGuide },
   { target: '[data-canvas-guide="projects"]', title: "接着上次的项目创作", description: "这里可以新建、重命名或切换项目。每行右侧可以删除本机项目，删除前请先备份需要的素材。" },
   exportStep, replayStep,
 ];

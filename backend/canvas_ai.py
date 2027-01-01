@@ -39,7 +39,9 @@ CANVAS_TEXT_SECONDS = 250  # Remaining function time is available for committing
 FALLBACK_REASONS = {"TAVERN_MODEL_TIMEOUT": "timeout", "TAVERN_MODEL_UNAVAILABLE": "unavailable"}
 MAX_SHOTS = 16
 MAX_SCRIPT = 16000
-MAX_PROMPT = 6000
+MAX_PROMPT = 6000  # stored suggestion, independent of the source draft
+MAX_MEDIA_INPUT = 32000
+MAX_INPUT_BOUND = 125000  # begin_canvas_text_request
 MAX_STORYBOARD_OUTPUT_TOKENS = 8192
 MODES = {
     "draft": "按用户的想法和要求起草可直接填入目标字段的内容。",
@@ -167,10 +169,15 @@ def prepare(kind, payload):
         field_limit = payload.get("max_length", MAX_PROMPT)
         if type(field_limit) is not int or not 1 <= field_limit <= MAX_PROMPT:
             raise InvalidDocument("字段长度设置无效。")
+        media = target in ("image", "video")
+        input_limit = MAX_MEDIA_INPUT if media else MAX_PROMPT
+        continuation = payload.get("continuation_only", False)
+        if type(continuation) is not bool or (continuation and (not media or mode != "complete")):
+            raise InvalidDocument("仅图片或视频提示词补全支持单独返回后文。")
         material = {}
         for field, limit, label in (
-            ("text", MAX_PROMPT, "提示词"),
-            ("context", MAX_PROMPT, "画面背景"),
+            ("text", input_limit, "提示词"),
+            ("context", input_limit, "画面背景"),
             ("target_model", 120, "目标模型"),
             ("field_label", 120, "字段用途"),
         ):
@@ -179,9 +186,9 @@ def prepare(kind, payload):
         if not material["text"] and (mode != "draft" or not material["context"]):
             raise InvalidDocument("请先填写创作想法或需要修改的提示词。")
         prefix_length = prompt_length(material["text"], payload)
-        if mode == "complete" and prefix_length >= field_limit - 1:
+        if mode == "complete" and not continuation and prefix_length >= field_limit - 1:
             raise InvalidDocument("当前提示词已达到长度上限，可选择润色。")
-        max_text = field_limit - prefix_length - 1 if mode == "complete" else field_limit
+        max_text = field_limit - prefix_length - 1 if mode == "complete" and not continuation else field_limit
         system = (
             common
             + "\n"
@@ -211,7 +218,7 @@ def result_document(kind, answer, payload):
     if not isinstance(data, dict):
         raise InvalidDocument("结果格式无效。")
     if kind == "image-analysis":
-        return image_analysis.result_document(data, MAX_PROMPT)
+        return image_analysis.result_document(data, MAX_PROMPT, payload.get("options"))
     if kind == "prompt":
         field_limit = payload.get("max_length", MAX_PROMPT)
         result = string(data.get("prompt"), field_limit, "提示词")
@@ -221,7 +228,10 @@ def result_document(kind, answer, payload):
             prefix = payload["text"].strip()
             if result == prefix:
                 raise InvalidDocument("模型未补充内容。")
-            if not result.startswith(prefix):
+            if payload.get("continuation_only"):
+                if result.startswith(prefix):
+                    result = string(result[len(prefix):], field_limit, "后文")
+            elif not result.startswith(prefix):
                 result = string(prefix + "\n" + result, field_limit, "提示词")
         if prompt_length(result, payload) > field_limit:
             raise InvalidDocument("建议超过当前字段的长度限制。")
@@ -391,8 +401,10 @@ def run_request(kind, user_id, payload, deadline):
     input_bound = image_analysis.INPUT_BOUND if vision else 1024 + sum(
         len(msg["content"].encode("utf-8")) + 80 for msg in messages
     )
+    if input_bound > MAX_INPUT_BOUND:
+        raise CanvasError("CANVAS_AI_INPUT_INVALID", "本次文字与附加要求合计过长，请分段助写。原稿已保留。")
     if wants_search(kind, payload):
-        input_bound = min(125000, input_bound + chat_search.SEARCH_BOUND)
+        input_bound = min(MAX_INPUT_BOUND, input_bound + chat_search.SEARCH_BOUND)
     begin = rpc(
         "begin_canvas_text_request",
         {
@@ -474,7 +486,7 @@ def create_canvas_ai_blueprint(server):
                 },
             },
             credits_per_million=models_by_id[MODEL_ORDER[0]]["credits_per_million"],
-            limits={"script": MAX_SCRIPT, "prompt": MAX_PROMPT, "shots": MAX_SHOTS},
+            limits={"script": MAX_SCRIPT, "prompt": MAX_PROMPT, "media_input": MAX_MEDIA_INPUT, "shots": MAX_SHOTS},
         )
 
     @bp.get("/requests/<rid>")

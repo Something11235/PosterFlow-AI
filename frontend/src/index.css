@@ -2,6 +2,12 @@
 @import "./components/modelStatus.css";
 @import "./components/modelPicker.css";
 
+/* Avoid color-mix(currentColor, transparent) on ::placeholder in older
+   WebKit. Component-specific placeholders still override the base layer. */
+@layer base {
+  ::placeholder { color: var(--color-text-muted); opacity: 1; }
+}
+
 @theme {
   --color-bg-primary: #090d14;
   --color-bg-secondary: #0f1623;

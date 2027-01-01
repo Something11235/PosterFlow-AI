@@ -28,7 +28,7 @@ class MuseVideoTests(unittest.TestCase):
                                 'resolution': '720p', 'aspect_ratio': 'auto', 'duration': 10})
         self.assertEqual(provider.video_payload(body, [], []), {**body, 'n': 1})
         self.assertEqual(parameters(generation_type='auto'), body)
-        self.assertEqual(provider.video_price(body, []), Decimal('4.5'))
+        self.assertEqual(provider.video_price(body, []), Decimal('4'))
         self.assertEqual(muse.estimate(body, [])['estimated'], Decimal('3'))
         for ratio in ['auto', '16:9', '9:16', '1:1', '21:9', '2:3', '3:2', '4:3', '3:4']:
             self.assertEqual(parameters(aspect_ratio=ratio)['aspect_ratio'], ratio)
@@ -48,7 +48,7 @@ class MuseVideoTests(unittest.TestCase):
             body = parameters(generation_type=mode, aspect_ratio='2:3')
             result = provider.video_payload(body, refs[:count], urls[:count])
             self.assertEqual(result, {**body, 'n': 1, 'image_urls': urls[:count]})
-            self.assertEqual(provider.video_price(body, refs[:count]), Decimal('4.5'))
+            self.assertEqual(provider.video_price(body, refs[:count]), Decimal('4'))
         for mode, invalid in [('reference', []), ('frame', []), ('frame', refs[:2]), ('auto', refs + [image(11)]),
                               ('auto', [image(1), image(1)]), ('reference', [{**image(1), 'kind': 'audio'}]),
                               ('auto', [image(1, 0)]), ('auto', [image(1, True)]), ('auto', [{'kind': 'image', 'id': '1'}]),

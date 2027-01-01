@@ -4,8 +4,10 @@ from datetime import datetime, timedelta, timezone
 import uuid
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.video_provider import VideoError, SIZES, SEEDANCE_OMNI_MODELS as MODELS, SEEDANCE26_MODELS as MODELS26, TASK_ID, video_text
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from video_provider import VideoError, SIZES, SEEDANCE_OMNI_MODELS as MODELS, SEEDANCE26_MODELS as MODELS26, TASK_ID, video_text
 
 MODEL,FLASH_MODEL,MODEL26,FLASH_MODEL26=MODELS
@@ -192,11 +194,8 @@ def estimate(body,refs,source=None):
     rates,profile=PRICING[body['model']]
     rate=rates[body['resolution']][1 if ref_ms else 0]
     usd=(Decimal(seconds)+Decimal(ref_ms)/1000)*rate
-    # Adaptive/wide frames consume more tokens than the 16:9 public estimate.
-    # Reserve 1.6x, settle only the returned actual USD cost, release the rest.
-    reserved=cost_credits(usd*Decimal('1.6'))
-    return {'estimated':cost_credits(usd),'reserved':reserved,'reference_ms':ref_ms,'requested':requested,
-            'estimated_usd':usd,'rate_usd':rate,'profile':profile}
+    quote = video_estimate(body['model'], body['resolution'], requested, ref_ms, usd, profile, cost_credits)
+    return {**quote, 'requested': requested, 'rate_usd': rate}
 
 
 def actual_cost(data):

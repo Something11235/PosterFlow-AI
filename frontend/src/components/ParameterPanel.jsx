@@ -1,6 +1,6 @@
 import React, { useId, useRef, useState } from "react";
 import { Check, ChevronDown, Clapperboard, Image as ImageIcon, Layers3, LayoutTemplate, Scaling, SlidersHorizontal } from "lucide-react";
-import { IMAGE_RATIOS, PROMPT_ASPECT_LABEL, imageCreditCost, imageRatioKeys, imageSelectedPricingLabel } from "../lib/provider";
+import { IMAGE_RATIOS, PROMPT_ASPECT_LABEL, imageCreditCost, imagePriceTier, imageRatioKeys, imageSelectedPricingLabel } from "../lib/provider";
 
 const FALLBACK_SIZES = {
   square_1_1: { label: "正方形 1:1", width: 1024, height: 1024 },
@@ -36,18 +36,18 @@ export default function ParameterPanel({
   mode,
   billingMode = "platform",
   apimartSpec,
-  mjSpeed,
+  mjSettings,
   availableRatios = imageRatioKeys(apimartSpec?.value),
   resolution,
   onResolutionChange,
   outputFormat = "png",
   referenceCount = 0,
+  singleEdit = false,
   onOutputFormatChange,
 }) {
   const sizeMap = {...FALLBACK_SIZES, ...sizes};
   const customSizeActive = size === "custom";
-  const priceResolution = customSizeActive && ["seedream-5-5", "seedream-5-0-pro"].includes(apimartSpec?.value)
-    ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : resolution;
+  const priceResolution = imagePriceTier(apimartSpec?.value, resolution, size, customSize?.width, customSize?.height);
   const svgMode = apimartSpec?.outputFormats?.includes("svg") && outputFormat === "svg";
   const gifMode = apimartSpec?.outputFormats?.includes("gif") && outputFormat === "gif";
 
@@ -188,7 +188,7 @@ export default function ParameterPanel({
         </div>
       </fieldset>
 
-      {!apimartSpec?.fixedCount && <fieldset className="mb-4">
+      {!apimartSpec?.fixedCount && !singleEdit && <fieldset className="mb-4">
         <legend className="mb-2 text-sm font-medium text-text-secondary">批量生成</legend>
         <div className="grid grid-cols-4 gap-2">
           {[1, 2, 3, 4].filter(value => !apimartSpec || value <= (svgMode ? 1 : apimartSpec.maxCount)).map((value) => (
@@ -215,7 +215,7 @@ export default function ParameterPanel({
           {billingMode === "own_key" ? <>
             {apimartSpec.fixedCount && `固定生成 ${apimartSpec.fixedCount} 张 · `}自带 API Key 不扣网站积分
           </> : <>
-            {imageSelectedPricingLabel(apimartSpec.value, referenceCount, priceResolution, outputFormat, mjSpeed)}
+            {imageSelectedPricingLabel(apimartSpec.value, referenceCount, priceResolution, outputFormat, mjSettings)}
             {!apimartSpec.fixedCount && count > 1 && `，${count} 张共 ${count * imageCreditCost(apimartSpec.value, referenceCount, priceResolution, outputFormat)} 积分`}
           </>}
         </p>

@@ -21,16 +21,38 @@ export function canvasTextFailure(result, fallback = "AI 文本任务未完成�
   return [reason, charge].filter(Boolean).join(" ");
 }
 
+// A long original remains local. Only the continuation is stored as the
+// assistant result (up to 6000 characters), including after a status lookup.
+export const ASSIST_MEDIA_INPUT = 32000;
+export function prepareMediaAssist(input) {
+  if (!["image", "video"].includes(input.kind) || input.action !== "complete" ||
+      (input.maxLength && input.maxLength < 6000) || (input.text?.length || 0) < 3000) return input;
+  return {...input, appendOnly:true};
+}
+
+export function assembledTextReply(input, data) {
+  if (!input?.appendOnly || input.action !== "complete" || data.status !== "succeeded" || !data.prompt?.trim()) return data;
+  return {...data, prompt:input.text + "\n" + data.prompt.trim()};
+}
+
 export function canvasTextPayload(input, requestId) {
-  if (input.action === "image-analysis") return { request_id: requestId, mode: "reverse", image: input.image };
+  if (input.action === "image-analysis") {
+    const payload = { request_id: requestId, mode: "reverse", image: input.image };
+    if (input.reverseOptions) {
+      const { focus, target, language, note, width, height } = input.reverseOptions;
+      payload.options = { focus, target, language, note, width, height };
+    }
+    return payload;
+  }
   if (input.action === "split") return {
-    request_id: requestId, script: input.script,
+    request_id: requestId, script: input.reviewedScript ?? input.script.trim(),
     ...(input.shot_count ? { shot_count: input.shot_count } : {}),
   };
   return {
     request_id: requestId, mode: input.action, target: input.kind, text: input.text || "",
     context: input.context || [input.title, input.description, input.camera].filter(Boolean).join("\n"),
     target_model: input.target_model || "",
+    ...(input.appendOnly && { continuation_only: true }),
     ...(input.fieldLabel && { field_label: input.fieldLabel }),
     ...(input.maxLength && { max_length: input.maxLength }),
   };
@@ -48,7 +70,7 @@ export async function fetchCanvasText(headers, task, submit = false, signal) {
     cache: "no-store",
   }, submit ? 320000 : 20000);
   const data = await res.json().catch(() => null);
-  if (data?.request_id === task.id && ["failed", "succeeded", "processing"].includes(data.status)) return data;
+  if (data?.request_id === task.id && ["failed", "succeeded", "processing"].includes(data.status)) return assembledTextReply(task.input, data);
   const code = data?.error?.code || data?.code;
   if (["CANVAS_AI_BALANCE_EXHAUSTED", "CANVAS_AI_BUDGET_UNAVAILABLE"].includes(code) && (!data.request_id || data.request_id === task.id)) {
     return { request_id: task.id, status: "failed", error: { code }, billing: data.billing };

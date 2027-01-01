@@ -1,3 +1,4 @@
+import SectionTopbar from "../studio/SectionTopbar";
 import AccountEntry from "../AccountEntry";
 import { ServiceButton } from "../ServiceSettings";
 import { useProfile } from '../useServiceProfile';
@@ -742,7 +743,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
     {unsavedReply && <div className="tavern-alert" role="alert"><span>{unsavedReply.kind === 'summary' ? '摘要已经收到，但未能应用到剧情记忆。请先导出，刷新页面会丢失这份未保存摘要。' : '回复已经收到，但未能加入本地记录。请先导出，刷新页面会丢失这条未保存回复。'}</span><details><summary>查看未保存回复</summary><p style={{ whiteSpace: 'pre-wrap', maxHeight: 240, overflow: 'auto' }}>{unsavedReply.content}</p></details><button type="button" onClick={() => copy(unsavedReply.content)}>复制回复</button><button type="button" onClick={() => downloadJson({ sessionId: unsavedReply.sessionId, content: unsavedReply.content, usageRecords: unsavedReply.patch.usageRecords }, '未保存的酒馆回复')}>导出回复</button><button type="button" disabled={unsavedReply.unusable === true} onClick={() => { if (updateSession(unsavedReply.sessionId, unsavedReply.patch)) setUnsavedReply(null); else setNotice('请先清理其他角色或对话，保留原对话后再重试。'); }}>清理后重试保存</button><button type="button" onClick={() => setConfirmation({ type: 'reply', name: '尚未保存的回复' })}>放弃这条回复</button></div>}
     {notice && <div className="tavern-toast" role="status">{notice}<button type="button" aria-label="关闭提示" onClick={() => setNotice('')}><X size={16} /></button></div>}
     {!session || !character ? <div className="tavern-lobby">
-      <div className="tavern-page-bar">
+      <SectionTopbar as="div" area="tavern" className="tavern-page-bar">
         <span><MessagesSquare size={18} />AI 酒馆 <i>THE STORY LOUNGE</i></span>
         <div className="tavern-page-actions">
           <button type="button" className="tavern-button" onClick={openTour} disabled={!ready || !authReady}><CircleHelp size={16} />新手指引</button>
@@ -751,7 +752,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
           {serviceButton}
           <AccountEntry compact/>
         </div>
-      </div>
+      </SectionTopbar>
       <div className="tavern-hero">
         <div className="tavern-hero-copy"><p className="tavern-eyebrow"><span />每一次相遇，都是故事的开始</p><h1>推开门，<br />遇见另一种<span>可能。</span></h1><p className="tavern-hero-description">赋予角色性格，让想象拥有回应。<br />从一句问候开始，一起走进未写完的故事。</p><div className="tavern-hero-actions"><button type="button" className="tavern-button is-primary" onClick={() => startChat(featured)} disabled={!writable}>开启第一段故事<ArrowRight size={17} /></button><button type="button" className="tavern-text-button" onClick={() => { setEditor(null); }} disabled={!writable || state.characters.length >= 30}><Plus size={16} />创造我的角色</button></div><div className="tavern-hero-foot"><span>01 / 角色</span><span>02 / 对话</span><span>03 / 你的世界</span></div></div>
         <button type="button" className="tavern-featured" disabled={!writable} onClick={() => startChat(featured)} aria-label={`与${featured.name}开始对话`}><img src={featured.avatar} alt={featured.name} /><div className="tavern-featured-shade" /><span className="tavern-featured-tag"><Sparkles size={13} />今日相遇</span><span className="tavern-featured-copy"><small>「{featured.firstMessage.slice(0, 48)}{featured.firstMessage.length > 48 ? '…' : ''}」</small><strong>{featured.name}<ArrowUpRight size={25} /></strong><span>{featured.subtitle}</span></span></button>
@@ -787,7 +788,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
       <footer className="tavern-lobby-footer"><span><ShieldCheck size={15} />聊天存档保存在本机 · 平台输入与回复保留3天 · {saveStatus}</span><span>一个角色，一段尚未发生的故事。</span></footer>
     </div> : <div className={`tavern-chat-layout${contextOpen ? ' has-context' : ''}`}>
       <aside className="tavern-conversations"><button type="button" className="tavern-back" data-tavern-guide="lobby" disabled={pending} onClick={() => setSelectedId(null)}><ArrowLeft size={17} />角色大厅</button><div className="tavern-current-character"><img src={character.avatar || '/ai-companions/claude-01.jpg'} alt={character.name} /><h2>{character.name}</h2><p>{character.subtitle}</p></div><button type="button" className="tavern-button" disabled={!writable || pending} onClick={() => startChat(character)}><Plus size={16} />开启新对话</button><p className="tavern-eyebrow">故事记录</p><div className="tavern-session-list">{sortedSessions.map(item => <div className="tavern-session-entry" key={item.id}><button type="button" disabled={pending} aria-current={item.id === selectedId ? 'true' : undefined} onClick={() => { setSelectedId(item.id); setChatError(''); }}><MessageCircle size={15} /><span>{item.pinned && <Pin size={11} aria-label="已置顶" />}{item.title}<small>{timeLabel(item.updatedAt)}</small></span></button>{sessionActions(item)}</div>)}</div><span className="tavern-save-label"><Check size={14} />{saveStatus}</span></aside>
-      <div className="tavern-chat-column"><header className="tavern-chat-header">
+      <div className="tavern-chat-column"><SectionTopbar area="tavern-chat" className="tavern-chat-header">
         <button type="button" className="tavern-icon-button tavern-mobile-back" data-tavern-guide="lobby" aria-label="返回角色大厅" disabled={pending} onClick={() => setSelectedId(null)}><ArrowLeft size={19} /></button>
         <div><h1>{character.name}<button type="button" className="tavern-chat-intro" onClick={() => setIntroCharacter(character)}>角色介绍</button></h1></div>
         <button type="button" className="tavern-icon-button" title="导出设定" aria-label="导出设定" onClick={() => setExportSelection({ character, session })}><Download size={18} /></button>
@@ -796,7 +797,7 @@ export default function TavernWorkspace({ active, authReady, onGuideResourcesCha
         {serviceButton}
         <button type="button" className={`tavern-icon-button${contextOpen ? ' is-selected' : ''}`} title="世界与记忆" aria-label="世界与记忆" aria-expanded={contextOpen} onClick={() => setContextOpen(value => !value)}><BookOpen size={18} /></button>
         <AccountEntry compact/>
-      </header>
+      </SectionTopbar>
         <details className="tavern-chat-information"><summary><Settings2 size={14} />对话信息<span>积分 · 用量</span></summary>
         {settings.billingMode === 'platform' && <div className="tavern-platform-balance"><span>平台积分 <strong>{!authSession ? '登录后可用' : accountLoading ? '读取中…' : userCredits(account?.credits?.balance, account?.is_admin, '暂未取得')}</strong></span>{!authSession ? <button type="button" onClick={onLogin}>登录账户</button> : <button type="button" onClick={() => void refreshBalance()} disabled={accountLoading}><RefreshCw size={13} />刷新余额</button>}</div>}
         <button type="button" className="tavern-text-button tavern-chat-guide-entry" onClick={openTour} disabled={!ready || !authReady}><CircleHelp size={15} />新手指引</button>

@@ -1,4 +1,5 @@
-import {midjourneyActions,midjourneyFields} from "../midjourney.js";
+import {midjourneyModeLabel} from "../provider.js";
+import {midjourneyActions,midjourneyFields,midjourneyFollowUpFields} from "../midjourney.js";
 import {canvasEditCapability,canvasSelectionRegions,exportCanvasEditMask,interactiveEditInstructions} from "../canvasImageEditing.js";
 import {toolFor} from "./catalog.js";
 
@@ -26,9 +27,8 @@ export function imageAction(task,item){
   const index=Number(item.params.index??1);
   const whole=action.id==="reroll";
   if(!whole&&(!Number.isInteger(index)||index<1||index>images.length))throw new Error("请在原图范围内选择序号。");
-  return {charge:action.credits,detail:(whole?"整组":"第 "+index+" 张")+"，沿用原图 "+(fields.mj_speed==="fast"?"Fast":"Relax")+" 模式，交付 "+action.count+" 张。",
-    body:{count:action.count,mj_action:action.id,mj_speed:fields.mj_speed,mj_hd:!!fields.mj_hd,
-      mj_parent_request_id:parent.rid,...!whole&&{mj_index:index}}};
+  return {charge:action.credits,detail:(whole?"整组":"第 "+index+" 张")+"，沿用原图 "+midjourneyModeLabel(item.model,fields)+" 模式，交付 "+action.count+" 张。",
+    body:{count:action.count,...midjourneyFollowUpFields({id:parent.rid,model:item.model,parameters:fields},action,index)}};
 }
 
 export const editMethod=model=>{

@@ -1,3 +1,4 @@
+import {inLauncher} from "./launcher.js";
 import { getAutoSaveSince, hasCapturedLocalWork, putCapturedWork } from "./localWorksStore.js";
 import { prepareOfflineLibrary } from "./offlineLibrary.js";
 
@@ -12,6 +13,7 @@ let standaloneWindow = false;
 
 export function isInstalledApp() {
   if (typeof window === "undefined") return false;
+  if (inLauncher()) return true;
   const mode = name => window.matchMedia?.(`(display-mode: ${name})`).matches;
   if (navigator.standalone || mode("standalone") || mode("minimal-ui") ||
       (mode("fullscreen") && new URLSearchParams(location.search).get("launch") === "pwa")) standaloneWindow = true;

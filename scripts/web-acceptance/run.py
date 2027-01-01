@@ -107,12 +107,18 @@ def check_proof(work):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=("all", "guides", "workspace", "tools"), default="all")
+    parser.add_argument("--suite", choices=("all", "guides", "workspace", "tools", "agent-canvas", "webkit"), default="all")
+    parser.add_argument("--desktop-draft", type=Path, help="Exercise a .pfcanvas test draft exported by the Windows agent-canvas case")
     parser.add_argument("--playwright", help="Optional absolute path to the Playwright Node package")
     parser.add_argument("--channel", default="msedge" if sys.platform == "win32" else "")
     parser.add_argument("--preview", action="store_true", help="Serve the isolated guest workspace and local community only")
     parser.add_argument("--port", type=int, default=4872, help="Loopback port for --preview")
     args = parser.parse_args()
+    if args.desktop_draft is not None:
+        if args.preview or args.suite not in ("all", "tools", "agent-canvas"):
+            parser.error("--desktop-draft requires a suite that exercises agent-canvas")
+        if not args.desktop_draft.is_file() or args.desktop_draft.suffix != ".pfcanvas":
+            parser.error("Expected a Windows .pfcanvas fixture file")
     if args.preview and (os.getenv("VERCEL") or not 1024 <= args.port <= 65535):
         parser.error("This preview requires a local port from 1024 to 65535.")
     (ROOT / "artifacts").mkdir(exist_ok=True)
@@ -135,6 +141,8 @@ def main():
         env["PF_PLAYWRIGHT"] = str(Path(args.playwright).resolve(strict=True))
     vite = FRONT / "node_modules/vite/bin/vite.js"
     modes = ("web",) if args.preview else ("web", "fixture")
+    if not args.preview and args.suite == "webkit":
+        modes = ("fixture",)
     for mode in modes:
         build = env.copy()
         if mode == "web":
@@ -147,6 +155,10 @@ def main():
         # Do not start the mock billing service or run a browser in preview mode.
         sys.argv = [str(work / "preview.py"), str(args.port)]
         runpy.run_path(sys.argv[0], run_name="__main__")
+        return
+    if args.suite == "webkit":
+        with host(work, "paid-host.py", "paid.port", env) as url:
+            run(work, dict(env, PF_FIXTURE=url), "webkit", ["node", str(work / "webkit.cjs")], cwd=work)
         return
     failed = []
 
@@ -171,6 +183,7 @@ def main():
             case("canvas-topbar")
             case("aurora-rim")
             case("image-studio")
+            case("image-delivery")
             case("canvas-grid")
             case("agent-draft")
             case("guide-account")
@@ -179,6 +192,11 @@ def main():
             case("workflow", TEST_REPLAY="1", MOCK_WORKER="1")
         if args.suite != "guides":
             media(work, env)
+        if args.suite in ("all", "tools", "agent-canvas"):
+            # Pass only this case the input path. Never serve the file over HTTP.
+            case("agent-canvas", PF_TEST_CANVAS_DRAFT=str(args.desktop_draft.resolve()) if args.desktop_draft else "")
+            case("agent-access")
+        if args.suite in ("all", "workspace", "tools"):
             case("board")
             case("shot-aspect")
             case("community")
@@ -209,6 +227,7 @@ def main():
                 case("paid-fault", items)
             case("agent-chat")
             case("agent-chat-tools")
+            case("agent-film")
             case("ppt-refine")
             case("paid-remote")
             case("agent-return", "ppt", "canvas")
@@ -221,7 +240,7 @@ def main():
         raise RuntimeError("\n".join(failed))
     if args.suite in ("all", "tools"):
         check_proof(work)
-    if args.suite != "guides":
+    if args.suite not in ("guides", "agent-canvas"):
         decode(work, args.suite)
 
 

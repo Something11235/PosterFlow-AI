@@ -8,8 +8,9 @@ import {
 } from "../lib/canvasAssistant.js";
 import "./production.css";
 
-export default function CanvasAssistant({project,onEdit,ai,onClose}){
+export default function CanvasAssistant({project,onEdit,ai,onClose,context}){
   const panel=useRef(null);
+  const [adding,selectMode]=useState(false),[brief,describe]=useState(""),[graph,show]=useState(null);
   const targets=canvasTargets(project);
   const [target,choose]=useState(targets.length===1?targets[0].id:"");
   const [field,pick]=useState("auto"),[instruction,write]=useState("");
@@ -38,6 +39,20 @@ export default function CanvasAssistant({project,onEdit,ai,onClose}){
       else preview(previewCanvasEdit(project,args));
     });
   }
+  async function append(){
+    await act(async()=>{
+      const {buildAgentCanvas,appendAgentCanvas}=await import("../lib/agent/canvasBuild.js");
+      if(!graph){
+        show(buildAgentCanvas({goal:brief,context}));
+        return;
+      }
+      await onEdit(p=>{
+        if(p.revision!==project.revision)throw new Error("画布已变化，请核对项目后再追加。");
+        return appendAgentCanvas(p,graph);
+      });
+      onClose();
+    });
+  }
   function confirm(){
     return act(async()=>{
       if(scoped)await ai.apply(p=>applyCanvasEdit(p,change),true);
@@ -50,6 +65,22 @@ export default function CanvasAssistant({project,onEdit,ai,onClose}){
     <header className="pf-row"><Sparkles size={18}/><strong>画布助手</strong><FeatureGuide name="assistant" title="画布助手" compact/>
       <button type="button" aria-label="关闭画布助手" onClick={onClose}><X size={16}/></button>
     </header>
+    {!scoped&&<div className="pf-row">
+      <button disabled={frozen} aria-pressed={!adding} onClick={()=>{selectMode(false);reset();}}>修改已有内容</button>
+      <button disabled={frozen} aria-pressed={adding} onClick={()=>{selectMode(true);reset();}}>追加镜头</button>
+    </div>}
+    {adding&&!scoped?<section>
+      <label>新镜头要求
+        <textarea rows={4} value={brief} disabled={busy} onChange={e=>{describe(e.target.value);show(null);reset();}}
+          placeholder="例如，追加两镜共 10 秒。先拍海面，再拍灯塔，竖屏，用可灵 4.5。"/>
+      </label>
+      {graph&&<div>
+        <strong>将追加 {graph.agentDraft.imageIds?graph.agentDraft.imageIds.length+" 个生图节点":graph.agentDraft.videoIds.length+" 镜"}，共 {graph.nodes.length} 个节点、{graph.edges.length} 条连线</strong>
+        {graph.storyboard.shots.map(s=><p key={s.id}>{s.title} · {s.suggestedDuration} 秒<br/>{s.description}</p>)}
+      </div>}
+      <p>原节点和素材保留。本次清单只生成新增内容，追加后还需确认。</p>
+      <button className="pf-primary" disabled={frozen||!brief.trim()} onClick={append}>{graph?"确认追加到当前画布":"预览新增镜头"}</button>
+    </section>:<>
     <p>一次只改一处，确认后写入当前项目。已生成的素材保持不变。</p>
     {!scoped&&<>
       <label>允许修改的范围
@@ -99,6 +130,7 @@ export default function CanvasAssistant({project,onEdit,ai,onClose}){
       <button disabled={frozen} onClick={()=>act(async()=>{await onEdit(undoCanvasEdit);reset();report("已撤销编辑，已产生的费用不变。");})}>撤销助手修改</button>
       <small>仅撤销编辑，不撤回已发生的模型调用或费用。</small>
     </section>}
+    </>}
     {(message||project.textError)&&<p className="pf-callout" role="status">{message||project.textError}</p>}
   </dialog>;
 }

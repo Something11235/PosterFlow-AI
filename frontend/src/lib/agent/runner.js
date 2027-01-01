@@ -40,7 +40,28 @@ export async function runAgent(owner,row,options){
     let current=await agentTask(owner,row.id);
     if(!current||current.revision!==row.revision)throw new Error("任务状态已更新，请重新打开。");
     if(current.archiveOnly)throw new Error("文件副本无法沿用原账号的付款授权。");
+    // A chat receipt can only fetch the exact previously submitted step.
+    // Enforce this after acquiring the task lock, before any server write.
+    const lookup=options.pictureLookup??options.workLookup;
+    if(options.workLookup!=null){
+      const target=current.steps.find(s=>s.rid===lookup);
+      if(!lookup||!current.approved||target?.source!=="platform"||target.status==="done"||
+        !target.dispatched||target.sent===false||target.receipt?.status==="failed"||
+        target.deps.some(id=>!current.steps.some(s=>s.id===id&&s.status==="done")))
+        throw new Error("当前没有这条原单可供查询。");
+    }
+    if(options.pictureLookup!=null){
+      const [only]=current.steps;
+      if(!lookup||!current.approved||current.steps.length!==1||only.rid!==lookup||
+        !only.dispatched||only.source!=="platform"||
+        !["generate","reference"].includes(only.tool)||only.status==="done")
+        throw new Error("这张图片没有可查询的原单。");
+    }
     checkPlan(current);
+    if(!current.approved&&current.steps.some(s=>!s.dispatched&&s.status!=="done"&&["image","video"].includes(toolFor(s.tool).runner))){
+      const {checkMediaPlan}=await import("./serviceChoices.js");
+      checkMediaPlan(current,owner,options.context);
+    }
     if(current.steps.some(s=>s.approval))throw new Error("请先核对待确认的原单。");
     const server=mirror({owner,authHeaders,session});
     let chain=Promise.resolve();
@@ -57,10 +78,11 @@ export async function runAgent(owner,row,options){
       await pending;
     }
     signal.throwIfAborted();
-    await commit(t=>({...t,approved:true,status:"running",error:"",syncError:""}),{action:"authorize"});
+    if(lookup==null)await commit(t=>({...t,approved:true,status:"running",error:"",syncError:""}),{action:"authorize"});
     async function step(item){
       const start=Date.now(),meta=toolFor(item.tool);
       const querying=!!item.dispatched;
+      if(lookup!=null&&(!querying||item.rid!==lookup))throw new Error("只允许查询这一步的原单。");
       let entered=false;
       const report=(message,value)=>{if(!signal.aborted)display(item.id,{message,value});};
       try{
@@ -129,11 +151,19 @@ export async function runAgent(owner,row,options){
         if(done.size===current.steps.length)break;
         const eligible=current.steps.filter(s=>s.status!=="done"&&s.deps.every(dep=>done.has(dep)));
         if(!eligible.length)throw new Error("有依赖步骤未产出可用文件。");
-        const batch=[eligible[0]];
+        if(options.workLookup!=null){
+          // A receipt lookup cannot launch any pending sibling or successor.
+          const query=eligible.find(s=>s.rid===lookup&&s.dispatched);
+          if(query)await step(query);
+          break;
+        }
+        // Reconcile a previously accepted job before starting a new paid step.
+        const pending=eligible.find(s=>s.dispatched);
+        const batch=[pending||eligible[0]];
         // One GPU/export at a time. Independent CPU and service work share a bounded pair.
         const light=s=>!["render","edit","timeline","inspect","scene","game","mix","score","spatial","repair","glb","godot","captureStudio"].includes(s.tool)&&!toolFor(s.tool).outputs.includes("html");
         const other=eligible.slice(1).find(s=>light(s)&&light(batch[0]));
-        if(other)batch.push(other);
+        if(!pending&&other)batch.push(other);
         const success=await Promise.all(batch.map(step));
         if(success.includes(false))break;
       }

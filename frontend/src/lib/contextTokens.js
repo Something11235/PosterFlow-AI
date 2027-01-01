@@ -41,34 +41,68 @@ function dispose() {
   clearTimeout(idle);
   worker?.terminate();
   worker = null;
-  for (const request of pending.values()) request.reject(new Error("分词失败，请重试。"));
+  for (const request of pending.values()) {
+    clearTimeout(request.timer);
+    request.reject(new Error("分词失败，请重试。"));
+  }
   pending.clear();
+}
+
+export class ContextCounterUnavailable extends Error {}
+
+function inWorker(job, timeout) {
+  clearTimeout(idle);
+  if (!worker) {
+    const instance = new Worker(new URL("./contextWorker.js", import.meta.url), {type:"module", name:"posterflow-context"});
+    worker = instance;
+    const fail = () => { if (worker === instance) dispose(); };
+    instance.onmessage = ({data}) => {
+      if (worker !== instance) return;
+      const task = pending.get(data.id);
+      if (!task) return;
+      if (data.error) { fail(); return; }
+      pending.delete(data.id);
+      clearTimeout(task.timer);
+      task.resolve(data.result);
+      if (!pending.size) idle = setTimeout(dispose, 90000);
+    };
+    instance.onerror = instance.onmessageerror = fail;
+  }
+  const current = worker;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (worker === current && pending.has(job.id)) dispose();
+    }, timeout);
+    pending.set(job.id, {resolve,reject,timer});
+    try { current.postMessage(job); }
+    catch { dispose(); }
+  });
+}
+
+async function localMeasure(job) {
+  const {measure} = await import("./contextCodec.js");
+  return measure(job);
 }
 
 async function run(model, texts, limit, fromEnd) {
   const job = {id:++serial, model, texts, limit, fromEnd};
-  if (typeof window === "undefined") {
-    const {measure} = await import("./contextCodec.js");
-    return measure(job);
+  if (typeof window === "undefined") return localMeasure(job);
+  const small = texts.reduce((n,text)=>n + text.length,0) <= 131072;
+  try {
+    return await inWorker(job, small && !pending.size ? 12000 : 90000);
+  } catch (error) {
+    // Some browsers block module workers or imports within them. Try the very
+    // same vocabulary on the page, but never freeze the UI on a huge document.
+    if (!small) throw new ContextCounterUnavailable("分词组件不可用。", {cause:error});
+    let timer;
+    try {
+      return await Promise.race([localMeasure(job),new Promise((_,reject)=>{
+        timer=setTimeout(()=>reject(new Error("分词组件加载超时。")),12000);
+      })]);
+    } catch (cause) {
+      throw new ContextCounterUnavailable("分词组件不可用。", {cause});
+    } finally { clearTimeout(timer); }
   }
-  clearTimeout(idle);
-  if (!worker) {
-    worker = new Worker(new URL("./contextWorker.js", import.meta.url), {type:"module", name:"posterflow-context"});
-    worker.onmessage = ({data}) => {
-      const task = pending.get(data.id);
-      if (!task) return;
-      pending.delete(data.id);
-      if (data.error) task.reject(new Error("无法计算上下文，请重试。"));
-      else task.resolve(data.result);
-      if (!pending.size) idle = setTimeout(dispose, 90000);
-    };
-    worker.onerror = worker.onmessageerror = dispose;
-  }
-  return new Promise((resolve, reject) => {
-    pending.set(job.id, {resolve,reject});
-    try { worker.postMessage(job); }
-    catch { dispose(); }
-  });
 }
 
 export function countTokens(model, texts) {

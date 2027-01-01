@@ -12,10 +12,10 @@ begin
  assert private.wan30_charge(.2856)=6.5 and private.wan30_charge(.4572)=10.5;
  assert private.wan30_charge(1)=22.5;
  r:=public.begin_wan30_job(o,u,rid,'platform','generate',repeat('a',64),p,'[]');
- assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=7.5 and (r#>>'{job,reserved_credits}')::numeric=12,r::text;
- assert r#>>'{job,pricing_profile,markup}'='1.2' and (r->>'balance')::numeric=988;
+ assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=7.5 and (r#>>'{job,reserved_credits}')::numeric=8.5,r::text;
+ assert r#>>'{job,pricing_profile,markup}'='1.2' and (r->>'balance')::numeric=991.5;
  r:=public.begin_wan30_job(o,u,rid,'platform','generate',repeat('a',64),p,'[]');assert (r->>'existing')::boolean;
- assert (select balance from public.credit_accounts where user_id=u)=988;
+ assert (select balance from public.credit_accounts where user_id=u)=991.5;
  r:=public.begin_wan30_job(o,u,rid,'platform','generate',repeat('b',64),p,'[]');assert r->>'code'='VIDEO_REQUEST_CONFLICT';
  r:=public.apply_omni_flash_job(o,rid,'completed',null,null,'[]',.32875);assert r->>'code'='VIDEO_NOT_FOUND';
  r:=public.apply_wan30_job('other-owner',rid,'completed',null,null,'[]',.32875);assert r->>'code'='VIDEO_NOT_FOUND';
@@ -55,15 +55,15 @@ begin
  assert (select balance from public.credit_accounts where user_id=u)=b and (select count(*) from public.credit_transactions where user_id=u)=tx;
  rid:=gen_random_uuid();r:=public.begin_wan30_job(o,u,rid,'platform','generate',repeat('f',64),p,'[]');
  update public.credit_accounts set balance=0 where user_id=u;
- r:=public.apply_wan30_job(o,rid,'completed',null,null,'[]',1);assert r#>>'{job,billing_status}'='awaiting_balance' and (r->>'required_credits')::numeric=10.5;
+ r:=public.apply_wan30_job(o,rid,'completed',null,null,'[]',1);assert r#>>'{job,billing_status}'='awaiting_balance' and (r->>'required_credits')::numeric=14;
  r:=public.begin_wan30_job(o,u,gen_random_uuid(),'platform','generate',repeat('e',64),p,'[]');assert r->>'code'='VIDEO_UNSETTLED_BALANCE';
- update public.credit_accounts set balance=10.5 where user_id=u;
+ update public.credit_accounts set balance=14 where user_id=u;
  r:=public.apply_wan30_job(o,rid,'completed',null,null,'[]',.1);assert r#>>'{job,billing_status}'='settled' and (r#>>'{job,charged_credits}')::numeric=22.5;
  rid:=gen_random_uuid();r:=public.begin_wan30_job(o||'-'||repeat('a',64),u,rid,'own_key','generate',repeat('a',64),p,'[]');assert (r->>'ok')::boolean;
  r:=public.apply_wan30_job(o||'-'||repeat('a',64),rid,'completed');assert r#>>'{job,billing_status}'='not_applicable' and (r#>>'{job,charged_credits}')::numeric=0;
  update public.credit_accounts set balance=100 where user_id=u;
  rid:=gen_random_uuid();r:=public.begin_wan30_job(o,u,rid,'platform','generate',repeat('a',64),p||'{"resolution":"1080p"}','[]');
- assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=15 and (r#>>'{job,reserved_credits}')::numeric=23.5,r::text;
+ assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=15 and (r#>>'{job,reserved_credits}')::numeric=16.5,r::text;
  assert r#>>'{job,history_parameters,audio}'='true';
  r:=public.apply_wan30_job(o,rid,'completed',null,null,'[]',.6575);assert (r#>>'{job,charged_credits}')::numeric=15;
 

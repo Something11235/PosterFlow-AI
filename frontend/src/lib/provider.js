@@ -9,11 +9,13 @@ const RETIRED_IMAGE_MODELS = [
 ];
 export const isRetiredImageModel = model => model === "gpt-image-2" || RETIRED_IMAGE_MODELS.some(item => item.value === model);
 
+export const MIDJOURNEY_V9 = "midjourney-v9";
 const MIDJOURNEY_MODELS = [
+  { value: MIDJOURNEY_V9, label: "Midjourney V9" },
   { value: "midjourney-v8.2", label: "Midjourney V8.2" },
   { value: "midjourney-niji-8", label: "Midjourney Niji 8" },
 ].map(model => ({
-  ...model, creditCost: 1.5, maxCount: 4, fixedCount: 4, maxReferences: 4,
+  ...model, creditCost: model.value === MIDJOURNEY_V9 ? 2 : 1.5, maxCount: 4, fixedCount: 4, maxReferences: 4,
   maxReferenceBytes: 12 * 1024 * 1024, customSize: false,
   automaticResolution: true, resolutions: [], canvasEdit: true,
 }));
@@ -22,8 +24,8 @@ export const isMidjourney = model => MIDJOURNEY_MODELS.some(item => item.value =
 export const APIMART_IMAGE_MODELS = [
   ...GPT26_IMAGE_MODELS,
   { value: NANO_BANANA_3, label: "Nano Banana 3", outputFormats: ["png", "svg"], creditCost: 1, maxCount: 4, maxReferences: 14, maxReferenceBytes: 20 * 1024 * 1024, maxTotalReferenceBytes: 64 * 1024 * 1024, resolutions: ["1K", "2K", "4K"], customSize: false },
-  { value: "gemini-nano-banana-2.1", label: "Nano Banana 2.1", creditCost: 1, resolutionCreditCosts: { "4K": 2 }, maxCount: 1, maxReferences: 8, resolutions: ["1K", "2K", "4K"] },
-  { value: "grok-imagine-image-2.0", label: "Grok Imagine Image 2.0", creditCost: 1, referenceCreditCost: 2, maxCount: 4, maxReferences: 3, resolutions: ["1K", "2K"] },
+  { value: "gemini-nano-banana-2.1", label: "Nano Banana 2.1", creditCost: 1, maxCount: 1, maxReferences: 8, resolutions: ["1K", "2K", "4K"] },
+  { value: "grok-imagine-image-2.0", label: "Grok Imagine Image 2.0", creditCost: 1.5, referenceCreditCost: 2, maxCount: 4, maxReferences: 3, resolutions: ["1K", "2K"] },
   { value: "grok-imagine-2.0-ext", label: "Grok Imagine 2.0 Ext", creditCost: 1, maxCount: 4, maxReferences: 0, automaticResolution: true, resolutions: ["quality"] },
   { value: "seedream-5-5", label: "（即梦）Seedream 5.5", creditCost: 1, maxCount: 1, maxReferences: 8, resolutions: ["1K", "1.5K", "2K"], canvasEdit: true, interactiveEdit: true },
   { value: "seedream-5-0-pro", label: "（即梦）Seedream 5.0 Pro", creditCost: 2, maxCount: 1, maxReferences: 8, resolutions: ["1K", "1.5K", "2K"], canvasEdit: true, interactiveEdit: true },
@@ -50,9 +52,10 @@ export function usesApimartImageRatios(model, service = {}) {
   return !model.startsWith('gpt-image-2.6-');
 }
 
-export function imageRatioKeys(model, service) {
+export function imageRatioKeys(model, service, mjSettings) {
   const extended = usesApimartImageRatios(model, service);
   return Object.keys(IMAGE_RATIOS).filter(key => (!model?.startsWith('grok-') || key !== 'wide_21_9')
+    && !(model === MIDJOURNEY_V9 && mjSettings?.mj_hd === true && ['landscape_8_1','portrait_1_8'].includes(key))
     && (!Object.hasOwn(NANO_BANANA_3_RATIOS, key) || (model === NANO_BANANA_3 || isMidjourney(model)) && extended)
     && (extended || !['landscape_3_2','portrait_2_3'].includes(key)));
 }
@@ -96,38 +99,93 @@ export function imagePickerOptions(model, billingMode, savedModel) {
   ];
 }
 export const IMAGE_TIER_MODELS = new Set(["gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", NANO_BANANA_3, "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-0-pro", "seedream-5-5"]);
-export function imageCreditCost(model, referenceCount = 0, resolution = "", outputFormat = "png", speed = "relax") {
-  if (isMidjourney(model)) return speed === "fast" ? 2 : 1.5;
+const priceV4 = new Set([NANO_BANANA_3, "gemini-nano-banana-2.1", "grok-imagine-image-2.0", "seedream-5-5"]);
+const svgReservations = { "1K": 2.5, "2K": 6 };
+const seedreamThreshold = tier => tier === "2K" ? 7 : 5;
+
+export function imagePriceTier(model, resolution, size, width, height) {
+  if (size === "custom" && ["seedream-5-5", "seedream-5-0-pro"].includes(model)) {
+    return Number(width) * Number(height) > 2601124 ? "2K" : "1K";
+  }
+  return resolution;
+}
+
+// The unit quote is the maximum hold for a dynamic job, never its final receipt.
+// Older callers pass just the speed. V9 is always Fast and prices HD and Thinking independently.
+export function midjourneyModeLabel(model, settings) {
+  if (model !== MIDJOURNEY_V9) return (settings?.mj_speed ?? settings) === "fast" ? "Fast" : "Relax";
+  return ["Fast", settings?.mj_hd === true && "高清", settings?.mj_thinking === true && "思考"].filter(Boolean).join(" · ");
+}
+
+export function imageCreditCost(model, referenceCount = 0, resolution = "", outputFormat = "png", mjSettings) {
+  if (model === MIDJOURNEY_V9) return 2 + (mjSettings?.mj_hd === true ? 1 : 0) + (mjSettings?.mj_thinking === true ? 2 : 0);
+  if (isMidjourney(model)) return (mjSettings?.mj_speed ?? mjSettings) === "fast" ? 2 : 1.5;
   const spec = imageResolutionSpec(model);
-  const resolutionCost = spec?.resolutionCreditCosts?.[String(resolution).trim().toUpperCase()];
   if (IMAGE_TIER_MODELS.has(model)) {
-    const tier = String(resolution || spec.resolutions[0]).toUpperCase();
+    const tier = String(resolution || spec.resolutions[0]).trim().toUpperCase();
+    if (model === NANO_BANANA_3 && outputFormat === "svg") return svgReservations[tier] ?? NaN;
+    if ((model === NANO_BANANA_3 || model === "gemini-nano-banana-2.1") && tier === "4K") return 2.5;
+    if (model === "seedream-5-5") return (tier === "2K" ? 1.5 : 1) + (referenceCount >= seedreamThreshold(tier) ? 0.5 : 0);
     const index = Math.max(0, spec.resolutions.indexOf(tier));
     const rank = model.startsWith("seedream-") ? tier === "2K" ? 1 : 0 : index;
-    const svgExtra = model === NANO_BANANA_3 && outputFormat === "svg" ? 0.5 : 0;
-    return (referenceCount > 0 ? spec.referenceCreditCost ?? spec.creditCost : spec.creditCost) + rank * 0.5 + svgExtra;
+    return (referenceCount > 0 ? spec.referenceCreditCost ?? spec.creditCost : spec.creditCost) + rank * 0.5;
   }
-  if (resolutionCost != null) return resolutionCost;
   return referenceCount > 0 ? spec?.referenceCreditCost ?? spec?.creditCost ?? 1 : spec?.creditCost ?? 1;
 }
 
+// Quote the exact request, including the annotation preview but excluding the mask.
+export function imageSubmissionPricing(model, body, platform) {
+  if (!IMAGE_TIER_MODELS.has(model)) return {};
+  if (!platform || !priceV4.has(model)) return {pricing_version:3};
+  const references = body.reference_storage_paths?.length || body.reference_images_b64?.length ||
+    Number(Boolean(body.previous_image || body.reference_b64));
+  const tier = imagePriceTier(model, body.resolution, body.size, body.custom_width, body.custom_height);
+  return {pricing_version:4, unit_credits:imageCreditCost(model, references, tier, body.output_format)};
+}
+
 export function imagePricingLabel(model) {
+  if (model === MIDJOURNEY_V9) return "Fast 2 积分 / 张，高清每张加 1 积分，思考每张加 2 积分，可叠加，固定生成 4 张";
   if (isMidjourney(model)) return "Relax 1.5 积分 / 张，Fast 2 积分 / 张，常规生成固定 4 张";
   const spec = imageResolutionSpec(model);
+  if (model === "seedream-5-5") return ["1K", "2K"].map(tier => {
+    const threshold = seedreamThreshold(tier);
+    return `${tier === "1K" ? "1K、1.5K" : tier} ${imageCreditCost(model, 0, tier)} 积分 / 张，参考图满 ${threshold} 张为 ${imageCreditCost(model, threshold, tier)} 积分 / 张`;
+  }).join("；");
   if (IMAGE_TIER_MODELS.has(model)) return spec.resolutions.map(tier => `${tier} ${imageCreditCost(model, 0, tier)} 积分 / 张${spec.referenceCreditCost ? `，带图 ${imageCreditCost(model, 1, tier)} 积分 / 张` : ""}`).join("；");
-  if (spec?.resolutionCreditCosts) return `1K、2K ${imageCreditCost(model)} 积分 / 张，4K ${imageCreditCost(model, 0, "4K")} 积分 / 张`;
   return `${imageCreditCost(model)} 积分 / 张${spec?.referenceCreditCost ? `，使用参考图 ${imageCreditCost(model, 1)} 积分 / 张` : ""}`;
 }
 
-export function imageSelectedPricingLabel(model, referenceCount = 0, resolution = "", outputFormat = "png", speed = "relax") {
+export function imageSelectedPricingLabel(model, referenceCount = 0, resolution = "", outputFormat = "png", mjSettings) {
   const spec = imageResolutionSpec(model);
   if (spec?.fixedCount) {
-    const cost = imageCreditCost(model, referenceCount, resolution, outputFormat, speed);
-    return `${speed === "fast" ? "Fast" : "Relax"} · 固定生成 ${spec.fixedCount} 张 · 共 ${spec.fixedCount * cost} 积分`;
+    const cost = imageCreditCost(model, referenceCount, resolution, outputFormat, mjSettings);
+    return `${midjourneyModeLabel(model, mjSettings)} · 固定生成 ${spec.fixedCount} 张 · 共 ${spec.fixedCount * cost} 积分`;
   }
   const tier = spec?.resolutions.includes(resolution) ? resolution : spec?.resolutions[0];
-  if (model === NANO_BANANA_3 && outputFormat === "svg") return `SVG · ${tier} · ${imageCreditCost(model, referenceCount, tier, outputFormat)} 积分 / 份`;
+  if (model === NANO_BANANA_3 && outputFormat === "svg") {
+    const cap = svgReservations[tier];
+    return cap ? `SVG · ${tier} · 2–${cap} 积分 / 份，先预留 ${cap} 积分，按实结算并退回差额` : "SVG 仅支持 1K 或 2K";
+  }
+  if (model === "seedream-5-5") {
+    const threshold = seedreamThreshold(tier);
+    const detail = referenceCount >= threshold ? "已含多图费用" : `满 ${threshold} 张加 0.5 积分`;
+    return `${tier} · ${imageCreditCost(model, referenceCount, tier)} 积分 / 张 · 参考图 ${referenceCount} 张（${detail}）`;
+  }
   return `${tier && !spec.automaticResolution ? `${tier} · ` : ""}${imageCreditCost(model, referenceCount, tier)} 积分 / 张`;
+}
+
+export function imageSubmitPrice(model, referenceCount, resolution, format = "png", count = 1, mjSettings) {
+  if (model === MIDJOURNEY_V9) return `${imageResolutionSpec(model).fixedCount * imageCreditCost(model, referenceCount, resolution, format, mjSettings)} 积分`;
+  if (!priceV4.has(model)) return "";
+  const unit = imageCreditCost(model, referenceCount, resolution, format);
+  if (!Number.isFinite(unit)) return "";
+  return format === "svg" ? `预留 ${unit} 积分` : `${count * unit} 积分`;
+}
+
+export function imageCatalogPricingLabel(model) {
+  const normal = imagePricingLabel(model);
+  if (model !== NANO_BANANA_3) return normal;
+  return [normal, ...Object.keys(svgReservations).map(tier => imageSelectedPricingLabel(model, 0, tier, "svg"))].join("；");
 }
 
 export const DEFAULT_PLATFORM_MODEL = GPT26_IMAGE_MODELS[0].value;

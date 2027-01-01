@@ -47,7 +47,7 @@ class Wan30Tests(unittest.TestCase):
         with self.assertRaises(v.VideoError):w.estimate(self.body(prompt=''),[])
         with self.assertRaises(v.VideoError):w.estimate(self.body(prompt='@图片2'),[image()])
     def test_exact_cost_estimate_auto_upper_bound_and_free_audio(self):
-        for res,price,reserve in [('480p','4','6'),('720p','7.5','12'),('1080p','15','23.5')]:
+        for res,price,reserve in [('480p','4','4.5'),('720p','7.5','8.5'),('1080p','15','16.5')]:
             q=w.estimate(self.body(resolution=res),[])
             self.assertEqual(q['estimated'],Decimal(price));self.assertEqual(q['reserved'],Decimal(reserve))
         q=w.estimate(self.body(resolution='720p',duration=-1),[video(duration_ms=15000)])

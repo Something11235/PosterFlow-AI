@@ -4,13 +4,14 @@ import { displayCredits } from "../lib/credits";
 import { tokenBillingHint } from "../lib/textBilling";
 import { ASSIST_MODEL_NAME, canvasTextReceipt } from "../lib/creationCanvasText";
 import {
-  addStoryboardShots, canvasNodePrompt, getShotNodes, getShotQuote, getStoryboard, moveStoryboardShot, removeStoryboardShot, repairStoryboardShot,
+  addStoryboardShots, canvasNodePrompt, canvasPromptMeter, getShotNodes, getShotQuote, getStoryboard, moveStoryboardShot, removeStoryboardShot, repairStoryboardShot,
   setShotModel, setShotParam, setShotPrompt, setShotReference, setStoryboardScript, storyboardPlan, updateStoryboardShot,
 } from "../lib/creationCanvasStoryboard";
 import { SHORT_FILM, applyShortFilmShots, shortFilmStage, shortFilmTextInput } from "../lib/canvasShortFilm.js";
 import CanvasNodeParameters from "./CanvasNodeParameters";
 import CanvasImageChoices from "./CanvasImageChoices";
 import VideoProgress from "./studio/VideoProgress";
+import { midjourneyModeLabel } from "../lib/provider";
 import { canvasVideoProgress } from "../lib/creationCanvasGeneration";
 import ModelPicker from "./ModelPicker";
 import PromptAssistButton from "./PromptAssistButton";
@@ -34,7 +35,7 @@ function quoteDescription(quote, kind) {
   const setting = key => quote.controls?.find(control => control.key === key)?.effectiveValue ?? quote.params?.[key];
   const length = setting("duration");
   return [quote.options?.find(option => option.value === quote.model)?.label || quote.model, setting("resolution"),
-    quote.imageCount > 1 && `${setting("mj_speed") === "fast" ? "Fast" : "Relax"} · ${quote.imageCount} 张`,
+    quote.imageCount > 1 && `${midjourneyModeLabel(quote.model, quote.params)} · ${quote.imageCount} 张`,
     kind === "video" && (length > 0 ? length + " 秒" : "自动时长")].filter(Boolean).join(" · ");
 }
 
@@ -46,7 +47,7 @@ function DraftField({ label, value = "", onChange, multiline, purpose, ...props 
   }, [value]);
   const Tag = multiline ? "textarea" : "input";
   return <div className="cs-field"><div className="flex flex-wrap items-center justify-between gap-2"><span>{label}</span>
-    {purpose && <PromptAssistButton fieldLabel={label} purpose={purpose} value={value} onApply={onChange} maxLength={props.maxLength} disabled={props.disabled}/>}
+    {purpose && <PromptAssistButton fieldLabel={label} purpose={purpose} value={value} onApply={onChange} freePrompt={!props.maxLength && ["image","video"].includes(purpose)} maxLength={props.maxLength} disabled={props.disabled}/>}
     {!purpose && multiline && <WebReference plain value={value} onChange={onChange} maxLength={props.maxLength} disabled={props.disabled}/>}
     </div><Tag ref={field} aria-label={label} defaultValue={value} onChange={event => onChange(event.target.value)} {...props}/>
   </div>;
@@ -123,6 +124,7 @@ function GenerateReview({ project, snapshot, latest, working, onConfirm, onClose
     <p>{purpose === "retry" ? `本次只重试「${plan.items[0].title}」的${label}。` : `本次将为 ${plan.items.length} 个镜头生成${label}。`}</p>
     <ul>{plan.items.map(item => <li key={item.shotId}><div><strong>{item.title || "未命名镜头"}</strong>
       <small>{quoteDescription(item.quote, kind)}</small>
+      {item.promptInfo?.extra > 0 && <small>合计超出 {item.promptInfo.extra} 字符，下一步核对节选</small>}
       {purpose && item.nodeId && <details className="cs-reviewed-prompt"><summary>查看本镜内容</summary><p>{canvasNodePrompt(project, item.nodeId)}</p></details>}
       {item.error && <span className="cs-error">{item.error}</span>}</div><b>{item.error ? "待处理" : price(item.quote)}</b></li>)}</ul>
     <div className="cs-total"><span>预计合计</span><strong>{blocked ? "待核价" : ownKey ? "自带 Key" : displayCredits(plan.credits) + " 积分"}</strong>
@@ -130,7 +132,7 @@ function GenerateReview({ project, snapshot, latest, working, onConfirm, onClose
     </div>
     {changed && <p role="status">所选镜头或报价已更新，请返回重新查看清单。</p>}
     <footer><button type="button" onClick={onClose} disabled={working}>返回调整</button>
-      <button type="button" className="cs-accent" disabled={blocked || changed || working} onClick={onConfirm}>{working ? "正在提交…" : "确认生成" + label}</button>
+      <button type="button" className="cs-accent" disabled={blocked || changed || working} onClick={onConfirm}>{working ? "正在提交…" : plan.items.some(item => item.promptInfo?.extra) ? "核对超长提示词" : "确认生成" + label}</button>
     </footer>
   </dialog>;
 }
@@ -168,6 +170,7 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
   const node = nodes[kind];
   const promptNode = nodes[kind + "Prompt"];
   const quote = getShotQuote(project, shot, kind, context);
+  const meter=canvasPromptMeter(kind,quote.model,node?canvasNodePrompt(project,node.id):"");
   const durationControl = quote.controls.find(control => control.key === "duration");
   const duration = durationControl?.effectiveValue ?? quote.params?.duration;
   const pending = node?.run?.status === "pending";
@@ -188,9 +191,9 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
     <div className="cs-edit-body">
       <div className="cs-shot-writing">
         <DraftField label="镜头名称" maxLength={120} value={shot.title} onChange={title => update({title})} placeholder="给这个镜头起个名字"/>
-        <DraftField purpose="video" label="镜头与运镜" maxLength={500} value={shot.camera} onChange={camera => update({camera})} placeholder="例如，近景，镜头缓慢推向人物"/>
+        <DraftField purpose="video" label="镜头与运镜" value={shot.camera} onChange={camera => update({camera})} placeholder="例如，近景，镜头缓慢推向人物"/>
       </div>
-      <DraftField purpose="image" label="画面描述" multiline rows={2} maxLength={2000} value={shot.description} onChange={description => update({description})}
+      <DraftField purpose="image" label="画面描述" multiline rows={2} value={shot.description} onChange={description => update({description})}
         placeholder="谁在什么地方，正在发生什么？"/>
       <div className="cs-mode" role="group" aria-label="镜头生成类型">{Object.keys(modes).map(type => {
         const Icon = type === "image" ? ImageIcon : Film;
@@ -198,9 +201,11 @@ function ShotEditor({ project, owner, shot, index, context, kind, setKind, onEdi
       })}</div>
       {node && promptNode ? <div className="cs-kind-fields" key={kind}>
         <div className="cs-prompt">
-          <DraftField label={modes[kind] + "提示词"} multiline rows={3} value={promptNode.text || ""} disabled={pending} maxLength={6000}
+          <DraftField label={modes[kind] + "提示词"} multiline rows={3} value={promptNode.text || ""} disabled={pending}
             onChange={text => onEdit(current => setShotPrompt(current, shot.id, kind, text))}
             placeholder={kind === "image" ? "描述主体、构图、光线与风格…" : "描述人物动作、镜头运动与节奏…"}/>
+          <small title={kind==="video"?"合计包含提示词、画面描述和运镜":"合计包含提示词和画面描述"}>
+            合计 {meter.count} / {meter.limit} 字符{meter.extra > 0 && <span role="status"> · 超出 {meter.extra}，生成前可选取发送内容</span>}</small>
           <div className="cs-assist-actions">{Object.entries(assistLabels).map(([action,label]) => <button type="button" key={action}
             disabled={pending || aiBusy || (action !== "draft" && !promptNode.text?.trim())}
             onClick={() => assist(action)}>{action === "draft" && <WandSparkles size={14}/>} {label}</button>)}<small><span title="Prompt Engineering Patterns · ZenStory">{ASSIST_MODEL_NAME}</span> · {tokenBillingHint}</small></div>
@@ -238,7 +243,7 @@ export default function CreationCanvasStoryboard({
   const shortFilm = project.workflowTemplate?.id === SHORT_FILM.id;
   const [activeId, setActiveId] = useState(null);
   const [chosen, setChosen] = useState([]);
-  const [kind, setKind] = useState(shortFilm ? "video" : "image");
+  const [kind, setKind] = useState(shortFilm || project.agentDraft ? "video" : "image");
   const [shotCount, setShotCount] = useState("");
   const [review, setReview] = useState(null);
   const [working, setWorking] = useState("");
@@ -312,8 +317,9 @@ export default function CreationCanvasStoryboard({
         <button type="button" className="cs-script-toggle" aria-expanded={scriptOpen} onClick={() => setScriptOpen(open => !open)}>
           <FileText size={17}/><strong>创作剧本</strong>{!scriptOpen && script && <span>{script}</span>}<ChevronDown size={16}/></button>
         {scriptOpen && <div className="cs-script-body">
-          <DraftField purpose="text" multiline label="剧本内容" maxLength={16000} value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
+          <DraftField purpose="text" multiline label="剧本内容" value={script} onChange={text => onEdit(current => setStoryboardScript(current, text))}
             rows={3} placeholder="粘贴一段剧本或故事梗概，AI 可以把它拆成逐镜可编辑的草案。"/>
+          {Array.from(script.trim()).length > 16000 && <small role="status">AI 单次拆镜可读 16,000 字符，发送前可确认节选。</small>}
           {(!shortFilm || shots.length > 0) && <div className="cs-script-foot"><small><span title="short-drama-storyboard">{ASSIST_MODEL_NAME}</span> · {tokenBillingHint}</small>
             <div className="cs-split-settings"><label>镜头数<select aria-label="拆分镜头数" value={shotCount} onChange={event => setShotCount(event.target.value)}>
               <option value="">自动</option>{Array.from({length:16},(_,i) => <option key={i+1} value={i+1}>{i+1} 镜</option>)}

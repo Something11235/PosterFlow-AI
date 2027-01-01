@@ -1,0 +1,48 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {BlobWriter,TextReader,ZipWriter} from "@zip.js/zip.js/lib/zip-core-native.js";
+import {appendAgentCanvas,buildAgentCanvas} from "../src/lib/agent/canvasBuild.js";
+import {packCanvasDraft,readCanvasDraft} from "../src/lib/agent/canvasPackage.js";
+import {reviewCanvasBatch} from "../src/lib/agent/canvasRun.js";
+
+const make=goal=>({...buildAgentCanvas({goal}),owner:"private-owner",id:"old-project",revision:14});
+test("carry an edited plan between hosts without authorization, undo, unrelated content or account data",async()=>{
+  const base=make("私密题材，前一次制作");
+  base.nodes[0].text="PRIVATE_TEXT";
+  base.projectLibrary=[{title:"SECRET_LIB"}];
+  const g=appendAgentCanvas(base,make("冰川，3镜，15秒，9:16，上一镜尾帧接下一镜，预算200积分"));
+  g.agentDraft.allowCustom=true;
+  g.nodes.find(n=>n.id===g.agentDraft.videoIds[0]).params.link_url="https://private.invalid";
+  const node=g.nodes.findLast(n=>n.type==="prompt");
+  node.text="滑过冰面，保留倒影";
+  const file=await packCanvasDraft(g);
+  assert.doesNotMatch(await file.text(),/private-owner|old-project|PRIVATE_TEXT|SECRET_LIB|私密题材|private\.invalid/);
+  const {graph,media}=await readCanvasDraft(file);
+  assert.equal(graph.nodes.find(n=>n.id===node.id).text,node.text);
+  assert.equal(graph.edges.length,g.edges.length-base.edges.length);
+  assert.equal(graph.agentDraft.allowCustom,false);
+  assert.equal(graph.agentDraft.maxUnits,2000000);
+  assert(!graph.agentDraft.undo);
+  assert.notEqual(graph.agentDraft.id,g.agentDraft.id);
+  assert.equal(graph.film.ratio,"9:16");
+  assert.equal(graph.nodes.some(n=>n.run),false);
+  assert.equal(media.length,0);
+  assert.equal(reviewCanvasBatch(graph).remaining.length,4);
+});
+test("ordered media survives a draft round trip, damaged documents and live jobs cannot be replayed",async()=>{
+  const refs=["red","blue"].map(name=>({filename:name+".png",assetKind:"image",assetId:"private-"+name}));
+  const g=buildAgentCanvas({goal:"用可灵4.5，图2作为首帧，图1作为尾帧，5秒",assets:refs});
+  const image=new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a6kAAAAASUVORK5CYII=","base64")],{type:"image/png"});
+  const file=await packCanvasDraft(g,async()=>image);
+  assert.doesNotMatch(await file.text(),/private-red|private-blue/);
+  const {graph,media}=await readCanvasDraft(file);
+  assert.deepEqual(media.map(f=>f.name),["blue.png","red.png"]);
+  assert.deepEqual(media.map(f=>f.type),["image/png","image/png"]);
+  assert.deepEqual(reviewCanvasBatch(graph).remaining[0].inputs.map(i=>i.title),["blue.png","red.png"]);
+  await assert.rejects(readCanvasDraft(file.slice(0,file.size-13)));
+  const compressed=new ZipWriter(new BlobWriter("application/zip"),{useWebWorkers:false});
+  await compressed.add("draft.json",new TextReader(JSON.stringify({format:"untrusted"})));
+  await assert.rejects(readCanvasDraft(await compressed.close()));
+  g.nodes.at(-1).run={status:"pending",requestId:"pending-job"};
+  await assert.rejects(packCanvasDraft(g),/未提交/);
+});

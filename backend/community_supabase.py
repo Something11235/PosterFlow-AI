@@ -13,10 +13,10 @@ class SupabaseCommunityStore:
     def __init__(self, gateway=None):
         self.gateway = gateway
 
-    def _rpc(self, name, **arguments):
+    def _rpc(self, operation, **arguments):
         try:
             gateway = self.gateway or SupabaseGateway()
-            return gateway.rpc('pf_community_' + name, {'p_' + k: v for k, v in arguments.items()})
+            return gateway.rpc('pf_community_' + operation, {'p_' + k: v for k, v in arguments.items()})
         except SupabaseError as exc:
             errors = {
                 'PFC06': ('COMMUNITY_FORBIDDEN', '没有权限修改这项内容。', 403),

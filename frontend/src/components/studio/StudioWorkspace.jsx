@@ -1,8 +1,9 @@
+import {inLauncher} from "../../lib/launcher.js";
 import RecentCreations from "./RecentCreations";
 import {visitArea} from "../../lib/recentCreations.js";
 import HomeWorkbench from "./HomeWorkbench";
 import React, { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { AudioLines, ArrowUpRight, BrainCircuit, ChevronRight, Download, FileText, Image, Layers3, Music2, Search, Video } from "lucide-react";
+import { AudioLines, ArrowUpRight, BrainCircuit, ChevronRight, FileText, Image, Layers3, Music2, Search, Video } from "lucide-react";
 import StudioPromo from "./StudioPromo";
 import StudioArt from "./StudioArt";
 import "./studio-home.css";
@@ -13,6 +14,7 @@ import WorkspaceTopbar from "./WorkspaceTopbar";
 import AgentFeature from "./AgentFeature";
 import CreationCanvasFeature from "./CreationCanvasFeature";
 import communityPrint from "./community-print.svg";
+import LauncherNoticeButton from "../LauncherNoticeButton.jsx";
 import { PwaFullscreenButton } from "../PwaInstallDialog";
 import "./home-feature-entries.css";
 import ModelBadge from "../ModelBadge";
@@ -163,13 +165,20 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
   return <div className="studio-workspace" data-studio-area={area}>
     {editing&&<Suspense fallback={null}><AgentReturn key={identity+editing} owner={identity} area={area} token={editing}/></Suspense>}
     {area !== "agent" && area !== "3d" && area !== "game" && area !== "chat" && area !== "tavern" && area !== "canvas" && area !== "community" && <WorkspaceTopbar preference={topbarPreference}><header className={`studio-topbar${area === "home" ? " has-github-support" : ""}`}>
-      <div><span className="studio-breadcrumb">{PAGE_GROUPS[area] || "工作空间"}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
-      {area === "home" && <a className="studio-github-support" href="https://github.com/Something11235/PosterFlow-AI" target="_blank" rel="noopener noreferrer"><span>AI全功能生成工作台已完全开源至GitHub，如果帮到了你，请点一颗小小的Star，这对我们意义重大</span><ArrowUpRight size={16} aria-hidden="true" /></a>}
+      {area !== "home" ? <div><span className="studio-breadcrumb">{PAGE_GROUPS[area] || "工作空间"}</span><ChevronRight size={13} /><strong>{PAGE_TITLES[area]}</strong></div>
+        : <div className="studio-source">
+          <a className="studio-github-support" href="https://github.com/Something11235/PosterFlow-AI" target="_blank" rel="noopener noreferrer"
+            aria-label="在 GitHub 查看 PosterFlow AI 开源项目" title="在 GitHub 查看 PosterFlow AI 开源项目">
+            <span className="studio-source-full">PosterFlow AI 已完全开源至GitHub，如果帮到了你，请点一颗小小的Star，这对我们意义重大</span>
+            <span className="studio-source-compact"><span className="studio-source-name">PosterFlow AI 已在 </span>GitHub<span className="studio-source-name"> 开源</span><span className="studio-source-star">，欢迎点个 Star</span></span>
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+        </div>}
       <div>
-        {area === "home" && <button type="button" className="studio-top-drafts studio-desktop-install" onClick={() => window.dispatchEvent(new Event("posterflow:install"))}><Download size={16} aria-hidden="true" />安装桌面应用</button>}
+        {area === "home" && !inLauncher() && <LauncherNoticeButton className="studio-top-drafts studio-desktop-install"/>}
         {area === "home" && <PwaFullscreenButton className="studio-top-drafts studio-desktop-fullscreen" />}
         {area === "home"
-          ? <button type="button" className="studio-top-drafts" title="在新窗口查看使用声明" onClick={openUsageNotice}><FileText size={15} aria-hidden="true" />使用声明</button>
+          ? <button type="button" className="studio-top-drafts studio-notice" title="在新窗口查看使用声明" onClick={openUsageNotice}><FileText size={15} aria-hidden="true" />使用声明</button>
           : <button type="button" className="studio-top-drafts" onClick={() => navigate("materials")}><Layers3 size={15} />创作素材</button>}
       </div>
     </header></WorkspaceTopbar>}
@@ -254,7 +263,7 @@ export default function StudioWorkspace({ area, onAreaChange, topbarPreference, 
         </Suspense>;
       })}
       {area==="agent"&&authReady&&<Suspense fallback={<div className="studio-page" role="status">正在读取任务…</div>}>
-        <AgentWorkspace key={identity} admin={account?.is_admin} owner={identity} session={session} authHeaders={authHeaders}
+        <AgentWorkspace onNavigate={navigate} key={identity} admin={account?.is_admin} owner={identity} session={session} authHeaders={authHeaders}
           context={{...canvasGenerationContext,videoPricing,videoConnection}} onAccountRefresh={onAccountRefresh} onLogin={onLogin}/>
       </Suspense>}
       {(area === "chat" || chatVisited) && authReady && <div hidden={area !== "chat"}>

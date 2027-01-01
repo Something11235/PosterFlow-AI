@@ -31,7 +31,7 @@ async function tour(t,id,min=2){
      const copy=await modal.locator('p').innerText()
      const chat=heading.includes('对话附件'),production=heading.includes('制作附件')
      if(chat||production){
-       const key=chat?'chat':'production',label=chat?'添加对话附件':'添加制作附件'
+       const key=chat?'chat':'production',label="添加附件和工具"
        filesSeen.push(key)
        const box=await p.getByRole('button',{name:label,exact:true}).boundingBox()
        const spot=await modal.locator('.cc-tour-highlight').boundingBox()
@@ -89,10 +89,19 @@ if(require.main===module)run(async b=>{
  await btn("打开项目素材库").click();await check("library",4)
  await go("home");await check("recent")
  await go("community");await check("community",3)
+ await go("agent");await check("agent",4)
+ await p.locator("#pa-goal").fill("搭建画布，给春茶拍一条短片，两个镜头")
+ await btn("搭建画布").click()
+ await check("canvasBatch",3)
+ await btn("核对生成").click()
+ await btn("返回画布").click()
+ await p.reload({waitUntil:"domcontentloaded"})
+ await btn("核对生成").waitFor()
+ assert.equal(await p.locator("dialog.cc-tour[open]").count(),0)
  assert.deepEqual(posts.filter(path=>path!=="/api/community/session"),[]);assert.deepEqual(errors,[])
  await p.close()
  }catch(e){
-   console.error("Guide failure",width,p.url(),e.message)
+   console.error("Guide failure",width,p.url(),e.message,await p.evaluate(()=>Array.from(document.querySelectorAll("[data-feature-guide]"),e=>[e.dataset.featureGuide,e.disabled,e.getAttribute("aria-expanded"),localStorage.getItem("posterflow_"+e.dataset.featureGuide+"_guide_seen:guest")])))
    await snap("guide-error").catch(()=>{})
    throw e
  }

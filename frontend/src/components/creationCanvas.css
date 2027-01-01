@@ -209,6 +209,7 @@
 .cc-dialog button { gap: 6px; padding: 6px 9px; font-size: 13px; }
 .cc-project-list { max-height: min(42dvh,350px); overflow: auto; margin: 9px 0 16px; }
 .cc-project-dialog { margin:auto; width:min(456px,calc(100% - 28px)); max-height:90dvh; overflow:auto; }
+.cc-dialog .cc-switch-source { margin: 12px 0 18px; line-height: 1.7; overflow-wrap: anywhere; }
 .cc-project-dialog::backdrop { background:#03070dc7; }
 .cc-project-dialog button { min-height:36px; }
 .cc-project-dialog :is(button,input):focus-visible { outline:2px solid var(--day-accent,#8fbfff); outline-offset:-2px; }

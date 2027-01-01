@@ -19,9 +19,9 @@ declare
 begin
   -- Expected values derived independently from APIMart's Gold prices in USD/second.
   for item in select * from (values
-    ('480p',5,'[]'::jsonb,7,11.5), ('720p',5,'[]'::jsonb,16,25.5),
-    ('480p',5,refs,7.5,11.5), ('720p',5,refs,16,25.5),
-    ('720p',-1,refs,64,102)
+    ('480p',5,'[]'::jsonb,7,8.5), ('720p',5,'[]'::jsonb,16,19.5),
+    ('480p',5,refs,7.5,9), ('720p',5,refs,16,19.5),
+    ('720p',-1,refs,64,77)
   ) as cases(res,seconds,media,estimated,reserved)
   loop
     rid := gen_random_uuid();
@@ -51,7 +51,7 @@ begin
   rid := gen_random_uuid();
   r := public.begin_seedance25_flash_job(o,u,rid,'platform','generate',fingerprint,params,'[]');
   r := public.begin_seedance25_flash_job(o,u,rid,'platform','generate',fingerprint,params,'[]');
-  assert (r->>'existing')::boolean and (select balance from public.credit_accounts where user_id=u)=188.5;
+  assert (r->>'existing')::boolean and (select balance from public.credit_accounts where user_id=u)=191.5;
   r := public.begin_seedance25_flash_job(o,u,rid,'platform','generate',repeat('b',64),params,'[]');
   assert r->>'code'='VIDEO_REQUEST_CONFLICT';
   r := public.apply_seedance25_job(o,rid,'completed');

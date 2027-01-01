@@ -1,3 +1,5 @@
+import SectionTopbar from "../studio/SectionTopbar";
+import {accessTicket} from "../../lib/agent/accessGate.js";
 import TutorialButton from "../tutorials/TutorialButton.jsx";
 import {useEffect,useRef,useState} from "react";
 import {ChevronLeft,Clock3,Plus,Sparkles} from "lucide-react";
@@ -21,12 +23,12 @@ export default function AgentWorkspace(props){
   const [row,set]=useState(null),[library,list]=useState(null),[error,report]=useState("");
   const [busy,wait]=useState(!!taskId()),[seed,fill]=useState(null);
   const [refresh,reload]=useState(0);
-  const run=useRef(null);
+  const run=useRef(null),launch=useRef(null);
   useRecentProject(owner,"agent",row?.id,row?.title,!!row);
   const title=useRef(null);
   const [serviceHost,setServiceHost]=useState(null);
   useEffect(()=>{
-    const pause=()=>run.current?.abort("pause");
+    const pause=()=>{launch.current=null;run.current?.abort("pause");};
     const restore=()=>{pause();reload(n=>n+1);};
     window.addEventListener("popstate",restore);
     return ()=>{window.removeEventListener("popstate",restore);pause();};
@@ -57,6 +59,7 @@ export default function AgentWorkspace(props){
     return ()=>{active=false;};
   },[owner,refresh,authHeaders]);
   function navigate(id,replace=false){
+    launch.current=null;
     run.current?.abort("pause");report("");list(null);restoreRemote(null);propose(null);
     const url=new URL(location.href);
     if(id)url.searchParams.set("task",id);else url.searchParams.delete("task");
@@ -74,10 +77,14 @@ export default function AgentWorkspace(props){
   function reset(draft){
     navigate(null);set(null);fill(draft||null);wait(false);
   }
-  async function onPlan(plan){
+  async function onPlan(plan,autoSignal){
     const saved=await putTask(owner,plan);
+    if(autoSignal?.aborted)return;
     await removeDraft(owner).catch(()=>{});
-    navigate(saved.id);set(saved);fill(null);
+    if(autoSignal?.aborted)return;
+    navigate(saved.id);
+    if(autoSignal&&owner!=="guest")launch.current=accessTicket(owner,saved);
+    set(saved);fill(null);
   }
   async function copyGuest(){
     wait(true);report("");
@@ -96,7 +103,7 @@ export default function AgentWorkspace(props){
   }
   const running=row?.status==="running";
   return <main className="pa-workspace pf-tools">
-    <header className="pa-top" ref={title}>
+    <SectionTopbar area="agent" className="pa-top" ref={title}>
       <div><Sparkles size={19}/><strong><span>PosterFlow </span>Agent</strong>
         <FeatureGuide name="agent" title="Agent" active={!busy} compact/>
         <TutorialButton lesson={row ? "task" : "agent"} title="Agent"/></div>
@@ -105,7 +112,7 @@ export default function AgentWorkspace(props){
         {row&&<button type="button" aria-label="新建任务" disabled={running} onClick={()=>reset()}><Plus size={16}/><span>新建任务</span></button>}
         <button type="button" aria-label="我的任务" aria-expanded={!!library} disabled={running||busy} onClick={showLibrary}><Clock3 size={16}/><span>我的任务</span></button>
       </div>
-    </header>
+    </SectionTopbar>
     {error&&<div className="pa-error" role="alert">{error}<button onClick={()=>report("")}>关闭提示</button></div>}
     {busy?<p role="status">读取最近的进度…</p>:library?<section className="pa-library">
       <button onClick={()=>list(null)}><ChevronLeft size={15}/>返回</button>
@@ -119,9 +126,9 @@ export default function AgentWorkspace(props){
       <p>将访客的要求、步骤和 {transfer.count} 个附件复制到当前账号的本机空间。不会上传文件、转移授权或开始制作。</p>
       <div className="pf-row"><button onClick={()=>{forgetGuest();reset();}}>暂不复制</button>
         <button className="pf-primary" onClick={copyGuest}>复制并核对方案</button></div>
-    </section>:remote?<RemoteTask {...props} row={remote} {...{onImport,reset,report}}/>:row?<AgentTask key={row.id} {...props} row={row} accept={set} report={report} run={run} reset={reset}/>:null}
-    {!busy&&!row&&!transfer&&!remote&&<div hidden={!!library}>
-      <AgentComposer {...props} {...{seed,onPlan,onImport,serviceHost}}/>
+    </section>:remote?<RemoteTask {...props} row={remote} {...{onImport,reset,report}}/>:row?<AgentTask key={row.id} {...props} row={row} accept={set} report={report} run={run} launch={launch} reset={reset}/>:null}
+    {!busy&&!row&&!transfer&&!remote&&<div className="pa-composer-host" hidden={!!library}>
+      <AgentComposer {...props} {...{seed,onPlan,onImport,serviceHost}} onOpenTask={id=>openCreativeProject("agent",id)}/>
     </div>}
   </main>;
 }

@@ -54,7 +54,7 @@ function offlineLibrary() {
     async writeBundle(output, bundle) {
       const entry = Object.values(bundle).find(item => item.isEntry && item.name === "localWorks");
       if (!entry) throw new Error("Missing offline library entry");
-      const paths = new Set(["/local-works.html"]);
+      const paths = new Set(["/local-works.html", "/pwa/swift-32.png", "/pwa/swift-180.png"]);
       function collect(file) {
         if (paths.has("/" + file)) return;
         paths.add("/" + file);
@@ -93,7 +93,9 @@ export default defineConfig({
   worker: {format:"es", plugins: () => [deepSeekVocabulary()]},
   server: {
     fs: {allow:[fileURLToPath(new URL(".", import.meta.url)),fileURLToPath(new URL("../backend/token_data", import.meta.url)),
+      fileURLToPath(new URL("../backend/image_reverse_prompt.json", import.meta.url)),
       fileURLToPath(new URL("../backend/seed_tts_languages.json", import.meta.url)),
+      fileURLToPath(new URL("../backend/video_reserve_tiers.json", import.meta.url)),
       fileURLToPath(new URL("../backend/agent_catalog.json", import.meta.url))]},
     port: 3001,
     proxy: {

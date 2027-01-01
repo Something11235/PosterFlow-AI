@@ -95,6 +95,21 @@ export async function officeTool(ctx){
     return outputs;
   }
   const kind={table:"xlsx",document:"docx",pdf:"pdf"}[step.tool];
+  if(step.params.article){
+    const {documentSource}=await import("./workDocuments.js");
+    const source=await documentSource(step,await ctx.readText());
+    const name=step.params.title+"."+kind;
+    const {buildChatFile}=await import("../aiChat.js");
+    const blob=await buildChatFile({name,ext:kind,source});
+    const out={name,kind,blob};
+    const read=await verifyOffice(out);
+    if(kind!=="xlsx"){
+      const plain=s=>s.replace(/[^\p{L}\p{N}]/gu,"");
+      const expected=plain(source).slice(0,22);
+      if(expected&&!plain(read).includes(expected))throw new Error("生成文件的内容未通过回读校验。");
+    }
+    return [out];
+  }
   const name=info.product+(kind==="xlsx"?"-报价表":"-文稿")+"."+kind;
   const text=await ctx.readText();
   const source=kind==="xlsx"?JSON.stringify(tableData(info)):((text.trim()||outlineText(info))+"\n\n"+step.note).trim();

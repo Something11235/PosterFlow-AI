@@ -13,7 +13,7 @@ test('Max has exact name/order, three resolutions, five-second minimum and its o
   assert.equal(VIDEO_MODELS.find(m=>m.id===MINIMAX_H3_MAX).available,true);
   assert.equal(VIDEO_MODELS.find(m=>m.id==='flux-3-video').available,true);
   assert.equal(base().resolution,'768p');
-  for(const [resolution,estimated,reserved] of [['480p','4.5','7'],['768p','6.5','10.5'],['1080p','14.5','23']]){
+  for(const [resolution,estimated,reserved] of [['480p','4.5','5.5'],['768p','6.5','8'],['1080p','14.5','17.5']]){
     const body=buildVideoParameters({...base(),resolution});
     assert.equal(videoQuote(body).text,estimated);assert.equal(videoQuote(body).reservedText,reserved);
     assert.deepEqual(buildVideoParameters(restoreVideoHistory({parameters:body})),body);
@@ -32,7 +32,7 @@ test('1080P entirely omits watermark, even when a previous resolution had it ena
 });
 test('Max charges reference video at its own rate, first two images free, audio free',()=>{
   const refs=[image(1),image(2),image(3),video];
-  assert.equal(videoQuote(base(),refs).text,'15');assert.equal(videoQuote(base(),refs).reservedText,'24');
+  assert.equal(videoQuote(base(),refs).text,'15');assert.equal(videoQuote(base(),refs).reservedText,'18');
   assert.equal(videoQuote(base(),refs).extraImages,1);
   assert.equal(videoQuote(base(),refs.concat({id:'a',kind:'audio',size:1024,duration_ms:15000})).text,'15');
   assert.equal(videoQuote(base(),refs.slice(0,2)).text,'6.5');

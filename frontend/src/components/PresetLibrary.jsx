@@ -39,7 +39,10 @@ export default function PresetLibrary({ activePresetId, onApplyPreset }) {
   const importInputRef = useRef(null);
 
   useEffect(() => {
-    listCustomPresets().then(setCustomPresets);
+    const refresh = () => listCustomPresets().then(setCustomPresets);
+    refresh();
+    window.addEventListener("posterflow:preset-added", refresh);
+    return () => window.removeEventListener("posterflow:preset-added", refresh);
   }, []);
 
   useEffect(() => {

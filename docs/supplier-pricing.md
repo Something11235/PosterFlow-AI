@@ -2,6 +2,8 @@
 
 ## 生效范围
 
+新增视频型号、清晰度或计费版本先查[视频模型上架与积分预留](video-reservation.md)。新建任务按[型号与计费版本](../backend/video_reserve_tiers.json)分档，实际结算仍走原价卡和费用快照。
+
 - 视频创作和创作画布的 16 款视频模型共用 [APIMart 付费档报价](https://api.apimart.ai/api/pricing/model?model=seedance-2.0-mini)。每款模型独立记录上次查价时间，画布和视频工作区共用前端缓存。最终扣款依据[任务查询](https://docs.apimart.ai/cn/api-reference/tasks/status)返回的实际费用和建单时的换算规则。账户专属优惠可能使实际费用与预估不同。
 - [Seedance 2.6](https://apimart.ai/zh/model/seedance-2-6) 使用 `seedance-2-6`。按 720P、1080P、4K 区分有无参考视频，共六档。使用参考视频时按含视频单价计算输出与输入视频总时长，自动时长按 30 秒预估输出。实际费用按建单快照结算。详见 [2.6 接入与验证](video-seedance26.md)。
 - [Seedance 2.6 Flash](https://apimart.ai/zh/model/seedance-2-6-flash) 使用 `seedance-2-6-flash`，独立获取 480P、720P、1080P 的普通和含参考视频单价。输出与参考视频计时、实际费用结算规则沿用 2.6。

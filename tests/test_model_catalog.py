@@ -3,7 +3,7 @@ import os
 import shutil
 import unittest
 
-from scripts.check_model_catalog import ROOT, compare, check_workspace
+from scripts.check_model_catalog import ROOT, addition_notices, compare, check_workspace
 
 
 class ModelCatalogTests(unittest.TestCase):
@@ -22,6 +22,18 @@ class ModelCatalogTests(unittest.TestCase):
             'badges': self.badges.copy(),
             'canvas': {k: list(v) for k, v in self.groups.items()},
         }
+
+    def test_reserve_review_only_for_new_video_ids(self):
+        names = {'one': 'Image', 'two': 'Old video', 'three': 'New video'}
+        notes = list(addition_notices({'two': 'Old video'}, names, {'two', 'three'}))
+        self.assertEqual(len(notes), 2)
+        self.assertIn('正式 Key', notes[0])
+        self.assertNotIn('video-reservation', notes[0])
+        self.assertIn('New video', notes[1])
+        self.assertIn('docs/video-reservation.md', notes[1])
+        self.assertTrue((ROOT / 'docs/video-reservation.md').is_file())
+        self.assertTrue((ROOT / 'scripts/video-reserve-review.sql').is_file())
+        self.assertEqual(list(addition_notices(names, names, {'two', 'three'})), [])
 
     def test_same_length_typo_or_wrong_group_is_detected(self):
         self.client['groups']['image'][0] = 'oen'

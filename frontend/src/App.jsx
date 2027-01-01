@@ -1,6 +1,9 @@
+import { attachDeskVision } from "./lib/deskVision.js";
+import { reviewPromptCopies } from "./components/reviewPromptCopies.js";
+import { imagePromptFields, reviewFields, promptMeasure } from "./lib/promptDelivery.js";
 import { acceptPauseResponse, pausedModelMessage } from "./lib/modelBadges";
 import { ImageToolboxContext, SavedImageModelContext } from "./lib/imageToolboxContext";
-import { midjourneyFields, midjourneyActions } from "./lib/midjourney";
+import { midjourneyFields, midjourneyActions, midjourneyFollowUpFields } from "./lib/midjourney";
 import {numberProblem} from "./lib/namedReferences.js";
 import { negativePromptFields, supportsNegativePrompt } from "./lib/negativePrompt";
 import { PromptAssistSession } from "./lib/promptAssistSession";
@@ -28,7 +31,7 @@ import { createTaskCenter, TaskCenterContext } from "./lib/taskCenter";
 import { canvasOwnsTask } from "./lib/localCenter";
 import ImageTaskQueue from "./components/ImageTaskQueue";
 import ImageTasksPanel from "./components/ImageTasksPanel";
-import { createImageTaskStore, getCompletedImageTask, getRefundedImageTask, IMAGE_TASK_LIMIT, referenceCapability, syncImageTaskSelection } from "./lib/imageTasks";
+import { createImageTaskStore, getCompletedImageTask, getRefundedImageTask, IMAGE_TASK_LIMIT, imageReceiptLabel, referenceCapability, syncImageTaskSelection } from "./lib/imageTasks";
 import { canAutoQueryImageTask, startImageTaskRecovery } from "./lib/imageTaskRecovery";
 import { closedImageFailure, imageClientFailure, imageQueryFailureMessage, readImageGenerationResult } from "./lib/imageGenerationError";
 import { accountAfterImageRefund, imageRefundError } from './lib/imageRefund';
@@ -66,6 +69,10 @@ import {
   buildProviderHeaders,
   buildImageTaskProviderHeaders,
   apimartImageModel,
+  imagePriceTier,
+  imageSubmitPrice,
+  midjourneyModeLabel,
+  MIDJOURNEY_V9,
   imageResolutionSpec,
   imageRatioKeys,
   NANO_BANANA_3,
@@ -337,12 +344,14 @@ export default function App() {
   const imageService = useMemo(() => ({billingMode, providerOrigin:providerOrigin(providerConfig.endpoint)}),[billingMode,providerConfig.endpoint]);
   const remixModel = useRef(null);
   const handleImageModelChange = useCallback((model) => {
+    const from = billingMode === "platform" ? platformModel : providerConfig.model;
+    if (model !== from && [from, model].includes(MIDJOURNEY_V9)) setMjSettings({});
     if (billingMode === "platform") {
       setPlatformModel(model);
       return;
     }
     patchProfile(owner, 'image', {model});
-  }, [billingMode, owner]);
+  }, [billingMode, owner, platformModel, providerConfig.model]);
   useEffect(() => {
     function remix({detail: post}) {
       if (!post?.id) return;
@@ -575,6 +584,8 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => attachDeskVision({ owner, authHeaders, refreshAccount }), [owner, authHeaders, refreshAccount]);
+
   const syncBackendSession = useCallback(async (nextSession) => {
     if (!nextSession?.access_token) return;
     try {
@@ -648,13 +659,18 @@ export default function App() {
   const canvasAllowedRef = useRef(canvasAllowed);
   canvasAllowedRef.current = canvasAllowed;
   const apimartSpec = imageResolutionSpec(activeImageModel);
-  const availableRatios = useMemo(() => imageRatioKeys(activeImageModel,imageService),[activeImageModel,imageService]);
+  const availableRatios = useMemo(() => imageRatioKeys(activeImageModel,imageService,{mj_hd:mjSettings.mj_hd}),[activeImageModel,imageService,mjSettings.mj_hd]);
   useEffect(() => {
     setSize(previous => !previous || previous === 'custom' || availableRatios.includes(previous) ? previous : '');
   }, [availableRatios]);
   const routedImageSpec = apimartImageModel(activeImageModel);
-  const imagePriceResolution = size === "custom" && ["seedream-5-5", "seedream-5-0-pro"].includes(activeImageModel)
-    ? Number(customSize.width) * Number(customSize.height) > 2601124 ? "2K" : "1K" : imageResolution;
+  const imagePriceResolution = imagePriceTier(activeImageModel, imageResolution, size, customSize.width, customSize.height);
+  const editingPrevious = mode === "iterative" && images.length > 0;
+  const imageReferenceCount = editingPrevious ? 1 : referenceFiles.length;
+  const singleEdit = editingPrevious && activeImageModel === "grok-imagine-image-2.0";
+  const imageOutputCount = singleEdit ? 1 : count;
+  const editPrice = mode === "iterative" && billingMode === "platform" &&
+    imageSubmitPrice(activeImageModel, 1, imagePriceResolution, "png", activeImageModel === NANO_BANANA_3 ? count : 1, mjSettings);
   const activeService = !routedImageSpec ? serverProvider :
     activeImageModel?.startsWith("gpt-image-2.6-") ? buytokenService : apimartService;
   const svgMode = apimartSpec?.outputFormats?.includes("svg") && imageOutputFormat === "svg";
@@ -900,11 +916,23 @@ export default function App() {
     requestAnimationFrame(() => document.getElementById("prompt")?.scrollIntoView({ block: "center" }));
   }
 
-  function applyAnalyzedPrompt(next) {
+  function applyAnalyzedPrompt(next, { ratio, reference } = {}) {
     if (toolbox.owner !== (sessionRef.current?.user?.id || "guest")) return;
+    if (ratio && (gifMode || !availableRatios.includes(ratio))) throw new Error("当前模型不支持这个比例，请取消勾选后再填入。");
+    if (reference) {
+      if (pendingReferenceBatch.current) throw new Error("正在读取参考图，请稍后再试。");
+      const batch = appendReferenceFiles(referenceFilesRef.current, [reference], referenceSpec.limit, referenceSpec);
+      if (referenceSpec.disabled || !batch.added || (toolbox.source.analysis && editingPrevious)) {
+        throw new Error("当前无法追加这张参考图，请取消勾选后再填入。");
+      }
+      referenceFilesRef.current = batch.files;
+      setReferenceFiles(batch.files);
+      setReferenceFeedback(null);
+    }
+    if (ratio) setSize(ratio);
     setPrompt(next);
     setActivePreset(null);
-    // Analysis only edits text. Keep the user's references, negative prompt and model.
+    // Only apply explicit additions. Preserve existing references, negative prompt and model.
     if (!toolbox.source.analysis) {
       leaveToolbox();
       setMode("create");
@@ -967,7 +995,7 @@ export default function App() {
       else setError(getRefundedImageTask(store, requestId)?.error || failure);
     };
     const show = data => {
-      store.finish(requestId, { images: data.images || [], prompt: data.prompt || taskPrompt });
+      store.finish(requestId, { images: data.images || [], prompt: data.prompt || taskPrompt, job:data.job });
       const refunded = getRefundedImageTask(store, requestId);
       if (refunded) { if (selected()) {setImages([]);setError(refunded.error);} return; }
       if (live()) captureCompletedImage(getCompletedImageTask(store, requestId));
@@ -1019,7 +1047,7 @@ export default function App() {
         const failure = refunded ? {...refunded, upstream_error:data.upstream_error, cause:typeof data.job?.failure_reason === 'string' ? data.job.failure_reason : data.error} :
           { ...normalizeApiError(data), billing_mode: billingMode, submission_unknown:Boolean(data.submission_unknown), recovery_confirmed:data.recovery_confirmed===true };
         if (live() && refunded) setAccount(current => accountAfterImageRefund(current, data, billingMode));
-        store.finish(requestId, { error: failure, pending });
+        store.finish(requestId, { error: failure, pending, job:data.job });
         showFailure(failure);
       } else show(data);
     } catch (reason) {
@@ -1051,14 +1079,17 @@ export default function App() {
   }, [authHeaders, billingMode, captureCompletedImage, imageTaskStore, providerConfig, providerHeaders,
     queueTavernBackgrounds, referenceUploadHeaders, refreshAccount, session?.user?.id]);
 
-  const runImageTask = useCallback(async (taskPrompt, previousImage = null) => {
+  const runImageTask = useCallback(async (taskPrompt, previousImage = null, taskNegative = "") => {
     if (pendingReferenceBatch.current) { setNotice("参考图仍在读取，请稍候。"); return; }
     if (!previousImage) {
       const problem=numberProblem(taskPrompt,referenceSpec.disabled?0:referenceFiles.length);
       if(problem){setNotice(problem);return;}
     }
-    if ((!taskPrompt.trim() && !(svgMode && referenceFiles.length && !previousImage)) || Array.from(taskPrompt.trim()).length > 6000) {
-      setError({ message: "提示词须为 1–6000 个字符", code: "PROMPT_INVALID" }); return;
+    if (!taskPrompt.trim() && !(svgMode && referenceFiles.length && !previousImage)) {
+      setError({ message: "请填写提示词。", code: "PROMPT_INVALID" }); return;
+    }
+    if (promptMeasure(taskPrompt).extra || promptMeasure(taskNegative).extra) {
+      setError({ message: "本次发送内容过长，请重新确认节选。", code: "PROMPT_INVALID" }); return;
     }
     if (!requireGenerationAccess()) return;
     if (!providerConfigured) { setShowProviderSettings(true); return; }
@@ -1074,7 +1105,7 @@ export default function App() {
     const requestId = createRequestId(), store = imageTaskStore;
     const backgroundTarget = !previousImage && tavernBackgroundTarget?.identity === store.identity ? tavernBackgroundTarget : null;
     const body = { prompt: taskPrompt.trim(), request_id: requestId,
-      ...(!previousImage && mode === "create" ? negativePromptFields(activeImageModel, billingMode, negativePrompt, providerConfig) : {}),
+      ...(!previousImage && mode === "create" ? negativePromptFields(activeImageModel, billingMode, taskNegative, providerConfig) : {}),
       ...(previousImage ? { previous_image: previousImage, ...(activeImageModel === NANO_BANANA_3 || apimartSpec?.value.startsWith('gpt-image-2.6-') ? {count} : {}) } : { count }),
       ...(size ? { size } : {}),
       ...(size === "custom" ? { custom_width: customSize.width, custom_height: customSize.height } : {}),
@@ -1085,7 +1116,7 @@ export default function App() {
     return submitImageTask({body, model:activeImageModel, backgroundTarget,
       files: previousImage || referenceSpec.disabled ? [] : referenceFiles});
   }, [activeImageModel, apimartSpec, billingMode, count, customSize.height, customSize.width,
-    imageResolution, imageOutputFormat, gifMode, svgMode, mode, mjSettings, negativePrompt, providerConfig, imageTaskStore, platformModel,
+    imageResolution, imageOutputFormat, gifMode, svgMode, mode, mjSettings, providerConfig, imageTaskStore, platformModel,
     providerConfigured, referenceFiles, referenceSpec.disabled, referenceSpec.limit, requireGenerationAccess,
     size, tavernBackgroundTarget, submitImageTask]);
 
@@ -1097,36 +1128,39 @@ export default function App() {
     }
     if (!requireGenerationAccess()) return;
     if (!providerConfigured) { setShowProviderSettings(true); return; }
-    const speed = task.parameters.mj_speed === "fast" ? "fast" : "relax";
     const charge = billingMode === "platform" ? "最多使用 " + action.credits + " 积分" : "使用自带 Key，不扣平台积分";
     const source = action.id === "reroll" ? "整组" : "第 " + index + " 张";
-    if (!window.confirm(source + " · " + action.label + "，沿用原任务 " + (speed === "fast" ? "Fast" : "Relax") +
+    if (!window.confirm(source + " · " + action.label + "，沿用原任务 " + midjourneyModeLabel(task.model, task.parameters) +
       " 模式，生成 " + action.count + " 张，" + charge + "。确认提交？")) return;
     return submitImageTask({model:task.model, files:[], body:{
       request_id:createRequestId(), prompt:task.prompt || action.label, count:action.count,
       ...(billingMode === "platform" ? {platform_model:task.model} : {}),
-      mj_parent_request_id:task.id, mj_action:action.id, mj_speed:speed, mj_hd:task.parameters.mj_hd === true,
-      ...(action.id === "reroll" ? {} : {mj_index:index}),
+      ...midjourneyFollowUpFields(task, action, index),
     }});
   }
 
   const recipeForm={model:activeImageModel,prompt,negativePrompt,size,count,customSize,mjSettings,resolution:imageResolution,
     outputFormat:imageOutputFormat,billingMode,referenceFiles,source:compareService,
     negativeModel:supportsNegativePrompt(activeImageModel,billingMode,providerConfig)?activeImageModel:""};
-  const handleGenerate=useCallback(()=>{
+  const handleGenerate=useCallback(async () => {
+    const negative = mode === "create" && supportsNegativePrompt(activeImageModel, billingMode, providerConfig) ? negativePrompt : "";
+    const fields = imagePromptFields(prompt, negative);
+    const copies = reviewFields(fields).length ? await reviewPromptCopies(fields) : {};
+    if (!copies || compareServiceRef.current !== compareService || imageTaskStoreRef.current !== imageTaskStore) return;
+    const sent = {prompt, negativePrompt:negative, ...copies};
     const before=selectedTaskRef.current;
-    const pending=runImageTask(prompt, mode==="iterative"&&images.length?images[0].filename:null);
+    const pending=runImageTask(sent.prompt, mode==="iterative"&&images.length?images[0].filename:null, sent.negativePrompt);
     const requestId=selectedTaskRef.current;
     if(mode==="create" && requestId && requestId!==before) {
       const ownerMap=captureRecipes.current;
       void import("./lib/creativeRecipe.js").then(({recipeData})=>{
         if(compareServiceRef.current!==compareService)return;
-        ownerMap.set(requestId,recipeData({model:activeImageModel,prompt,negativePrompt,size,count,customSize,mjSettings,resolution:imageResolution,outputFormat:imageOutputFormat,billingMode,referenceFiles},"本次创作"));
+        ownerMap.set(requestId,recipeData({model:activeImageModel,...sent,size,count,customSize,mjSettings,resolution:imageResolution,outputFormat:imageOutputFormat,billingMode,referenceFiles},"本次创作"));
         if(ownerMap.size>40)ownerMap.delete(ownerMap.keys().next().value);
       }).catch(()=>{});
     }
     return pending;
-  },[runImageTask,mode,prompt,images,compareService,activeImageModel,negativePrompt,size,count,customSize,mjSettings,imageResolution,imageOutputFormat,billingMode,referenceFiles]);
+  },[runImageTask,mode,prompt,images,compareService,imageTaskStore,providerConfig,activeImageModel,negativePrompt,size,count,customSize,mjSettings,imageResolution,imageOutputFormat,billingMode,referenceFiles]);
   async function saveResultRecipe(){
     const title=window.prompt("保存本次结果的创作配方。历史作品缺失的参考图需重新选择。","我的创作");
     if(!title?.trim())return;
@@ -1143,7 +1177,12 @@ export default function App() {
       fillImageDraft(next.prompt,next); setNegativePrompt(next.negativePrompt);applyNamedReferences(next);
       setMode("create");setStudioArea("image");
     }}/></Suspense>;
-  const handleModify = useCallback((text, previousImage) => runImageTask(text, previousImage), [runImageTask]);
+  const handleModify = useCallback(async (text, previousImage) => {
+    const copies = await reviewPromptCopies([{key:"prompt", label:"图像迭代修改要求", value:text}]);
+    if (!copies || compareServiceRef.current !== compareService || imageTaskStoreRef.current !== imageTaskStore) return false;
+    void runImageTask(copies.prompt ?? text, previousImage);
+    return true;
+  }, [compareService, imageTaskStore, runImageTask]);
   function fillImageDraft(text, settings) {
     if (settings) {
       remixModel.current = settings.model !== activeImageModel ? settings.model : null;
@@ -1334,7 +1373,7 @@ export default function App() {
       }
       if((data?.job?.status==='completed' || data?.status==='succeeded') && data?.images?.length){
         terminal = true;
-        store.finish(task.id,{images:data.images,prompt:task.prompt});
+        store.finish(task.id,{images:data.images,prompt:task.prompt,job:data.job});
         captureCompletedImage(getCompletedImageTask(store,task.id));
         if(selectedTaskRef.current===task.id){setImages(data.images);setError(null);}
         if(task.backgroundName)queueTavernBackgrounds(data.images.map(image=>image.filename),task.backgroundName,task.id,store.identity);
@@ -1358,7 +1397,7 @@ export default function App() {
           // Continue querying the same durable task, including an uncertain
           // submission. Recovery never sends another generation request.
           const pending = {...nextState,billing_mode:task.billingMode};
-          store.finish(task.id,{error:pending,pending:true});
+          store.finish(task.id,{error:pending,pending:true,job:data.job});
           if(selectedTaskRef.current===task.id && !getCompletedImageTask(store,task.id))setError(pending);
         }
         announce(data?.job?.status==='submission_unknown'?task.billingMode==='platform' && task.route==='buytoken'?'原请求尚无图片结果，系统正在确认状态；超时未交付会自动退回预留积分，请勿重复生成。':task.billingMode==='platform'?'原请求尚无图片返回，请查询原任务状态，勿重复生成。':'原请求尚无图片返回，请核对服务商记录；自带 Key 不扣平台积分，请勿重复生成。':'原任务暂未完成，可稍后查询；不会重新生图。');
@@ -1417,8 +1456,7 @@ export default function App() {
     setNotice("图片服务配置已清除");
   }, [owner]);
 
-  const handleCopyPrompt = useCallback(async () => {
-    const text = currentPrompt || prompt;
+  const handleCopyPrompt = useCallback(async (text = currentPrompt || prompt) => {
     if (!text) return;
     await navigator.clipboard.writeText(text);
     setNotice("提示词已复制");
@@ -1567,6 +1605,8 @@ export default function App() {
       <ImageToolbox source={toolbox.source} authHeaders={authHeaders} authenticated={Boolean(session)}
         currentModel={activeImageModel} resolution={imageResolution} imageService={imageService}
         currentPrompt={prompt} onUsePrompt={applyAnalyzedPrompt}
+        analysisSettings={{ ratios: gifMode ? [] : availableRatios, files: referenceFiles,
+          spec: toolbox.source.analysis && editingPrevious ? null : referenceSpec }}
         onApply={applyToolDraft} onSendToCanvas={sendToolImages} onClose={() => setToolbox(null)} />
     </Suspense>}
     <div data-studio-page={classicWorkspace?undefined:studioArea} className={`min-h-dvh bg-bg-primary text-text-primary lg:h-dvh lg:overflow-hidden ${classicWorkspace ? "subtle-grid" : "studio-app"}`}>
@@ -1739,8 +1779,9 @@ export default function App() {
                 imageOutputFormat={imageOutputFormat}
                 mjSettings={mjSettings}
                 onMjSettingsChange={setMjSettings}
-                shareParameters={communityImageParameters({size,customSize,resolution:imagePriceResolution,outputFormat:imageOutputFormat,count}, apimartSpec, imageService)}
-                imageReferenceCount={referenceFiles.length || (mode === "iterative" && images.length ? 1 : 0)}
+                shareParameters={communityImageParameters({size,customSize,mjSettings,resolution:imagePriceResolution,outputFormat:imageOutputFormat,count}, apimartSpec, imageService)}
+                imageReferenceCount={imageReferenceCount}
+                imageCount={imageOutputCount}
                 onImageModelChange={handleImageModelChange}
                 billingMode={billingMode}
                 prompt={prompt}
@@ -1765,7 +1806,7 @@ export default function App() {
                 preparingReferences={preparingReferences}
                 referenceUploads={referenceUploads.filter(item => item.identity === imageTaskStore.identity && (!item.failed || item.requestId === selectedTaskRef.current))}
                 mode={mode}
-                onCopyPrompt={handleCopyPrompt}
+                onCopyPrompt={() => handleCopyPrompt(prompt || currentPrompt)}
                 providerConfigured={providerConfigured}
                 presetName={activePreset?.name}
                 presetCategory={activePreset?.category}
@@ -1777,17 +1818,18 @@ export default function App() {
                 billingMode={billingMode}
                 availableRatios={availableRatios}
                 apimartSpec={apimartSpec}
-                mjSpeed={mjSettings.mj_speed}
+                mjSettings={mjSettings}
                 resolution={imageResolution}
                 outputFormat={imageOutputFormat}
-                referenceCount={mode === "iterative" && images.length ? 1 : referenceFiles.length}
+                referenceCount={imageReferenceCount}
                 onOutputFormatChange={setImageOutputFormat}
                 onResolutionChange={setImageResolution}
                 size={size}
                 onSizeChange={setSize}
                 customSize={customSize}
                 onCustomSizeChange={setCustomSize}
-                count={apimartSpec?.fixedCount || count}
+                count={apimartSpec?.fixedCount || imageOutputCount}
+                singleEdit={singleEdit}
                 onCountChange={setCount}
                 sizes={stylesData.sizes}
                 mode={mode}
@@ -1804,6 +1846,7 @@ export default function App() {
                 mjActions={mjActions}
                 onMjAction={runMidjourneyAction}
                 billingMode={selectedImageTask?.billingMode ?? billingMode}
+                receipt={imageReceiptLabel(selectedImageTask)}
                 images={images}
                 isGenerating={isGenerating}
                 error={error}
@@ -1816,6 +1859,7 @@ export default function App() {
                 selectedCount={selectedCount}
                 onPreview={setPreviewImage}
                 onModify={mode === "iterative" ? handleModify : null}
+                editPrice={editPrice}
                 selectedImages={selectedImages}
                 onSelectImage={handleSelectImage}
                 onSelectAll={() => setSelectedImages(new Set(images.map((img) => img.filename)))}
@@ -1827,7 +1871,7 @@ export default function App() {
                 downloadError={downloadError}
                 onDismissDownloadError={() => setDownloadError(null)}
                 onAddToCanvas={handleAddToCanvas}
-                onCopyPrompt={handleCopyPrompt}
+                onCopyPrompt={() => handleCopyPrompt()}
                 onRetry={handleGenerate}
                 onQueryTask={() => {const task=imageTasks.find(item=>item.id===selectedTaskRef.current);if(task)return queryImageTask(task);setImageTasksOpen(true);}}
                 providerModel={selectedImageTask?.model || (hasBrowserProvider ? providerConfig.model : "服务器默认模型")}
@@ -1864,6 +1908,7 @@ export default function App() {
           isDownloading={downloadingImages.has(previewImage)}
           onClose={() => setPreviewImage(null)}
           onModify={mode === "iterative" ? handleModify : null}
+          editPrice={editPrice}
           authenticated={Boolean(session)}
           authHeaders={authHeaders}
         />
@@ -1945,7 +1990,7 @@ export default function App() {
           {(currentPrompt || prompt) && (
             <button
               type="button"
-              onClick={handleCopyPrompt}
+              onClick={() => handleCopyPrompt()}
               className="inline-flex min-h-9 items-center gap-1.5 rounded-md border border-border-subtle px-3 text-xs text-text-secondary transition hover:bg-bg-elevated hover:text-text-primary"
             >
               <Copy size={14} />

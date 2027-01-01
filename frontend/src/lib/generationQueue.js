@@ -1,3 +1,4 @@
+import { combineSignals } from "./abortSignals.js";
 // Only an explicit pre-submission ticket may resume a POST. A timeout, lost
 // response or ordinary rate limit never causes an automatic generation retry.
 const watchers = new Set();
@@ -30,20 +31,21 @@ function pause(ms, signal) {
 }
 
 function stopped(message, code = "QUEUE_EXPIRED") {
-  return Response.json({code, message, error:message, submission_unknown:false,
-    generation_submitted:false, submission:"not_submitted", submission_phase:"validation"}, { status:409 });
+  return new Response(JSON.stringify({code, message, error:message, submission_unknown:false,
+    generation_submitted:false, submission:"not_submitted", submission_phase:"validation"}),
+    {status:409, headers:{"Content-Type":"application/json"}});
 }
 
 async function waitForSlot({ticket, lane, ahead}, init) {
   const cancel = new AbortController();
-  const signal = init.signal ? AbortSignal.any([init.signal, cancel.signal]) : cancel.signal;
+  const signal = combineSignals(init.signal, cancel.signal);
   const headers = new Headers({"Content-Type":"application/json"});
   const auth = new Headers(init.headers).get("Authorization");
   if (auth) headers.set("Authorization", auth);
   const check = action => fetch("/api/generation-queue/" + action, {
     method:"POST", credentials:init.credentials || "same-origin", cache:"no-store", redirect:"error",
     headers, body:JSON.stringify({ticket, lane}),
-    signal:action === "poll" ? AbortSignal.any([signal, AbortSignal.timeout(12000)]) : AbortSignal.timeout(5000),
+    signal:action === "poll" ? combineSignals(signal, AbortSignal.timeout(12000)) : AbortSignal.timeout(5000),
     keepalive:action === "cancel",
   });
   let admitted = false;
@@ -84,7 +86,7 @@ export async function generationFetch(url, init, timeoutMs) {
   const send = options => {
     if (!timeoutMs) return fetch(url, options);
     const deadline = AbortSignal.timeout(timeoutMs);
-    return fetch(url, {...options, signal:options.signal ? AbortSignal.any([options.signal,deadline]) : deadline});
+    return fetch(url, {...options, signal:combineSignals(options.signal, deadline)});
   };
   let response = await send(init);
   while (init.method === "POST" && response.status === 429) {

@@ -55,7 +55,7 @@ begin
 
   -- Check fallback, receipt, missing cost and a single refund despite repeated polls.
   r:=public.begin_muse_video_job(o,u,rid,'platform','generate',fp,base,'[]');
-  assert (r#>>'{job,estimated_credits}')::numeric=3 and (r#>>'{job,reserved_credits}')::numeric=4.5,r::text;
+  assert (r#>>'{job,estimated_credits}')::numeric=3 and (r#>>'{job,reserved_credits}')::numeric=4,r::text;
   jid:=(r#>>'{job,id}')::uuid;
   assert public.begin_muse_video_job(o,u,rid,'platform','generate',repeat('d',64),base,'[]')->>'code'='VIDEO_REQUEST_CONFLICT';
   assert public.apply_muse_video_job(custom,rid,'completed')->>'code'='VIDEO_NOT_FOUND';
@@ -114,14 +114,14 @@ begin
   update public.credit_accounts set balance=7.5 where user_id=u;
   rid:=gen_random_uuid();
   r:=public.begin_muse_video_job(o,u,rid,'platform','generate',fp,reference,img);
-  assert (r#>>'{job,estimated_credits}')::numeric=4.5 and (r#>>'{job,reserved_credits}')::numeric=7.5;
+  assert (r#>>'{job,estimated_credits}')::numeric=4.5 and (r#>>'{job,reserved_credits}')::numeric=5.5;
   update private.supplier_price_cards set prices='{"720P":0.03}' where model=m;
   r:=public.begin_muse_video_job(o,u,rid,'platform','generate',fp,reference,img);
   assert (r->>'existing')::boolean and (r#>>'{job,pricing_profile,output_usd_per_second}')::numeric=0.02;
   r:=public.apply_muse_video_job(o,rid,'completed',p_cost_usd=>0.4);
   assert r#>>'{job,billing_status}'='awaiting_balance' and (r->>'required_credits')::numeric=1.5;
   assert public.begin_muse_video_job(o,u,gen_random_uuid(),'platform','generate',fp,base,'[]')->>'code'='VIDEO_UNSETTLED_BALANCE';
-  update public.credit_accounts set balance=2 where user_id=u;
+  update public.credit_accounts set balance=balance+2 where user_id=u;
   r:=public.apply_muse_video_job(o,rid,'completed',p_cost_usd=>1);
   assert (r#>>'{job,charged_credits}')::numeric=9 and (r->>'balance')::numeric=0.5;
 end;

@@ -89,6 +89,15 @@ def check_workspace():
     return client['names']
 
 
+def addition_notices(old, names, video_models):
+    for model in sorted(names.keys() - old.keys()):
+        notice = (f'+ {names[model]} [目录 ID {model}] 部署前核实服务商和实际请求 ID，提醒站主开通正式 Key。'
+                  '若未确认，交付时再提醒。')
+        if model in video_models:
+            notice += ' 按 docs/video-reservation.md 核对计费版本与积分预留档位，无可比实单时先保守预留。'
+        yield notice
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
@@ -107,9 +116,9 @@ def main():
             raise ValueError('expected a catalog snapshot, use --snapshot before editing')
         for model in sorted(old.keys() - names.keys()):
             print(f'- {model} (verify historical jobs)')
-        for model in sorted(names.keys() - old.keys()):
-            print(f'+ {names[model]} [目录 ID {model}] 部署前核实服务商和实际请求 ID，提醒站主开通正式 Key。'
-                  '若未确认，交付时再提醒。')
+        from backend.video_routes import VIDEO_MODELS
+        for notice in addition_notices(old, names, VIDEO_MODELS):
+            print(notice)
     print(f'[pass] {len(names)} catalog IDs, order, badges, canvas and video routes. Provider access untested.')
 
 

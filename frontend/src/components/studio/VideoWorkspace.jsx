@@ -17,10 +17,11 @@ import { VIDEO_MODELS } from '../../lib/studioCatalog';
 import ModelPicker from '../ModelPicker';
 import { recordModelUse } from '../../lib/modelChoices.js';
 import { mergeVideoJobs as merge, videoJobTitle, videoSubmissionFailure } from '../../lib/videoJobs';
-import { defaultVideoForModel } from '../../lib/video';
+import { defaultVideoForModel, videoPromptLimit } from '../../lib/video';
+import { promptExcerpt, promptMeasure } from '../../lib/promptDelivery.js';
+import { reviewPromptCopies } from '../reviewPromptCopies.js';
 import { captureDeliveredMedia, isHistoricalMediaQuery, workParameters } from '../../lib/localWorkMedia';
 import { SEEDANCE26, SEEDANCE25, isSeedance26, isSeedanceFlash, isSeedanceOmni, defaultSeedance25, seedance25DraftAvailable, seedance25AutoVideo, seedance25EffectiveValues } from '../../lib/seedance25';
-import { isSeedance20 } from '../../lib/seedance20';
 import { userCredits } from '../../lib/credits';
 import { remapVideoMentions,videoMentionError,videoMentions } from '../../lib/videoMentions';
 import VideoPromptEditor from './VideoPromptEditor';
@@ -106,7 +107,6 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
   const omni=values.model===OMNI_FLASH,h3=isMinimaxH3(values.model),h3Max=values.model===MINIMAX_H3_MAX,wan=values.model===WAN30;
   const happy=isHappyWan(values.model), supportsMentions=newer || wan || happy;
   const seedanceAssets=!muse && !kling && !happy && !omni && !h3 && !wan && !flux;
-  const standard=isSeedance20(values.model);
   const customService=mode==='own_key' && (endpoint!=='https://api.apimart.ai/v1/videos/generations' || Boolean(queryTemplate));
   const forms=useRef({});
   const referenceLimit=muse?(values.generation_type==='frame'?1:10):kling?2:happy?70:flux?10:wan?21:omni?11:flash?20:newer?50:15;
@@ -134,9 +134,13 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
     if(supportsMentions && before.scope===scope && before.items!==items){const prompt=remapVideoMentions(values.prompt,before.items,items);if(prompt!==values.prompt)onChange(v=>({...v,prompt:remapVideoMentions(v.prompt,before.items,items)}));}
   },[items,scope,supportsMentions,values.prompt,onChange]);
   let quote,validation='';
-  const estimate = rates => videoQuote(effectiveValues, final ? [] : items.filter(i=>i.reference).map(i =>
+  const promptLimit = videoPromptLimit(values.model);
+  const over = !final && promptMeasure(values.prompt, promptLimit).extra > 0;
+  // Estimate only. Submission below always requires a fresh choice on overflow.
+  const previewValues = over ? {...effectiveValues, prompt:promptExcerpt(values.prompt, promptLimit)} : effectiveValues;
+  const estimate = rates => videoQuote(previewValues, final ? [] : items.filter(i=>i.reference).map(i =>
     happy ? {...i.reference, role:i.kind==='image' ? i.role : undefined} : i.reference), source, {rates});
-  try {quote=estimate(config?.video_rates);if(h3 || kling || muse)buildVideoParameters(effectiveValues);if(!final){videoReferenceInput(items,'unified',values.model,effectiveValues);if(supportsMentions)validation=videoMentionError(values.prompt,items);}} catch(error) {validation=error.message;}
+  try {quote=estimate(config?.video_rates);if(h3 || kling || muse)buildVideoParameters(previewValues);if(!final){videoReferenceInput(items,'unified',values.model,previewValues);if(supportsMentions && !over)validation=videoMentionError(values.prompt,items);}} catch(error) {validation=error.message;}
   useEffect(()=>{onTaskActivity?.(activeCount);},[activeCount,onTaskActivity]);
   useEffect(()=>()=>onTaskActivity?.(0),[onTaskActivity]);
 
@@ -250,12 +254,19 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
   function addApprovedAsset(a){setItems(p=>p.some(i=>i.reference?.asset_url===a.asset_url)?p:[...p,{id:crypto.randomUUID(),name:`已审核${{image:'图片',video:'视频',audio:'音频'}[a.kind]}`,kind:a.kind,state:'ready',reference:a}]);}
 
   async function submit(reference) {
-    if (paused && !reference) return;
+    if (busy || (paused && !reference)) return;
+    let submitValues = effectiveValues;
+    if (!reference && over) {
+      const copies = await reviewPromptCopies([{
+        key:"prompt", label:"视频提示词", value:values.prompt, limit:promptLimit,
+      }]);
+      if (!copies || scopeRef.current !== scope) return;
+      submitValues = {...effectiveValues, prompt:copies.prompt};
+    }
     if(!canUse){setMessage('请先登录并完成邮箱验证。');if(!session)onLogin();return;}
-    if(busy)return;
     let parameters,refs;
     try {
-      parameters=reference?{}:buildVideoParameters(effectiveValues);refs=reference?[{receipt:reference.receipt}]:final?[]:videoReferenceInput(items,'unified',values.model,effectiveValues);
+      parameters=reference?{}:buildVideoParameters(submitValues);refs=reference?[{receipt:reference.receipt}]:final?[]:videoReferenceInput(items,'unified',values.model,submitValues);
       if(!reference && !final && supportsMentions){const issue=videoMentionError(parameters.prompt,items);if(issue)throw new Error(issue);}
       if(!reference && !final && !parameters.prompt && !refs.length && !parameters.continue_request_id && !parameters.link_url)throw new Error('文生视频需要提示词，也可以先添加参考素材。');
       if(!reference && activeCount>=3)throw new Error('最多同时处理 3 个视频生成任务。');
@@ -338,7 +349,7 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
       <section ref={editorRef} tabIndex={-1} className="music-editor" aria-label="视频创作设置"><header className="studio-panel-heading"><span><Film size={18} />创作设置</span><small>01 / CREATE</small></header><div className="studio-form-body">
         {mode === "own_key" ? <p className="music-config-note">{key ? "由所选视频服务商计费，不扣网站积分。" : "请先在顶部的视频服务配置中保存 API Key。"}</p> : <div className="music-service-note"><span>网站积分<strong>{account?.credits?.balance!=null?userCredits(account.credits.balance, account?.is_admin):'—'}</strong></span><p>{rateNote}</p>{config && !config.platform_configured && <p>平台视频服务尚未配置。</p>}</div>}
         <section className="video-composer" aria-label="视频创作编辑器">
-        <section className="video-model-settings video-composer-card" aria-label="模型与创作方式"><h2 className="video-section-title"><Settings2 size={18} aria-hidden="true" />模型与创作方式</h2><div className="video-model-fields"><Field label="视频模型"><ModelPicker billingMode={mode} value={values.model} onChange={model=>{forms.current[values.model]={...values};onChange(forms.current[model] || defaultVideoForModel(model));}} options={VIDEO_MODELS.filter(m=>m.available).map(m=>({value:m.id,label:m.name}))}/></Field>
+        <section className="video-model-settings video-composer-card" aria-label="模型与创作方式"><h2 className="video-section-title"><Settings2 size={18} aria-hidden="true" />模型与创作方式</h2><div className="video-model-fields"><Field label="视频模型"><ModelPicker billingMode={mode} value={values.model} onChange={model=>{forms.current[values.model]={...values};const next=forms.current[model] || defaultVideoForModel(model);onChange({...next,prompt:next.prompt || values.prompt || ""});}} options={VIDEO_MODELS.filter(m=>m.available).map(m=>({value:m.id,label:m.name}))}/></Field>
         {(newer || happy) && <>{values.model===SEEDANCE25 && <Field label="制作流程"><select value={values.workflow || 'generate'} onChange={e=>update({workflow:e.target.value,resolution:e.target.value==='final'?'1080p':e.target.value==='draft'?'480p':values.resolution,draft_request_id:''})}><option value="generate">直接生成</option><option value="draft">先生成 480P 样片</option><option value="final">用样片生成 1080P 正式片</option></select></Field>}{final?<Field label="选择已完成样片" hint="样片自创建起 3 天内有效；正式片单独计费，并沿用原参考视频输入时长，样片成片本身不计入输入。"><select value={values.draft_request_id || ''} onChange={e=>update({draft_request_id:e.target.value})}><option value="">请选择本人已完成并结算的样片</option>{drafts.map(d=><option key={d.request_id} value={d.request_id}>{new Date(d.created_at).toLocaleString('zh-CN',{hour12:false})} · {d.requested_duration===-1?'自动时长':d.requested_duration+' 秒'}</option>)}</select></Field>:<Field label="视频创作方式" hint="自动判断由模型根据素材与描述决定。参考创作借用动作、运镜或风格生成新片；视频编辑修改原片的人物、字幕或物体，时长跟随原片。"><select value={values.omni_reference_task_type || 'auto'} onChange={e=>update({omni_reference_task_type:e.target.value,...['edit','extend'].includes(e.target.value)?{size:'adaptive'}:{},...e.target.value==='edit'?{duration:-1}:{}})}><option value="auto">自动判断 · 根据素材与描述</option><option value="reference">参考素材创作 · 借用动作、运镜或风格生成新片</option><option value="edit">视频编辑 · 修改原片的人物、字幕或物体</option><option value="extend">视频延长 · 向前或向后续写</option></select></Field>}</>}
         {muse && <Field label="图片用途"><select value={values.generation_type || 'auto'} onChange={e=>update({generation_type:e.target.value})}>
           {Object.entries(MUSE_MODES).map(([key,label])=><option key={key} value={key}>{label}</option>)}
@@ -347,7 +358,7 @@ export default function VideoWorkspace({active,videoPricing,identity,authHeaders
         {omni && <OmniTaskControls values={values} onChange={update} jobs={omniSources} />}
         </div></section>
         {!final && <>
-          <VideoPromptEditor value={values.prompt} onChange={prompt=>update({prompt})} items={items} mentionsEnabled={supportsMentions} maximum={wan||happy?20000:h3?7000:standard?4000:32000}
+          <VideoPromptEditor value={values.prompt} onChange={prompt=>update({prompt})} items={items} mentionsEnabled={supportsMentions} maximum={promptLimit}
             onImage={async file=>{if(!await add([file]))throw new Error('请检查当前模型支持的图片格式和素材上限。');}}
             imageDisabled={items.length>=referenceLimit || !canUse || !config?.references_configured || (mode==='platform'?!config.platform_configured:!key)} />
           <section className="video-references video-composer-card" aria-label="视频参考素材">

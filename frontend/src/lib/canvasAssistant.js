@@ -29,7 +29,7 @@ function read(project,id,field) {
   if(attached?.run?.status==="pending"||shot&&project.nodes.some(n=>[shot.imageNodeId,shot.videoNodeId].includes(n.id)&&n.run?.status==="pending"))
     throw new Error("所选内容正在生成，请等原任务结束后再编辑。");
   return {projectId:project.id,id,nodeId,field,index,kind:field==="text"&&attached?.type==="video"?"video":def[2],
-    label:(shot?"第 "+(index+1)+" 镜 · ":"")+def[0],maxLength:def[1],before:prompt?node.text||"":shot[field]||""};
+    label:(shot?"第 "+(index+1)+" 镜 · ":"")+def[0],maxLength:prompt?Number.MAX_SAFE_INTEGER:def[1],before:prompt?node.text||"":shot[field]||""};
 }
 
 export function targetCanvasEdit(project,{target="",field="auto",instruction}){
@@ -58,7 +58,7 @@ export function previewCanvasEdit(project,options){
 export function scopedTextInput(project,options){
   const scope=targetCanvasEdit(project,options);
   return {action:scope.before.trim()?"polish":"draft",kind:scope.kind,text:scope.before,fieldLabel:scope.label,
-    maxLength:scope.maxLength,context:"只返回这一项的新文本。"+options.instruction.trim(),
+    maxLength:Math.min(6000,scope.maxLength),context:"只返回这一项的新文本。"+options.instruction.trim(),
     nodeId:scope.nodeId||undefined,shotId:scope.index>=0?scope.id:undefined,scopedEdit:scope};
 }
 

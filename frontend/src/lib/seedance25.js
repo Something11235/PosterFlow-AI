@@ -68,6 +68,6 @@ export function seedance25Quote(values,references=[],source,rates){
   const seconds=requested===-1?30:requested;
   const refMs=final?source.reference_duration_ms:references.filter(r=>r.kind==='video').reduce((n,r)=>n+(r.duration_ms || 0),0);
   const tier = String(final ? '1080p' : values.resolution).toUpperCase() + (refMs ? '-input' : '');
-  const estimate = videoCost(values.model, rates, { tier, outputMs: seconds * 1000, referenceMs: refMs });
+  const estimate = videoCost(values.model, rates, { tier, outputMs: seconds * 1000, referenceMs: refMs, automatic: requested === -1 });
   return { ...estimate, referenceSeconds: refMs / 1000, generatedSeconds: seconds };
 }

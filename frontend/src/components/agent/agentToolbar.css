@@ -1,0 +1,94 @@
+/* Keep the tool row independent of the ordinary chat's two-row phone layout. */
+.pa-workspace .pa-agent-input .chat-composer .chat-actions[data-agent=chat] {
+  display:flex;align-items:center;flex-wrap:nowrap;gap:4px;min-width:0;
+  container:agentbar / inline-size;
+}
+.pa-tool-space {flex:1 1 12px;min-width:0}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:36px;padding:6px 9px;border:1px solid transparent;
+  color:var(--pf-ink);background:transparent;border-radius:20px;
+  font-size:14px;white-space:nowrap;min-width:0;flex:none;font-weight:500;
+}
+.pa-agent-input .pa-tool span,.pa-agent-input .pa-tool em {overflow:hidden;text-overflow:ellipsis}
+.pa-agent-input .pa-tool svg {width:16px;height:16px}
+.pa-agent-input .pa-tool .lucide-chevron-down {width:13px;height:13px;opacity:.7}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=inputs] {padding:5px;width:36px}
+.pa-agent-input .pa-tool[data-agent=inputs] svg {width:21px;height:21px}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=budget] {color:var(--pf-mute);max-width:20%}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=budget][data-set=true] {color:var(--pf-ink);background:var(--pa-tint)}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=model] {
+  flex:0 1 auto;max-width:46%;padding-inline:12px;background:color-mix(in srgb,var(--pf-ink) 7%,transparent);
+}
+.pa-agent-input .pa-tool em,.pa-agent-input .pa-tool .lucide-infinity {color:#c4b2ff;font-style:normal}
+.pa-agent-input .pa-tool em {flex:none}
+.pa-agent-input .pa-tray-body>button.chat-upload {max-width:none;width:100%}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool[data-auto=true] {color:#ffb67e}
+.pa-workspace .pa-agent-input .chat-actions .pa-tool:is(:hover,[aria-expanded=true]) {
+  background:color-mix(in srgb,var(--pf-ink) 12%,transparent);
+}
+.pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit {
+  display:inline-flex;align-items:center;flex:none;white-space:nowrap;gap:4px;
+  min-width:36px;height:36px;min-height:36px;margin:0 0 0 4px;border-radius:22px;
+  padding:0 9px;font-size:13px;max-width:none;
+}
+.pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit[data-action=task] {padding:0 12px}
+.pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit span {display:inline}
+.pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit.chat-stop {
+  width:36px; height:36px; min-width:36px; padding:0; border-radius:50%; border:0;
+  color:var(--pf-bg,#0c1830); background:var(--pf-ink,#e8f2ff);
+}
+.pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit.chat-stop svg {width:15px;height:15px}
+.pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit.chat-stop:hover {opacity:.85}
+.pa-agent-input .chat-run {flex-wrap:wrap}
+.pa-chat-note .pa-goal-count {margin-left:auto;white-space:nowrap;font-size:12px}
+.pa-chat-note .pa-chat-cost {flex:1}
+.pa-chat-note {align-items:baseline}
+.pa-agent-input .pa-tray-body>button:not(.chat-model),.pa-agent-input .pa-tray .pa-pickers summary {
+  width:100%;justify-content:flex-start;display:flex;align-items:center;gap:10px;
+  border:0;box-shadow:none;background:none;min-height:39px;border-radius:10px;
+  padding:7px 10px;font-size:14px;font-weight:500;color:var(--pf-ink);cursor:pointer;
+}
+.pa-agent-input .pa-tray-body>button:not(.chat-model):is(:hover,[aria-pressed=true]):enabled,
+.pa-agent-input .pa-tray .pa-pickers summary:hover {background:var(--pa-tint)}
+.pa-agent-input .pa-tray-body>button small,.pa-tray .pa-pickers summary svg:last-child {
+  margin-left:auto;color:var(--pf-mute);font-weight:400;font-size:12px;text-align:right;
+}
+.pa-tray .pa-pickers {display:grid;gap:3px;grid-template-columns:minmax(0,1fr);min-width:0}
+.pa-agent-input .pa-tray .pa-pickers details {margin:0;width:100%}
+.pa-agent-input .pa-tray[data-tray=inputs] .pa-pickers :is(details,.pf-asset-list) {max-height:none;overflow:visible}
+.pa-tray .pa-pickers summary::-webkit-details-marker {display:none}
+.pa-tray .pa-pickers details[open]>summary svg:last-child {transform:rotate(180deg)}
+.pa-tray .pa-pickers details[open]>button {width:100%;text-align:left;overflow-wrap:anywhere}
+.pa-agent-input .pa-tray-label,.pa-agent-input .pa-tray-body>p {
+  margin:5px 5px 0;padding:9px 5px 2px;font-size:12px;line-height:1.6;
+  color:var(--pf-mute);border-top:1px solid var(--pf-edge);
+}
+.pa-tray .pa-tray-body>.pa-tray-label:first-child {border:0;padding-top:0}
+.pa-agent-input .pa-tray .pf-persistent {margin-top:1px}
+.pa-agent-input .pa-tray .pf-persistent p {font-size:12px;line-height:1.6}
+.pa-agent-input .pa-tray .pa-access-limit>div {justify-content:flex-start;gap:8px;background:none;border:0}
+.pa-agent-input .pa-tray .pa-access-limit input {flex:auto;min-width:72px}
+.pa-agent-input .pa-tray .pa-access-limit label {width:100%}
+:root[data-theme=light] .pa-agent-input .pa-tool[data-auto=true] {color:#98410c}
+:root[data-theme=light] .pa-agent-input .pa-tool :is(em,.lucide-infinity) {color:#7040c4}
+@container agentbar (max-width:610px) {
+  .pa-workspace .pa-agent-input .chat-actions .pa-tool {gap:3px;padding-inline:5px}
+  .pa-agent-input .pa-tool .lucide-chevron-down {display:none}
+  .pa-agent-input .pa-tool[data-agent=budget] span {display:none}
+  .pa-agent-input .pa-tool[data-agent=budget][data-set=true]::after {content:"";width:5px;height:5px;border-radius:50%;background:var(--pf-blue)}
+}
+@container agentbar (max-width:460px) {
+  .pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=model] {padding-inline:6px;max-width:36%}
+  .pa-agent-input .pa-tool em,.pa-agent-input .pa-tool[data-agent=permissions] svg {display:none}
+  .pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=permissions] {font-size:12px}
+  .pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit[data-action=task] {padding-inline:8px}
+  .pa-agent-input .chat-actions .chat-submit[data-action=task] svg {display:none}
+}
+@container agentbar (max-width:345px) {
+  .pa-agent-input .pa-tool[data-agent=model] span {display:none}
+  .pa-workspace .pa-agent-input .chat-actions .pa-tool[data-agent=model] {min-width:40px}
+  .pa-agent-input .pa-tool[data-agent=model]::before {content:"模型";font-size:12px}
+  .pa-agent-input .pa-tool[data-agent=model] .lucide-infinity {display:none}
+  .pa-workspace .pa-agent-input .chat-actions[data-agent] .chat-submit[data-action=task] {padding-inline:5px;font-size:12px}
+}

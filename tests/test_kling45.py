@@ -10,8 +10,8 @@ class KlingPreviewTests(unittest.TestCase):
         self.params = normalized_video_parameters({'model': kling45.MODEL, 'prompt': '镜头推进'})
 
     def test_wire_format_and_cost(self):
-        self.assertEqual(video_price(self.params, []), Decimal('35.5'))
-        self.assertEqual(video_price({**self.params, 'resolution':'480p'}, []), Decimal('9.5'))
+        self.assertEqual(video_price(self.params, []), Decimal('24.5'))
+        self.assertEqual(video_price({**self.params, 'resolution':'480p'}, []), Decimal('7'))
         for ratio in ['16:9','21:9','4:3','3:4','9:16','1:1']:
             self.assertEqual(video_payload({**self.params,'aspect_ratio':ratio}, [], [])['aspect_ratio'], ratio)
         first = {'id':'one','kind':'image','role':'first_frame'}

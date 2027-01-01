@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SlidersHorizontal, X } from "lucide-react";
+import { MIDJOURNEY_V9 } from "../lib/provider";
 import ModelPicker from "./ModelPicker";
 
 function ParamField({ control, value, disabled, onChange }) {
@@ -47,6 +48,7 @@ export default function CanvasNodeParameters({ title, quote, disabled, onChange,
       <div className="cc-param-grid">{controls.map(field)}</div>
       {quote.params?.size === "" && quote.model?.startsWith("gpt-image-2.") && quote.billingMode === "platform" &&
         <p className="cc-param-support">提示词里可写「横屏 16:9」或「竖屏 9:16」。未识别到画幅时默认 1:1。</p>}
+      {quote.model === MIDJOURNEY_V9 && <p className="cc-param-support">V9 固定使用 Fast，参考图用于引导构图。高清画幅范围为 1:4 至 4:1。{quote.billingMode === "platform" && "高清每张加 1 积分，思考每张加 2 积分，可叠加。"}</p>}
       {quote.inputHint && <p className="cc-param-support">{quote.inputHint}</p>}
       {quote.imageCount > 1 && <p>每组 {quote.imageCount} 张{quote.billingMode === "platform" && Number.isFinite(quote.credits) && `，共 ${quote.credits} 积分`}。可选一张用于后续创作。</p>}
       {quote.reservedCredits > quote.credits && <p>预计 {quote.credits} 积分，本次预留 {quote.reservedCredits} 积分。</p>}

@@ -1,9 +1,11 @@
 """Seedance 2.0 standard/Fast: documented controls and actual-USD settlement."""
 from decimal import Decimal
 try:
+    from backend.video_reserve import video_estimate
     from backend.video_provider import MODEL as MINI, VideoError, normalized_video_parameters, validate_video_references
     from backend.seedance25 import half_credit, actual_cost
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from video_provider import MODEL as MINI, VideoError, normalized_video_parameters, validate_video_references
     from seedance25 import half_credit, actual_cost
 
@@ -46,5 +48,5 @@ def estimate(body,refs):
     fast=body.get('model')==FAST_MODEL
     rate=(FAST_RATES if fast else RATES)[body['resolution']][1 if ref_ms else 0]
     usd=(Decimal(body['duration'])+Decimal(ref_ms)/1000)*rate
-    return {'estimated':cost_credits(usd),'reserved':cost_credits(usd*Decimal('1.6')),
-            'estimated_usd':usd,'reference_ms':ref_ms,'profile':FAST_PROFILE if fast else PROFILE}
+    return video_estimate(FAST_MODEL if fast else MODEL, body['resolution'], body['duration'], ref_ms,
+                          usd, FAST_PROFILE if fast else PROFILE, cost_credits)

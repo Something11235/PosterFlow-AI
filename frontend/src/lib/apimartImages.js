@@ -1,6 +1,7 @@
 import { generationFetch } from "./generationQueue.js";
-import { apimartImageModel, IMAGE_TIER_MODELS, isRetiredImageModel } from "./provider.js";
+import { apimartImageModel, MIDJOURNEY_V9, IMAGE_TIER_MODELS, imageSubmissionPricing, isRetiredImageModel } from "./provider.js";
 import { imageRefundError } from './imageRefund.js';
+import { imageTaskBilling } from './imageTasks.js';
 import { imageTransportDiagnostic } from './imageGenerationError.js';
 import { taskPollDelay, waitForTaskPoll } from './taskPolling.js';
 
@@ -113,7 +114,9 @@ export function imageJobMetadata(job, route) {
   const status = job.status === 'completed' ? 'completed' : job.status === 'failed' ? 'failed' : 'pending';
   const pendingState = imageTaskPendingState(job, route) || {code:'IMAGE_TASK_REVIEW_REQUIRED',submission_unknown:true};
   return {id:job.request_id, model:job.model, billingMode:job.billing_mode, createdAt:Date.parse(job.created_at), route,
-    ...(job.mj_speed ? {parameters:{mj_speed:job.mj_speed,mj_action:job.mj_action,mj_hd:job.mj_hd===true,count:job.requested_count,reference_count:job.reference_count}} : {}),
+    ...imageTaskBilling(job),
+    ...(job.mj_speed ? {parameters:{mj_speed:job.mj_speed,mj_action:job.mj_action,mj_hd:job.mj_hd===true,
+      ...(job.model === MIDJOURNEY_V9 && {mj_thinking:job.mj_thinking === true}),count:job.requested_count,reference_count:job.reference_count}} : {}),
     status, images:(Array.isArray(job.image_keys) ? job.image_keys : []).map(filename => ({filename})),
     ...(status==='pending' ? {error:pendingState} : status==='failed' ? {error:imageRefundError(job) || {code:job.error_code || 'IMAGE_TASK_FAILED',message:job.failure_reason,recovery:job.recovery,submission_unknown:false,billing_mode:job.billing_mode}} : {})};
 }
@@ -125,16 +128,13 @@ export async function imageGenerationFetch(endpoint, init, { pollInterval = 4000
   const model = requestImageModel(body, init.headers);
   const buytoken = usesBuyToken(model, init.headers);
   if (IMAGE_TIER_MODELS.has(model)) {
-    body = {...body, pricing_version: 3};
+    const platform = new Headers(init.headers).get("X-Billing-Mode") === "platform";
+    body = {...body, ...imageSubmissionPricing(model, body, platform)};
     init = {...init, body: JSON.stringify(body)};
   }
   if (isRetiredImageModel(model)) return responseJson({error: model === "seedream-5-0-lite" ? "Seedream 5.0 Lite 已下架，请刷新页面后选择其他模型。" : "GPT Image 2 已下线，请重新选择模型。",code:"MODEL_RETIRED",generation_submitted:false},400);
   const forSubmission=()=>dispatchHeaders ? {...init,headers:{...init.headers,...dispatchHeaders()}} : init;
   if (!apimartImageModel(requestImageModel(body, init.headers))) return generationFetch(endpoint, forSubmission());
-  if (requestImageModel(body, init.headers).startsWith('gpt-image-2.6-')) {
-    body = { ...body, pricing_version: 3 };
-    init = { ...init, body: JSON.stringify(body) };
-  }
   if (requestImageModel(body, init.headers) === "grok-imagine-2.0-ext" && body.operation === "region_edit") {
     // Segment is free and separate from the single paid edit intent. Never
     // resubmit either intent automatically, including ambiguous connections.

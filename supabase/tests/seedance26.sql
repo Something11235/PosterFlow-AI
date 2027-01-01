@@ -45,16 +45,16 @@ begin
     ||case when i>30 then '{"duration_ms":3000}'::jsonb else '{}'::jsonb end order by i)
     into full_refs from generate_series(1,50) i;
   for item in select * from (values
-    ('720p',4,'auto','[]'::jsonb,22.5,36),
-    ('720p',5,'auto','[]'::jsonb,28,45),
-    ('720p',5,'reference',audio,28,45),
-    ('1080p',5,'auto',first_img||last_img,69,110.5),
+    ('720p',4,'auto','[]'::jsonb,22.5,27),
+    ('720p',5,'auto','[]'::jsonb,28,34),
+    ('720p',5,'reference',audio,28,34),
+    ('1080p',5,'auto',first_img||last_img,69,83),
     ('4k',5,'auto','[]'::jsonb,112,179),
-    ('720p',5,'reference',clip||audio,28,44.5),
-    ('1080p',5,'extend',clip,68.5,109.5),
+    ('720p',5,'reference',clip||audio,28,34),
+    ('1080p',5,'extend',clip,68.5,82.5),
     ('4k',5,'reference',clip,113.5,182),
-    ('720p',-1,'auto',source_video,114.5,183.5),
-    ('720p',-1,'edit',source_video,114.5,183.5),
+    ('720p',-1,'auto',source_video,114.5,137.5),
+    ('720p',-1,'edit',source_video,114.5,137.5),
     ('4k',30,'reference',full_refs,825.5,1320.5)
   ) as cases(res,seconds,task,refs,estimate,hold)
   loop
@@ -162,14 +162,14 @@ begin
   update public.credit_accounts set balance=23.5 where user_id=u;
   rid:=gen_random_uuid();
   r:=public.begin_seedance26_job(o,u,rid,'platform','generate',fp,reference,clip);
-  assert (r#>>'{job,estimated_credits}')::numeric=15 and (r#>>'{job,reserved_credits}')::numeric=23.5;
+  assert (r#>>'{job,estimated_credits}')::numeric=15 and (r#>>'{job,reserved_credits}')::numeric=18;
   update private.supplier_price_cards set prices='{"720P-input":0.5}' where model=m;
   r:=public.begin_seedance26_job(o,u,rid,'platform','generate',fp,reference,clip);
   assert (r->>'existing')::boolean and (r#>>'{job,pricing_profile,output_usd_per_second}')::numeric=0.08;
   r:=public.apply_seedance26_job(o,rid,'completed',p_cost_usd=>1.1,p_tokens=>100);
   assert r#>>'{job,billing_status}'='awaiting_balance' and (r->>'required_credits')::numeric=1;
   assert public.begin_seedance26_job(o,u,gen_random_uuid(),'platform','generate',fp,base,'[]')->>'code'='VIDEO_UNSETTLED_BALANCE';
-  update public.credit_accounts set balance=1.5 where user_id=u;
+  update public.credit_accounts set balance=balance+1.5 where user_id=u;
   r:=public.apply_seedance26_job(o,rid,'completed',p_cost_usd=>1,p_tokens=>1);
   assert (r#>>'{job,charged_credits}')::numeric=24.5 and (r->>'balance')::numeric=0.5 and r#>>'{job,completion_tokens}'='100';
 end;

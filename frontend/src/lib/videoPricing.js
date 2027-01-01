@@ -1,3 +1,5 @@
+import tiers from '../../../backend/video_reserve_tiers.json' with { type: 'json' };
+
 // Offline defaults in USD/second (or USD/image). Only the public video config
 // may override them. These estimates never determine the final charge.
 const defaults = {
@@ -35,9 +37,18 @@ function unitPrice(model, tier, rates) {
 
 const ceil = (a,b) => (a + b - 1n) / b;
 
-// Rate precision 10⁻⁸ USD times milliseconds gives 10⁻¹¹ USD. Round each
-// credit amount once (7 × 1.2 ÷ 0.38, reservation × 1.6), up to 0.5 credits.
-export function videoCost(model, rates, { tier, outputMs, referenceMs = 0, inputTier = tier, extraImages = 0, wholeSeconds = false }) {
+// The original cost-based hold remains the ceiling, including per-model time rounding.
+// The new tiers use the displayed estimate, in half credits, exactly as the reservation RPC does.
+function reserveHalves(model, tier, automatic, referenceMs, halves, ceiling) {
+  const fixed = tiers[model]?.fixedPercent;
+  if (fixed == null || tier === '4K' || tier === '4K-input') return ceiling;
+  const pct = automatic || referenceMs > 0 ? 20 : fixed;
+  const amount = ceil(halves * BigInt(100 + pct), 100n);
+  return amount < ceiling ? amount : ceiling;
+}
+
+// Rate precision 10⁻⁸ USD times milliseconds gives 10⁻¹¹ USD.
+export function videoCost(model, rates, { tier, outputMs, referenceMs = 0, inputTier = tier, extraImages = 0, wholeSeconds = false, automatic = false }) {
   const outputRate = unitPrice(model, tier, rates);
   let cost = BigInt(outputMs) * outputRate;
   if (referenceMs) cost += BigInt(referenceMs) * unitPrice(model, inputTier, rates);
@@ -45,7 +56,9 @@ export function videoCost(model, rates, { tier, outputMs, referenceMs = 0, input
   const perSecond = outputRate * 1000n;
   const reserveCost = wholeSeconds ? ceil(cost, perSecond) * perSecond : cost;
   const scale = 38n * 100000000000n;
-  const halves = Number(ceil(cost * 1680n, scale));
-  const reserved = Number(ceil(reserveCost * 1680n * 8n, scale * 5n));
+  const rounded = ceil(cost * 1680n, scale);
+  const ceiling = ceil(reserveCost * 1680n * 8n, scale * 5n);
+  const halves = Number(rounded);
+  const reserved = Number(reserveHalves(model, tier, automatic, referenceMs, rounded, ceiling));
   return { units: halves * 5000, text: String(halves / 2), reservedUnits: reserved * 5000, reservedText: String(reserved / 2) };
 }

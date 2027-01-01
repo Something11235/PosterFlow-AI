@@ -3,7 +3,7 @@ process.env.MOCK_WORKER="1"
 const {create,run,assert}=require("./base.cjs")
 
 const cases = {
-  agent:["聊出需求",8], attachments:["两种附件",8], task:["执行与下载",8],
+  agent:["全能创作",10], attachments:["两种附件",8], task:["执行与下载",8],
   graph:["节点画布",9], storyboard:["分镜工作台",11], film:["成片工作台",10], library:["项目素材库",8],
   motion:["按主题新建",12], custom:["逐镜自定义",8], source:["保留原画面",8]
 }
@@ -39,6 +39,7 @@ async function check(b,width) {
    assert(info[0].startsWith('/assets/'+key+'-'),info[0])
    assert.equal(info[1],1440);assert.equal(info[2],1056)
    assert(info[3]>20&&info[3]<90)
+   if(key==="agent")assert(Math.abs(info[3]-76)<.05)
    assert.equal(await row.count(),n)
    assert(await modal.evaluate(box=>[box,...box.querySelectorAll(".pf-lesson-panel,.pf-lesson-body,.pf-lesson-topics,.pf-lesson-controls,.pf-lesson-steps ol")].every(e=>e.scrollWidth<=e.clientWidth+1)))
    media.add(key)

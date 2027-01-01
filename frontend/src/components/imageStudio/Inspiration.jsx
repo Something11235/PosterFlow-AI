@@ -1,6 +1,6 @@
 import React, {useRef, useState} from "react";
 import {ArrowUpLeft, Check, ChevronLeft, ChevronRight, Expand, Feather, Images, X} from "lucide-react";
-import {exampleDraft, PROMPT_CHARACTER_LIMIT} from "../../lib/imageInspiration";
+import {exampleDraft} from "../../lib/imageInspiration";
 import arc from "./examples/arc.webp";
 import arcThumb from "./examples/arc-sm.webp";
 import island from "./examples/island.webp";
@@ -65,11 +65,11 @@ export default function Inspiration({mode, prompt, apply, preparing}) {
     <div className="iw-example-body">
       <div className="iw-example-tools">
         <h3><Feather size={16}/>{mode === "iterative" ? "修改提示词示例" : "示例提示词"}</h3>
-        <button type="button" className="iw-apply" disabled={preparing||filled||exceeds} onClick={()=>apply(next)}>
+        <button type="button" className="iw-apply" disabled={preparing||filled} onClick={()=>apply(next)}>
           {filled ? <><Check size={16}/>已填入</> : <><ArrowUpLeft size={16}/>{prompt.trim() ? "追加提示词" : "填入提示词"}</>}
         </button>
       </div>
-      {exceeds && <p role="status">追加后超过 {PROMPT_CHARACTER_LIMIT} 字，请先精简原文。</p>}
+      {exceeds && <p role="status">可以继续追加，生成前再选择发送哪一段。</p>}
       <p>{idea}</p>
     </div>
     <div className="iw-examples" role="group" aria-label="选择示例风格">

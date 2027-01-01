@@ -72,10 +72,10 @@ test('Muse workspace and canvas agree on input constraints, duration and current
   assert.throws(() => validateCanvasInputs(frame,[image,image]));
   assert.throws(() => validateCanvasInputs(frame,[{kind:'video'}]));
   assert.throws(() => validateCanvasInputs(frame,[{...image,blob:{size:MUSE_IMAGE_BYTES+1}}]));
-  assert.deepEqual(canvasGenerationQuoteDetails(options),{credits:3,reservedCredits:4.5});
+  assert.deepEqual(canvasGenerationQuoteDetails(options),{credits:3,reservedCredits:4});
   const rates = {[model]:{'720P':.1}};
   const context = {videoPricing:{config:{video_rates:rates}}};
   const quote = videoQuote(values,[image],undefined,{rates});
-  assert.deepEqual([quote.text,quote.reservedText],['22.5','35.5']);
-  assert.deepEqual(canvasGenerationQuoteDetails({...options,context}), {credits:22.5,reservedCredits:35.5});
+  assert.deepEqual([quote.text,quote.reservedText],['22.5','27']);
+  assert.deepEqual(canvasGenerationQuoteDetails({...options,context}), {credits:22.5,reservedCredits:27});
 });

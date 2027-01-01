@@ -1,3 +1,4 @@
+import { reviewPromptCopies } from "./reviewPromptCopies.js";
 import { acceptPauseResponse, pausedModelMessage } from "../lib/modelBadges";
 import { rememberGuestPrompt } from "../lib/promptHistory";
 import { imageGenerationFetch, requestImageModel } from "../lib/apimartImages";
@@ -16,7 +17,7 @@ import {
   Triangle,
 } from "fabric";
 import { WorkspaceCanvas } from "../lib/fabricSelection";
-import { apimartImageModel, imageRatioKeys, isMidjourney, NANO_BANANA_3 } from "../lib/provider";
+import { apimartImageModel, imageRatioKeys, isMidjourney, MIDJOURNEY_V9, NANO_BANANA_3 } from "../lib/provider";
 import { midjourneyFields } from "../lib/midjourney";
 import { cleanupReferencePaths, uploadReferenceBlobs } from "../lib/referenceUpload";
 import { prepareReferenceImage, REFERENCE_FILE_ACCEPT } from "../lib/referenceImage";
@@ -718,7 +719,9 @@ export default function FabricCanvasWorkspace({
   const [workflow, setWorkflow] = useState("frame");
   const [mjSettings, setMjSettings] = useState({ mj_speed: "relax", mj_action: "edits" });
   const [selectedFrameRatio, setRatioKey] = useState("landscape_16_9");
-  const frameRatios = imageModel === NANO_BANANA_3 || isMidjourney(imageModel) ? NANO3_FRAME_RATIOS : CANVAS_FRAME_RATIOS;
+  const frameRatios = imageModel === MIDJOURNEY_V9 && mjSettings.mj_hd
+    ? Object.fromEntries(Object.entries(NANO3_FRAME_RATIOS).filter(([key]) => key === "square" || imageRatioKeys(imageModel, undefined, mjSettings).includes(key)))
+    : imageModel === NANO_BANANA_3 || isMidjourney(imageModel) ? NANO3_FRAME_RATIOS : CANVAS_FRAME_RATIOS;
   const ratioKey = Object.hasOwn(frameRatios, selectedFrameRatio) ? selectedFrameRatio : "landscape_16_9";
   const [drafts, setDrafts] = useState(loadCanvasDrafts);
   const [aiError, setAiError] = useState(null);
@@ -1593,7 +1596,7 @@ export default function FabricCanvasWorkspace({
     }
     const manualPrompt = drafts[workflow].trim();
     const hasAnnotationInstructions = currentSelection.annotationTexts.length > 0;
-    const prompt = manualPrompt || (hasAnnotationInstructions ? "按照画布标注逐项修改" : "");
+    let prompt = manualPrompt || (hasAnnotationInstructions ? "按照画布标注逐项修改" : "");
     if (!prompt) {
       setAiError({
         message: workflow === "frame" ? "请输入生成提示词" : "缺少有效修改要求",
@@ -1612,8 +1615,8 @@ export default function FabricCanvasWorkspace({
 
     const frameKey = target.meta?.posterflowRatioKey;
     const extendedFrame = Object.hasOwn(NANO3_FRAME_RATIOS, frameKey) && !Object.hasOwn(CANVAS_FRAME_RATIOS, frameKey);
-    if (workflow === "frame" && extendedFrame && apimartImageModel(imageModel) && !imageRatioKeys(imageModel).includes(frameKey)) {
-      setAiError({ message: "当前模型无法使用这个图框比例", detail: "请按当前模型可选的比例新建图框，或切换回 Nano Banana 3。" });
+    if (workflow === "frame" && extendedFrame && apimartImageModel(imageModel) && !imageRatioKeys(imageModel, undefined, mjSettings).includes(frameKey)) {
+      setAiError({ message: "当前模型无法使用这个图框比例", detail: imageModel === MIDJOURNEY_V9 ? "请关闭高清，或新建 1:4 至 4:1 范围内的图框。" : "请按当前模型可选的比例新建图框，或切换回 Nano Banana 3。" });
       return;
     }
     setAiBusy(true);
@@ -1627,6 +1630,9 @@ export default function FabricCanvasWorkspace({
       let endpoint = "/api/generate";
       let body;
       if (workflow === "frame") {
+        const copies = await reviewPromptCopies([{key:"prompt", label:"图框提示词", value:prompt}]);
+        if (!copies || canvas.disposed || canvas.destroyed) {setStatus({type:"saved", message:"已取消发送，保留原稿"}); return;}
+        prompt = copies.prompt ?? prompt;
         const ratio =
           NANO3_FRAME_RATIOS[target.meta?.posterflowRatioKey] ||
           { width: target.props.w, height: target.props.h };
@@ -1650,6 +1656,33 @@ export default function FabricCanvasWorkspace({
           preservePixels: Boolean(maskBlob) && index === 0,
         }));
         if (annotationReference) referenceEntries.push({ blob: annotationReference, name: "canvas-annotation.png" });
+        const annotationList = currentSelection.annotationTexts
+          .map((textValue, index) => String(index + 1) + ". " + textValue)
+          .join("\n");
+        const editPrompt = isMidjourney(imageModel) && (imageModel === MIDJOURNEY_V9 || mjSettings.mj_action==="imagine") ? [
+          "参考输入图的主体与构图，按以下要求创作新的画面。",
+          manualPrompt, annotationList,
+          annotationReference && "最后一张图是标注说明，勿将标记和说明文字画入画面。",
+        ].filter(Boolean).join("\n") : [
+          "执行局部图片编辑，不要重新创作一张不同风格的图片。",
+          ...(apimartImageModel(imageModel)?.interactiveEdit ? ["主图待编辑区域的归一化坐标（0–1000）：" + (interactiveEditInstructions(target.raw, currentSelection.objects) || "以最后一张标注说明图及用户文字为准。") ] : []),
+          "前" + selectedImages.length + "张输入图按顺序对应用户提示词中的 @图1 至 @图" + selectedImages.length + "；如果存在最后一张标注说明图，它只用于理解修改位置，不参与 @引用。请综合这些参考图完成合成与编辑。",
+          "输入图1是主要目标图，严格保留它的画风、人物身份、脸部、姿势、构图、背景、光影、配色和宽高比例。",
+          annotationReference
+            ? "最后一张输入图是标注说明图，只用于定位和理解箭头、框线、画笔与文字。它不参与 @图引用；请根据标注准确定位修改目标，不要把标注痕迹画进结果。"
+            : "仅根据用户要求修改必要区域，不要改变无关内容。",
+          manualPrompt ? "用户补充要求：" + manualPrompt : "用户没有补充文字要求，以标注文字清单为准。",
+          annotationList ? "必须逐条执行以下标注文字：\n" + annotationList : "没有可提取的标注文字，请结合标注图和用户补充要求判断修改位置。",
+          "请根据用户要求自行判断需要修改的范围。未被要求修改的区域尽量保持原始构图、风格、主体身份和背景关系。",
+          "输出一张与输入图1同画风、同构图的干净成图，不要输出对比图、说明文字、箭头、边框或编辑器界面。",
+        ].join("\n");
+        const copies = await reviewPromptCopies([{key:"prompt", label:"重绘提示词（含标注与编辑要求）", value:editPrompt}]);
+        if (!copies || canvas.disposed || canvas.destroyed) {setStatus({type:"saved", message:"已取消发送，保留原稿"}); return;}
+        if (copies.prompt) {
+          const issue = numberProblem(copies.prompt, currentSelection.imageCount);
+          if (issue) throw new Error(issue);
+          prompt = copies.prompt;
+        }
         setStatus({ type: "loading", message: "正在上传画布参考图" });
         const onUploadProgress = upload => setStatus({ type: "loading", message: upload.label, upload });
         temporaryReferencePaths = await uploadReferenceBlobs(referenceEntries, {
@@ -1668,28 +1701,8 @@ export default function FabricCanvasWorkspace({
           if (maskStoragePath) temporaryReferencePaths.push(maskStoragePath);
         }
         setStatus({ type: "loading", message: "素材已上传，正在提交重绘" });
-        const annotationList = currentSelection.annotationTexts
-          .map((textValue, index) => String(index + 1) + ". " + textValue)
-          .join("\n");
-        const editPrompt = isMidjourney(imageModel) && mjSettings.mj_action==="imagine" ? [
-          "参考输入图的主体与构图，按以下要求创作新的画面。",
-          manualPrompt, annotationList,
-          annotationReference && "最后一张图是标注说明，勿将标记和说明文字画入画面。",
-        ].filter(Boolean).join("\n") : [
-          "执行局部图片编辑，不要重新创作一张不同风格的图片。",
-          ...(apimartImageModel(imageModel)?.interactiveEdit ? ["主图待编辑区域的归一化坐标（0–1000）：" + (interactiveEditInstructions(target.raw, currentSelection.objects) || "以最后一张标注说明图及用户文字为准。") ] : []),
-          "前" + selectedImages.length + "张输入图按顺序对应用户提示词中的 @图1 至 @图" + selectedImages.length + "；如果存在最后一张标注说明图，它只用于理解修改位置，不参与 @引用。请综合这些参考图完成合成与编辑。",
-          "输入图1是主要目标图，严格保留它的画风、人物身份、脸部、姿势、构图、背景、光影、配色和宽高比例。",
-          annotationReference
-            ? "最后一张输入图是标注说明图，只用于定位和理解箭头、框线、画笔与文字。它不参与 @图引用；请根据标注准确定位修改目标，不要把标注痕迹画进结果。"
-            : "仅根据用户要求修改必要区域，不要改变无关内容。",
-          manualPrompt ? "用户补充要求：" + manualPrompt : "用户没有补充文字要求，以标注文字清单为准。",
-          annotationList ? "必须逐条执行以下标注文字：\n" + annotationList : "没有可提取的标注文字，请结合标注图和用户补充要求判断修改位置。",
-          "请根据用户要求自行判断需要修改的范围。未被要求修改的区域尽量保持原始构图、风格、主体身份和背景关系。",
-          "输出一张与输入图1同画风、同构图的干净成图，不要输出对比图、说明文字、箭头、边框或编辑器界面。",
-        ].join("\n");
         body = {
-          prompt: editPrompt,
+          prompt: copies.prompt ?? editPrompt,
           canvas_workflow: "redraw",
           ...canvasReferencePayload(imageReferencePaths, maskStoragePath),
           ...(selectionRegions ? { operation: "region_edit", selection_regions: selectionRegions } : {}),
@@ -2026,7 +2039,10 @@ export default function FabricCanvasWorkspace({
             resolution={imageResolution}
             onResolutionChange={onImageResolutionChange}
             referenceLimit={modelReferenceLimit}
-            onImageModelChange={onImageModelChange}
+            onImageModelChange={model => {
+              if (model !== imageModel && [imageModel, model].includes(MIDJOURNEY_V9)) setMjSettings({ mj_speed: "relax", mj_action: "edits" });
+              onImageModelChange(model);
+            }}
             billingMode={billingMode}
             workflow={workflow}
             onWorkflowChange={(nextWorkflow) => {

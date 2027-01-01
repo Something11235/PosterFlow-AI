@@ -47,7 +47,7 @@ test('direct generation, optional flags and 4K survive history and community rem
 test('Seedance 2.6 estimates all six rates and reserves independently from the rounded charge', () => {
   const refs = [{kind:'video', duration_ms:5000}];
   for (const [resolution, expected] of [
-    ['720p',['28','45','33.5','53.5']], ['1080p',['69','110.5','83','132.5']], ['4k',['112','179','138','220.5']],
+    ['720p',['28','34','33.5','40.5']], ['1080p',['69','83','83','100']], ['4k',['112','179','138','220.5']],
   ]) {
     const params = {...values,resolution,omni_reference_task_type:'reference'};
     const output = videoQuote(params);

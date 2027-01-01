@@ -1,0 +1,36 @@
+const {run,setup,assert}=require("./paid.cjs")
+const {product}=require("./agent.cjs")
+run(async browser=>{
+ for(const width of [1440,390]){
+  const t=await setup(browser,width),{p,btn,calls}=t
+  try{
+   p.setDefaultTimeout(7000)
+   await t.go("agent")
+   await product(p)
+   await p.locator("#pa-chat-cost").filter({hasText:/Token/}).first().waitFor()
+   const compose=p.locator("#pa-goal:enabled"),log=p.locator(".pa-thread .chat-log")
+   await compose.fill("画一只狐狸，"+"下雨了，这里有很多蓝色的花。".repeat(75))
+   await compose.press("Enter")
+   await btn("确认生成").waitFor()
+   await compose.fill("风格再温暖一些")
+   const size=()=>log.evaluate(el=>el.clientHeight)
+   const old=await size()
+   const toggle=p.locator(".pa-dock-handle .pa-fold")
+   await toggle.click()
+   await compose.waitFor({state:"hidden"})
+   assert.equal(await toggle.getAttribute("aria-expanded"),"false")
+   assert.ok(await size()>old+30,"收起后没有充分利用空间")
+   const bar=btn("展开输入区")
+   assert.match(await bar.getAttribute("title"),/草稿/)
+   assert.equal(await bar.innerText(),"")
+   await t.snap("reading")
+   await bar.click()
+   assert.equal(await compose.inputValue(),"风格再温暖一些")
+   await toggle.click()
+   await btn("新对话").click()
+   await compose.waitFor()
+   assert.equal(calls.filter(c=>c.headers["x-posterflow-agent"]&&c.method==="POST").length,0)
+   console.log("OK",width,"fold, draft, new thread and no submission")
+  }finally{await p.close()}
+ }
+})

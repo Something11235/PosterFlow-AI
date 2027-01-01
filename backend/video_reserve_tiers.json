@@ -1,0 +1,18 @@
+{
+  "seedance-2.5": {"version": "seedance25-draft3d-original-input-half-v3", "fixedPercent": 10},
+  "seedance-2.0": {"version": "seedance20-usd7-cny038-markup20-half-v2", "fixedPercent": 10},
+  "kling-v4.5-preview": {"version": "kling45-gold-usd-half-v1", "fixedPercent": 10},
+  "wan3.0-video": {"version": "wan30-usd7-cny038-markup20-half-v1", "fixedPercent": 10},
+  "seedance-2-6": {"version": "seedance26-gold-half-v1", "fixedPercent": 20},
+  "seedance-2-5-flash": {"version": "seedance25-flash-gold-half-v1", "fixedPercent": 20},
+  "seedance-2.0-fast": {"version": "seedance20fast-usd7-cny038-markup20-half-v1", "fixedPercent": 20},
+  "muse-video-2-ext": {"version": "muse-video-gold-usd-half-v1", "fixedPercent": 20},
+  "MiniMax-H3": {"version": "minimax-h3-usd7-cny038-markup20-half-v1", "fixedPercent": 20},
+  "MiniMax-H3-Max": {"version": "minimax-h3-max-usd7-cny038-markup20-half-v1", "fixedPercent": 20},
+  "happywan": {"version": "happywan-gold-usd-half-v1", "fixedPercent": 20},
+  "happywan-prime": {"version": "happywan-gold-usd-half-v1", "fixedPercent": 20},
+  "gemini-omni-1.1-flash": {"version": "omni11-usd7-cny038-markup20-half-v1", "fixedPercent": 20},
+  "seedance-2.0-mini": {"version": "seedance-mini-gold-usd-half-v1", "fixedPercent": null},
+  "seedance-2-6-flash": {"version": "seedance26-flash-gold-half-v1", "fixedPercent": null},
+  "flux-3-video": {"version": "flux3-usd7-cny038-markup20-half-v1", "fixedPercent": null}
+}

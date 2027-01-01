@@ -12,7 +12,7 @@ export function buildOmniFlash(values){
 }
 export function omniFlashQuote(values,rates){
   const body = buildOmniFlash(values);
-  const estimate = videoCost(OMNI_FLASH, rates, { tier: body.resolution.toUpperCase(), outputMs: 10000 });
+  const estimate = videoCost(OMNI_FLASH, rates, { tier: body.resolution.toUpperCase(), outputMs: 10000, automatic: true });
   return { ...estimate, generatedSeconds: 10 };
 }
 export function validateOmniReferences(refs,values={}){

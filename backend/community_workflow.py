@@ -6,10 +6,10 @@ INPUTS = {
     'image': {'prompt', 'reference', 'image', 'frame'},
     'video': {'prompt', 'reference', 'image', 'frame', 'video', 'audio', 'tts'},
     'audio': {'prompt', 'reference', 'image', 'frame', 'video', 'audio', 'tts'},
-    'tts': {'prompt'}, 'frame': {'video'}, 'reference': set(), 'prompt': set(),
+    'tts': {'prompt'}, 'frame': {'video', 'reference'}, 'reference': set(), 'prompt': set(),
 }
 PARAMS = set(('size resolution duration imageMode aspect_ratio ratio generation_type workflow task '
-              'omni_reference_task_type mj_speed mj_action audio generate_audio watermark return_last_frame '
+              'omni_reference_task_type mj_speed mj_action mj_hd mj_thinking audio generate_audio watermark return_last_frame '
               'seed output_format speed volume language_code mode').split())
 UNSAFE = re.compile(
     r'(?:[a-z]{2,15}://|(?:file|data|blob|speaker):|[a-z]:[\\/]|\\\\|/(?:Users|home|private|tmp)/'
@@ -68,6 +68,7 @@ def check_workflow(data):
         check(a != b and source['type'] in INPUTS[target] and a not in parents[b] and
               (target != 'frame' or not parents[b]))
         if source['type'] == 'reference':
+            check(target != 'frame' or source.get('assetKind', 'video') == 'video')
             check(target != 'image' or source.get('assetKind', 'image') == 'image')
             check(target != 'audio' or source.get('assetKind') != 'document')
         parents[b].add(a)

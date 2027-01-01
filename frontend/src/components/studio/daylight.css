@@ -36,7 +36,7 @@
   .studio-credit-card { background: linear-gradient(125deg, var(--day-accent-dim), white); }
   .studio-nav-caption, .studio-intro-copy, .studio-media-grid .studio-card-bottom p { color: var(--day-text-secondary); }
   .studio-nav nav > button[aria-current] { background: var(--day-accent-dim); border-color: #b3ceff; font-weight: 600; }
-  .studio-brand-mark { background: linear-gradient(145deg, #4388ff, #1c55d3); }
+
   .studio-nav .pf-theme-button { color: var(--day-accent); background: var(--day-accent-dim); border: none; }
   .studio-nav .pf-theme-button:hover { background: #d5e5ff; }
   .studio-switch::after { background: white; }

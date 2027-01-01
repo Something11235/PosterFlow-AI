@@ -13,6 +13,9 @@ run(async b => {
    await p.evaluate(()=>document.fonts.ready)
    await feature.evaluate(el=>el.decode())
    assert.equal(await thumbs.count(),4)
+   const meter=p.locator('#prompt-character-count')
+   assert.equal(await meter.innerText(),'0 字符')
+   assert.equal(await prompt.getAttribute('maxlength'),null)
    const model=()=>p.locator('.iw-model').first().innerText()
    const choice=await model()
    const checkSubmit=async()=>{
@@ -61,9 +64,20 @@ run(async b => {
    await btn('追加提示词').click()
    await prompt.fill('新的自定义描述')
    assert.equal(await btn('撤销示例').count(),0)
-   await prompt.fill('图'.repeat(6000))
-   assert(await apply.isDisabled())
-   assert.equal(await prompt.inputValue(),'图'.repeat(6000))
+   // The editor keeps the entire draft. Model length is reviewed only at submission.
+   const boundary="图".repeat(5999)+"🌠"
+   await prompt.fill("  "+boundary+"\n")
+   assert.equal(await meter.innerText(),'6000 字符')
+   assert.equal(await p.locator('#prompt-length-warning').count(),0)
+   const long=boundary+'字'.repeat(26000)+'末'
+   await prompt.fill(long)
+   assert.equal(await meter.innerText(),'32001 字符')
+   assert.match(await p.locator('#prompt-length-warning').innerText(),/26001.*原稿保留/)
+   assert(await apply.isEnabled())
+   await apply.click()
+   assert.equal(await prompt.inputValue(),long+'\n'+idea)
+   await btn('撤销示例').click()
+   assert.equal(await prompt.inputValue(),long)
    assert.equal(await model(),choice)
    assert.deepEqual(errors,[])
    assert.deepEqual(posts,[])

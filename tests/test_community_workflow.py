@@ -19,6 +19,26 @@ class WorkflowTests(unittest.TestCase):
     setUp = base.CommunityTests.setUp
     make_app = base.CommunityTests.make_app
 
+    def test_video_reference_directly_to_frame_and_generation(self):
+        row = share()
+        data = row["content"]
+        data["nodes"] += [dict(type='reference', assetKind='video', x=-550, y=0),
+                          dict(type='frame', x=-280, y=0)]
+        data["edges"] += [[4, 5], [5, 1], [5, 2]]
+        response = self.author.post(B+'/posts', json=row)
+        self.assertLess(response.status_code, 300)
+        self.assertEqual(response.json['post']['content'], data)
+        for index, kind in [(4, 'image'), (4, 'audio'), (4, 'document')]:
+            bad = copy.deepcopy(row)
+            bad['request_id'] = str(uuid.uuid4())
+            bad['content']['nodes'][index]['assetKind'] = kind
+            self.assertEqual(self.author.post(B+'/posts', json=bad).status_code, 400)
+        for link in [[2, 5], [5, 4], [5, 0]]:
+            bad = copy.deepcopy(row)
+            bad['request_id'] = str(uuid.uuid4())
+            bad['content']['edges'].append(link)
+            self.assertEqual(self.author.post(B+'/posts', json=bad).status_code, 400)
+
     def test_copy_and_revoke(self):
         raw = share()
         item = self.author.post(B+'/posts', json=raw).json['post']

@@ -77,10 +77,10 @@ test('HappyWan validates verified media limits, each timing budget, and video co
   }
 });
 
-test('HappyWan estimates actual fractional seconds and reserves whole equivalent output seconds before rounding once', () => {
+test('HappyWan estimates actual fractional seconds and applies the 20% tier to the rounded estimate', () => {
   const expected=[
-    [HAPPYWAN,'480p','7.5','12.5'],[HAPPYWAN,'720p','14.5','24.5'],[HAPPYWAN,'1080p','28.5','49'],
-    [HAPPYWAN_PRIME,'480p','9.5','16'],[HAPPYWAN_PRIME,'720p','18.5','32'],[HAPPYWAN_PRIME,'1080p','37','64'],
+    [HAPPYWAN,'480p','7.5','9'],[HAPPYWAN,'720p','14.5','17.5'],[HAPPYWAN,'1080p','28.5','34.5'],
+    [HAPPYWAN_PRIME,'480p','9.5','11.5'],[HAPPYWAN_PRIME,'720p','18.5','22.5'],[HAPPYWAN_PRIME,'1080p','37','44.5'],
   ];
   for(const [model,resolution,estimate,reserve] of expected){
     for(const verified of [false,true]){
@@ -89,5 +89,5 @@ test('HappyWan estimates actual fractional seconds and reserves whole equivalent
     }
   }
   const quote=videoQuote({model:HAPPYWAN_PRIME,resolution:'1080p',omni_reference_task_type:'edit',duration:-1},[video('v',45000)]);
-  assert.deepEqual([quote.text,quote.reservedText,quote.generatedSeconds],['409.5','664',45]);
+  assert.deepEqual([quote.text,quote.reservedText,quote.generatedSeconds],['409.5','491.5',45]);
 });

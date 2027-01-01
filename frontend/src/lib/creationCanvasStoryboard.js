@@ -4,7 +4,8 @@ import {
 } from "./creationCanvasGeneration.js";
 import { canvasInputInfo, canvasInputSource } from "./creationCanvasMedia.js";
 import { connectCanvasNodes } from "./creationCanvasProject.js";
-import { buildVideoParameters } from "./video.js";
+import { buildVideoParameters,videoPromptLimit } from "./video.js";
+import { promptMeasure, promptExcerpt } from "./promptDelivery.js";
 
 const fieldsByKind = {
   image: { node: "imageNodeId", prompt: "imagePromptNodeId", label: "生图" },
@@ -189,6 +190,12 @@ export function canvasNodePrompt(project, nodeId) {
   return texts.join("\n");
 }
 
+// A shared node may feed multiple models. Measure the complete prompt of each
+// destination independently, including the additional storyboard fields.
+export function canvasPromptMeter(kind,model,prompt){
+  return promptMeasure(prompt, kind === "video" ? videoPromptLimit(model) : undefined);
+}
+
 // Changes to an input must invalidate the confirmation even if the new input has the same price.
 export function storyboardItemSignature(project, nodeId) {
   const inputs = incomingNodes(project, nodeId).filter(node => node.type !== "prompt").map(node => {
@@ -222,10 +229,9 @@ function readinessError(project, shot, kind, target, quote) {
   const prompt = canvasNodePrompt(project, target.id);
   const sources = inputs.filter(n => n.type !== "prompt");
   if (!prompt && (kind === "image" || !sources.length && !quote.params.link_url)) return "请先填写镜头的画面描述或提示词。";
-  if (kind === "image" && Array.from(prompt).length > 6000) return "画面描述与生图提示词合计最多 6000 字，请精简后生成。";
   if (kind === "video") {
     const effective = Object.fromEntries(quote.controls.map(control => [control.key, control.effectiveValue]));
-    try { buildVideoParameters({ ...quote.params, ...effective, model: quote.model, prompt }); }
+    try { buildVideoParameters({ ...quote.params, ...effective, model: quote.model, prompt: promptExcerpt(prompt, videoPromptLimit(quote.model)) }); }
     catch (error) { return error.message; }
   }
   for (const source of sources) {
@@ -245,7 +251,8 @@ export function storyboardPlan(project, shotIds, kind, context = {}) {
     const nodeId = shot[fieldsByKind[kind].node], target = project.nodes.find(n => n.id === nodeId);
     const quote = getShotQuote(project, shot, kind, context);
     return { shotId: shot.id, title: shot.title, nodeId, requestId: target?.run?.requestId || null,
-      quote, error: readinessError(project, shot, kind, target, quote) };
+      quote, promptInfo: canvasPromptMeter(kind, quote.model, target ? canvasNodePrompt(project, nodeId) : ""),
+      error: readinessError(project, shot, kind, target, quote) };
   });
   for (const id of selected) items.push({ shotId: id, title: "已移除的镜头", quote: {}, error: "所选镜头已移除，请重新选择。" });
   const total = key => Number(items.reduce((sum, item) => sum + (item.quote[key] || 0), 0).toFixed(4));

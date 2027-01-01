@@ -185,12 +185,15 @@ def matches(step, data, path, headers, task=None):
             check(data.get("reference_storage_paths"))
         action = {"mjVariation":"variation", "mjReroll":"reroll", "mjUpscale":"upscale", "mjCreative":"upscale_creative"}.get(name)
         if action:
-            check(model in ("midjourney-v8.2", "midjourney-niji-8") and data.get("mj_action") == action
+            check(model in ("midjourney-v8.2", "midjourney-niji-8") or
+                  (model == "midjourney-v9" and action in ("variation", "reroll")))
+            check(data.get("mj_action") == action
                   and not data.get("reference_storage_paths") and data.get("count") == (1 if action.startswith("upscale") else 4))
             index = data.get("mj_index")
             check(index is None if action == "reroll" else type(index) is int and 1 <= index <= 4)
             same_parent(step, task, data.get("mj_parent_request_id"), "image")
         else:
+            check(model != "midjourney-v9" or data.get("mj_action") != "edits")
             check(not data.get("mj_parent_request_id") and data.get("mj_action") in (None, "imagine", "edits"))
     elif runner in ("chat", "ppt"):
         model = data.get("model")

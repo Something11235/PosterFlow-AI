@@ -1,3 +1,4 @@
+import { deliveryNotice, promptMeasure } from "../lib/promptDelivery.js";
 import { imageResolutionSpec } from "../lib/provider";
 import ImageToolButton from "./ImageToolButton";
 import PromptAssistButton from "./PromptAssistButton";
@@ -32,6 +33,8 @@ export default function Gallery({
   currentPrompt,
   inspiration,
   billingMode = "own_key",
+  receipt,
+  editPrice,
   selectedCount,
   onPreview,
   onModify,
@@ -55,6 +58,7 @@ export default function Gallery({
 }) {
   const [modifyTarget, setModifyTarget] = useState(null);
   const [modifyText, setModifyText] = useState("");
+  const modifyExtra = promptMeasure(modifyText).extra;
 
   const hasImages = images.length > 0;
   const resultModel = imageResolutionSpec(providerModel);
@@ -74,6 +78,7 @@ export default function Gallery({
             )}
           </div>
           {currentPrompt && <p className="mt-1 truncate text-xs text-text-muted">{currentPrompt}</p>}
+          {receipt && <p role="status" className="mt-1 text-xs leading-5 text-mint">{receipt}</p>}
           {hasImages && <p className="mt-2 text-xs leading-5 text-text-secondary">图片临时保留 12 小时，请及时下载。若网络不佳或下载失败，可使用图片下方的“备用下载”。</p>}
         </div>
 
@@ -275,7 +280,7 @@ export default function Gallery({
               <div className="flex items-center gap-2 text-sm font-semibold text-text-primary">
                 <RefreshCw size={17} className="text-accent" />
                 迭代修改
-                <PromptAssistButton value={modifyText} onApply={setModifyText} purpose="image" fieldLabel="图像迭代修改要求" maxLength={6000} />
+                <PromptAssistButton value={modifyText} onApply={setModifyText} purpose="image" fieldLabel="图像迭代修改要求" freePrompt />
               </div>
               <button
                 type="button"
@@ -287,11 +292,14 @@ export default function Gallery({
             </div>
             <textarea
               value={modifyText}
+              aria-label="图像迭代修改要求"
+              aria-describedby={modifyExtra ? "modify-length-warning" : undefined}
               onChange={(e) => setModifyText(e.target.value)}
               rows={5}
               placeholder="描述本轮需要调整的内容，例如：减少文字、提升留白、强化芯片主体、降低霓虹感。"
               className="w-full resize-y rounded-lg border border-border-default bg-bg-primary px-3 py-3 text-sm leading-6 text-text-primary placeholder:text-text-muted focus:border-accent/65"
             />
+            {modifyExtra > 0 && <p id="modify-length-warning" role="status" className="mt-2 text-xs text-text-secondary">{deliveryNotice(modifyExtra)}</p>}
             <div className="mt-3 flex justify-end gap-2">
               <button
                 type="button"
@@ -302,14 +310,13 @@ export default function Gallery({
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (!modifyText.trim()) return;
-                  onModify(modifyText, modifyTarget);
-                  setModifyTarget(null);
+                  if (await onModify(modifyText, modifyTarget) !== false) setModifyTarget(null);
                 }}
                 className="min-h-10 rounded-md bg-accent px-4 text-sm font-medium text-white transition hover:bg-accent-hover"
               >
-                生成迭代版
+                生成迭代版{editPrice && " · " + editPrice}
               </button>
             </div>
           </div>

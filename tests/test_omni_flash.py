@@ -20,7 +20,7 @@ class OmniFlashTests(unittest.TestCase):
             with self.subTest(extra=extra),self.assertRaises(v.VideoError):self.body(**extra)
 
     def test_cost_is_actual_not_estimated_or_credits_cost(self):
-        for res,estimate,reserve in [('360p','7','10.5'),('720p','19.5','31.5'),('1080p','29.5','47'),('4k','58.5','93.5')]:
+        for res,estimate,reserve in [('360p','7','8.5'),('720p','19.5','23.5'),('1080p','29.5','35.5'),('4k','58.5','93.5')]:
             q=o.estimate(self.body(resolution=res),[])
             self.assertEqual(q['estimated'],Decimal(estimate));self.assertEqual(q['reserved'],Decimal(reserve))
         self.assertEqual(o.cost_credits(Decimal('1')),Decimal('22.5'))

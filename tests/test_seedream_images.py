@@ -122,8 +122,8 @@ class SeedreamImageTests(unittest.TestCase):
     def test_nano_logical_price_model_stays_stable_while_official_is_submitted(self):
         store=Mock();job={'id':'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','status':'submitting','request_id':'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'}
         store.begin.return_value={'existing':False,'job':job};store.apply.return_value={'job':{**job,'status':'submitted'}}
-        with patch.dict('os.environ',{'APIMART_IMAGE_API_KEY':'synthetic'}),patch.object(server,'require_authenticated_user',return_value=Mock(id='user-fixture')),patch.object(server,'enforce_rate_limit'),patch.object(routes,'ImageStore',return_value=store),patch.object(provider,'submit',return_value='task_synthetic_12345') as submit:
-            response=server.app.test_client().post('/api/apimart-images/generations',headers={'X-Billing-Mode':'platform'},json={'platform_model':'gemini-nano-banana-2.1','request_id':job['request_id'],'prompt':'fixture','resolution':'4K'})
+        with patch.dict('os.environ',{'APIMART_IMAGE_API_KEY':'synthetic'}),patch.object(server,'require_authenticated_user',return_value=Mock(id='user-fixture')),patch.object(server,'enforce_rate_limit'),patch.object(routes,'ImageTierStore',return_value=store),patch.object(provider,'submit',return_value='task_synthetic_12345') as submit:
+            response=server.app.test_client().post('/api/apimart-images/generations',headers={'X-Billing-Mode':'platform'},json={'platform_model':'gemini-nano-banana-2.1','request_id':job['request_id'],'prompt':'fixture','resolution':'4K','pricing_version':4,'unit_credits':2.5})
         self.assertEqual(response.status_code,202)
         self.assertEqual(store.begin.call_args.args[4],'gemini-nano-banana-2.1')
         submit.assert_called_once()

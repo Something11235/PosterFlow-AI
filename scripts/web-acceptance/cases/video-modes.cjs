@@ -18,6 +18,16 @@ run(async b=>{
    p.setDefaultTimeout(16000)
    try{
      await start(t,goal,files)
+     if(i===6){
+       const step=p.locator('[data-tool="videoEdit"]')
+       await step.locator("summary").first().click()
+       await step.locator('.pa-service [aria-label$="模型"]').click()
+       await p.locator("dialog:modal .mp-option").first().waitFor()
+       assert.equal(await p.locator('dialog:modal [data-model="seedance-2-6"]').count(),0)
+       assert.equal(t.calls.filter(c=>c.headers["x-posterflow-agent"]).length,0)
+       console.log("ok",i,"short edit source filtered before charge")
+       continue
+     }
      for(const step of steps){
        await config(t,step,(i===7&&step==="finalVideo"||i===8)?"0.0001":i===1?"199":"99",model)
      }

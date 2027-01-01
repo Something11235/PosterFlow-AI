@@ -6,6 +6,8 @@ import {filmCaptionRows,prepareFilmFile} from "../canvasFilmMedia.js";
 import {renderCanvasFilm} from "../canvasFilmRender.js";
 import {importCanvasProject} from "../creationCanvasProject.js";
 import {jsonFile} from "./content.js";
+import {prepareFilmAssembly} from "./filmAssembly.js";
+import {canvasCommand} from "./creativeSkills.js";
 
 function ms(value,defaultMs=0){
   if(value==null||value==="")return defaultMs;
@@ -41,7 +43,9 @@ export function arrangeClips(base,clips,sounds,subtitle,params){
     const role=params["role"+i]||"music";
     row=addFilmSound(row,role,source);
     const track=filmSounds(row.film,role).at(-1);
-    row=editFilmSound(row,track.id,{offsetMs:ms(params["offset"+i]),gain:Number(params["gain"+i]??track.gain)});
+    const offsetMs=ms(params["offset"+i]);
+    const trim=params.filmCount&&role==="music"?{endMs:Math.min(source.durationMs,filmTimeline(row.film).durationMs-offsetMs)}:{};
+    row=editFilmSound(row,track.id,{offsetMs,gain:Number(params["gain"+i]??track.gain),...trim});
   }
   if(subtitle){
     row=setFilmTrack(row,"captions",{source:subtitle.source,offsetMs:ms(params.cueOffset)});
@@ -53,8 +57,8 @@ export function arrangeClips(base,clips,sounds,subtitle,params){
   return {...row,filmUndo:[]};
 }
 
-export async function editTimeline(ctx){
-  const {owner,step,signal,task}=ctx;
+async function prepareOriginals(ctx){
+  const {step,signal,task}=ctx;
   const params=step.params;
   const prepare=async(kind,type)=>{
     const list=[];
@@ -75,17 +79,44 @@ export async function editTimeline(ctx){
   if(subs[0]){
     subs[0].cues=parseFilmSrt(await subs[0].blob.text());
   }
-  const title=task.title.slice(0,48)+"-原片剪辑";
-  const items=[...clips,...sounds,...subs];
+  return {clips,sounds,subtitle:subs[0],params};
+}
+
+export async function editTimeline(ctx){
+  const {owner,step,signal,task}=ctx;
+  const auto=step.params.filmCount>0;
+  const plan=await (auto?prepareFilmAssembly(ctx):prepareOriginals(ctx));
+  const {clips,sounds,subtitle,params,replayed,durationMs}=plan;
+  const title=task.title.slice(0,48)+(auto?"-分镜成片":"-原片剪辑");
+  const items=[...new Set([...clips,...sounds,subtitle].filter(Boolean))];
   const assemble=(base,ids)=>{
-    const tagged=items.map((t,i)=>({...t.source,assetId:ids[i]}));
-    return arrangeClips(base,tagged.slice(0,clips.length),tagged.slice(clips.length,clips.length+sounds.length),
-      subs[0]?{source:tagged.at(-1),cues:subs[0].cues}:null,params);
+    const tag=item=>({...item.source,assetId:ids[items.indexOf(item)]});
+    const row=arrangeClips(base,clips.map(tag),sounds.map(tag),
+      subtitle?{source:tag(subtitle),cues:subtitle.cues}:null,params);
+    if(auto&&filmTimeline(row.film).durationMs!==durationMs)throw new Error("分镜时间线与目标时长不符。");
+    return row;
   };
+  let graph;
+  if(auto&&canvasCommand(task.goal)){
+    const {prepareFilmGraph}=await import("./filmGraph.js");
+    graph=await prepareFilmGraph(ctx,plan,items);
+  }
   signal.throwIfAborted();
   const saved=await importCanvasProject(owner,items.map(t=>t.blob),
-    ids=>assemble({name:title,canvasView:"film",nodes:[],edges:[]},ids));
-  return filmDelivery(ctx,saved,title);
+    ids=>assemble({name:title,canvasView:"film",nodes:[],edges:[],...graph?.(ids)},ids));
+  const fps=30;
+  const files=await filmDelivery(ctx,saved,title,fps,auto?0.1:0);
+  if(auto){
+    signal.throwIfAborted();
+    const {inspectResult}=await import("../motion/encode.js");
+    const clock=filmTimeline(saved.film);
+    // canvasFilmRender adds an exact keyframe at every off-grid cut.
+    const frames=Math.ceil(durationMs*fps/1000)+clock.clips.filter(c=>c.atMs*fps%1000).length;
+    const result=await inspectResult(files[0].blob,{frames,seconds:durationMs/1000,fps},!!sounds.length);
+    files[0].note=params.ratio+" · "+result.seconds.toFixed(2)+" 秒 · "+params.filmCount+" 镜"+
+      (replayed.length?" · 第 "+replayed.join("、")+" 镜原片较短，已循环画面补足":"");
+  }
+  return files;
 }
 
 export async function filmDelivery(ctx,saved,title,fps=30,progress=0){

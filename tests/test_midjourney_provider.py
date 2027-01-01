@@ -6,6 +6,7 @@ from backend import apimart_image_provider as provider
 from backend import image_reference_delivery as delivery
 from tests.test_apimart_images import REQUEST, TASK, response
 
+V9 = "midjourney-v9"
 V8 = "midjourney-v8.2"
 NIJI = "midjourney-niji-8"
 PARENT = "task_original_grid"
@@ -16,7 +17,7 @@ GRID = {"id": PARENT, "status": "SUCCESS", "buttons": [
 
 class MidjourneyProviderTests(unittest.TestCase):
     def test_catalog_and_explicit_version_at_wire_boundary(self):
-        self.assertEqual(list(provider.ACTIVE_MODELS)[-2:], [V8, NIJI])
+        self.assertEqual(list(provider.ACTIVE_MODELS)[-3:], [V9, V8, NIJI])
         for model, version in ((V8, "8.2"), (NIJI, "niji 8")):
             spec = provider.ACTIVE_MODELS[model]
             self.assertEqual(spec["speed_credit_costs"], {"relax": 1.5, "fast": 2})
@@ -34,6 +35,40 @@ class MidjourneyProviderTests(unittest.TestCase):
                 self.assertEqual(http.call_args.kwargs["json"],
                                  {"prompt": "海面", "version": version, "speed": "relax"})
                 self.assertEqual(body, original)
+
+    def test_v9_fast_explicit_version_and_reference_aspect(self):
+        self.assertIn(V9, delivery.INLINE_MODELS)
+        refs = ["image01", "image02"]
+        for ratio in ("auto", "portrait_1_4", "landscape_4_1"):
+            with self.subTest(ratio=ratio), patch.object(provider.requests, "request", return_value=response(CREATED)) as http:
+                body = provider.build_request(V9, {
+                    "prompt": "雨", "mj_hd": True, "mj_thinking": True, "size": ratio, "mj_iw": 3,
+                    "quality": "auto", "model": NIJI, "version": "8.2", "task_id": PARENT,
+                }, refs)
+                self.assertEqual(body["n"], 4)
+                self.assertEqual(provider.submit("test", body, REQUEST), TASK)
+                self.assertEqual(http.call_args.args, ("POST", provider.BASE + "/midjourney/generations"))
+                expected = {"prompt": "雨", "speed": "fast", "version": "9", "image_urls": refs,
+                            "hd": True, "thinking": True, "iw": 3}
+                if ratio != "auto":
+                    expected["size"] = provider.NANO3_RATIOS[ratio]
+                self.assertEqual(http.call_args.kwargs["json"], expected)
+        self.assertEqual(provider.build_request(V9, {"prompt": "雨", "size": "8:1"})["size"], "8:1")
+
+    def test_v9_parameter_limits_and_legacy_thinking_rejected(self):
+        for fields in ({"mj_speed": "relax"}, {"mj_speed": "turbo"}, {"mj_speed": []},
+                       {"mj_action": "edits"}, {"mj_action": "upscale"}, {"mj_action": "upscale_creative"},
+                       {"mj_action": "upscale_4k"}, {"mj_action": "U1"}, {"mj_thinking": 1}, {"mj_hd": "true"},
+                       {"prompt": "雨 --niji 9"}, {"negative_prompt": "模糊 --thinking"}, {"niji": True},
+                       {"size": "portrait_1_8", "mj_hd": True}, {"size": "8:1", "mj_hd": True},
+                       {"count": 1}, {"draft": True}, {"repeat": 2}, {"custom_id": "U1"}):
+            with self.subTest(fields=fields), self.assertRaises(provider.ImageTaskError):
+                provider.build_request(V9, {"prompt": "雨", "mj_index": 1, **fields},
+                                       ["ref"] if fields.get("mj_action") == "edits" else [], parent_task_id=PARENT)
+        for model in (V8, NIJI):
+            with self.assertRaises(provider.ImageTaskError):
+                provider.build_request(model, {"prompt": "雨", "mj_thinking": True})
+            self.assertNotIn("thinking", provider.build_request(model, {"prompt": "雨", "mj_thinking": False}))
 
     def test_edits_and_reference_generation_preserve_options_and_order(self):
         refs = ["image01", "image02", "image03", "image04"]

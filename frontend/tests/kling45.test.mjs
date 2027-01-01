@@ -31,8 +31,8 @@ test('Kling frame order, file limits and compatible role swaps',()=>{
 test('Kling platform reserve and canvas support for zero, one or two frames',()=>{
   const opts = {model:KLING45,kind:'video',params:{duration:5,resolution:'1080p'}};
   const settings=canvasGenerationSettings(opts);
-  assert.deepEqual(canvasGenerationQuoteDetails(opts),{credits:22,reservedCredits:35.5});
-  assert.deepEqual(canvasGenerationQuoteDetails({...opts,params:{resolution:'480p',duration:5}}),{credits:6,reservedCredits:9.5});
+  assert.deepEqual(canvasGenerationQuoteDetails(opts),{credits:22,reservedCredits:24.5});
+  assert.deepEqual(canvasGenerationQuoteDetails({...opts,params:{resolution:'480p',duration:5}}),{credits:6,reservedCredits:7});
   assert.equal(videoQuote(values).text,'22');
   const frames=[{kind:'image'},{kind:'image'}];
   validateCanvasInputs(settings,[]);

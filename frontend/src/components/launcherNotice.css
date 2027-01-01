@@ -1,0 +1,23 @@
+.pf-launcher-soon {
+  position: fixed;
+  inset: auto;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: max-content;
+  box-sizing: border-box;
+  max-width: calc(100vw - 28px);
+  padding: 12px 20px;
+  border: 1px solid #a4c5ff61;
+  border-radius: 16px;
+  background: #13264b;
+  color: #f2f6ff;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 500;
+  box-shadow: 0 8px 32px #08132b40;
+  z-index: 10010;
+  pointer-events: none;
+}
+.pf-launcher-soon svg { color: #a4cbff; flex: none; }

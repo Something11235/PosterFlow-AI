@@ -9,6 +9,8 @@
 .workspace-topbar-content { flex: 1; min-width: 0; }
 .workspace-topbar-content[hidden] { display: none; }
 .workspace-topbar-content > header { border-bottom: 0; }
+.workspace-topbar-content > .iw-topbar { min-height: var(--pf-topbar-height); padding-block: var(--pf-topbar-inset); }
+.workspace-topbar-content > .iw-topbar > div { row-gap: 6px; }
 .workspace-topbar-toggle {
   display: inline-flex;
   align-items: center;

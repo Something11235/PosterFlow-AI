@@ -1,3 +1,4 @@
+import {filmLabel} from "./filmPlan.js";
 import {BlobReader,BlobWriter,TextReader,TextWriter,ZipReader,ZipWriter} from "@zip.js/zip.js/lib/zip-core-native.js";
 import {allFiles,readInput,readOutput,agentTask,checkAssets,putTask,safeAgentName} from "./store.js";
 import {manifest,recoverProgress} from "./server.js";
@@ -11,11 +12,11 @@ const options={useWebWorkers:false,level:0},signed={checkSignature:true};
 const valid=value=>typeof value==="string"&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(value);
 const fileKey=id=>"content/"+id;
 const allowedInput=["text","audio","video","image","document","srt","recipe","character","mask","project"];
-const scalarKeys=/^(?:url|ratio|style|fps|pages|target|page|textIndex|index|shot|n|(?:gain|in|out|mute|role|offset|split|copy)\d+|transition|overlap|originalGain|cueIndex|cueText|cueOffset|seconds|short|noScore|silent|p\d|format|maximum|quality|bpm|rate|vertical|edit|voice|voiceGrant|voicePage|duration|size|resolution|provider|type|mode|speed|language|count|query|prompt|origin|rights|instrumental|version)$/;
+const scalarKeys=/^(?:requestedModel|filmCount|filmShot|filmVoice|filmCaptions|url|ratio|style|fps|pages|target|page|textIndex|index|shot|n|(?:gain|in|out|mute|role|offset|split|copy)\d+|transition|overlap|originalGain|cueIndex|cueText|cueOffset|seconds|short|noScore|silent|p\d|format|maximum|quality|bpm|rate|vertical|edit|voice|voiceGrant|voicePage|duration|size|resolution|provider|type|mode|speed|language|count|query|prompt|origin|rights|instrumental|version)$/;
 const scalarData=attrs=>Object.fromEntries(Object.entries(attrs||{}).filter(([k,v])=>scalarKeys.test(k)&&
   (typeof v==="string"&&v.length<4096||typeof v==="boolean"||Number.isFinite(v))));
 const dataOf=attrs=>({...scalarData(attrs),...attrs?.settings&&{settings:Object.fromEntries(
-  Object.entries(attrs.settings).filter(([k,v])=>/^(?:size|duration|resolution|aspect_ratio|ratio|mj_speed|mj_action|mj_stylize|mj_chaos|mj_weird|mj_seed|mj_raw|mj_tile|mj_hd|fps|task|generate_audio|generation_type|imageMode|seed|watermark|output_format|audio|return_last_frame|nsfw_check)$/.test(k)&&
+  Object.entries(attrs.settings).filter(([k,v])=>/^(?:size|duration|resolution|aspect_ratio|ratio|mj_speed|mj_action|mj_stylize|mj_chaos|mj_weird|mj_seed|mj_raw|mj_tile|mj_hd|mj_thinking|fps|task|generate_audio|generation_type|imageMode|seed|watermark|output_format|audio|return_last_frame|nsfw_check)$/.test(k)&&
     (typeof v==="string"&&v.length<=120||typeof v==="boolean"||Number.isFinite(v))))}});
 const pendingEdit=s=>s.status!=="done"&&s.params?.previous;
 const editSources=data=>data.steps.flatMap(s=>s.editSource?[s.editSource]:[]);
@@ -227,7 +228,7 @@ export async function importAgent(owner,file,remote){
       params.previous={...portableFile(s.editSource),id:baseId,taskId:id,stepId:s.id,
         tool:s.tool,source:s.source,refs};
     }
-    return {id:s.id,tool:s.tool,toolVersion:s.toolVersion,label:spec.name,params,
+    return {id:s.id,tool:s.tool,toolVersion:s.toolVersion,label:filmLabel(s.tool,params,spec.name),params,
       deps:s.deps,refs,note:s.note,reason:s.reason,source:s.source,locked:s.locked,limit:s.limit,model:s.model,
       rid:remote?s.rid:crypto.randomUUID(),allowUpload:!!remote&&s.allowUpload,status:outputs.length?"done":"ready",
       elapsed:s.elapsed,outputs,dispatched:false};

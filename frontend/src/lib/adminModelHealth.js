@@ -1,3 +1,4 @@
+import { combineSignals } from "./abortSignals.js";
 import { MODEL_BADGE_OPTIONS, TEXT_MODEL_NAMES } from './modelBadgeCatalog.js';
 
 const modelNames = new Map([
@@ -108,7 +109,7 @@ export function createHealthStore(authHeaders, publishStatus, request = fetch) {
     try {
       const response = await request(url + '?hours=' + hours, {
         headers:authHeaders, credentials:'include', cache:'no-store',
-        signal:AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+        signal:combineSignals(controller.signal, AbortSignal.timeout(30000)),
       });
       if (!response.ok) throw new Error();
       const report = await response.json();
@@ -137,7 +138,7 @@ export function createHealthStore(authHeaders, publishStatus, request = fetch) {
     try {
       const response = await request(url, {
         method:'POST', headers:{...authHeaders,'Content-Type':'application/json'}, credentials:'include',
-        body:JSON.stringify({model, paused}), signal:AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
+        body:JSON.stringify({model, paused}), signal:combineSignals(controller.signal, AbortSignal.timeout(30000)),
       });
       if (!response.ok) throw new Error();
       const saved = await response.json();

@@ -91,9 +91,9 @@ class Seedance26Tests(unittest.TestCase):
     def test_gold_estimates_and_automatic_reservation(self):
         refs = [clip(duration_ms=5000), audio()]
         for resolution, duration, media, rate, estimated, reserved in [
-            ('720p', 5, [], '0.25272', 28, 45), ('1080p', 5, [], '0.62208', 69, 110.5),
-            ('4k', 5, [], '1.01088', 112, 179), ('720p', 5, refs, '0.1512', 33.5, 53.5),
-            ('1080p', 5, refs, '0.37424', 83, 132.5), ('4k', 5, refs, '0.62208', 138, 220.5),
+            ('720p', 5, [], '0.25272', 28, 34), ('1080p', 5, [], '0.62208', 69, 83),
+            ('4k', 5, [], '1.01088', 112, 179), ('720p', 5, refs, '0.1512', 33.5, 40.5),
+            ('1080p', 5, refs, '0.37424', 83, 100), ('4k', 5, refs, '0.62208', 138, 220.5),
             ('4k', -1, refs, '0.62208', 481.5, 770.5),
         ]:
             with self.subTest(resolution=resolution, duration=duration, media=bool(media)):

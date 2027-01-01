@@ -1,5 +1,6 @@
 const {run,setup,assert,fail}=require('./paid.cjs')
 const {root}=require('./base.cjs')
+const {openPanel,dismiss,models,checkDefaultModel}=require('./agent-toolbar.cjs')
 const first='我想做一款通勤产品，可能做 PPT 和海报。该从哪入手？'
 const task='为「澄音 H1」通勤耳机写一份产品提案，只写提纲。'
 async function guestQuestion(b){
@@ -43,7 +44,9 @@ async function customChat(b){
         JSON.stringify({mode:'own_key',model:'fixture',apiKey:'local-service-fake-only',endpoint:'https://tester.invalid/v1'}))
     })
     await go("agent")
-    await p.locator(".chat-own-model").filter({hasText:"fixture"}).waitFor()
+    const own=await openPanel(p,models)
+    await own.locator(".chat-own-model").filter({hasText:"fixture"}).waitFor()
+    await dismiss(p,own)
     await p.locator('#pa-goal').fill("怎么确定产品方向？")
     await btn("发送消息").click()
     await p.locator(".chat-prose").waitFor()
@@ -59,7 +62,9 @@ async function customChat(b){
     await service.click()
     await p.locator("dialog:modal").getByRole('button',{name:'平台积分',exact:true}).click()
     await btn('使用平台积分').click()
-    await p.getByRole("combobox",{name:"对话模型"}).waitFor()
+    const platform=await openPanel(p,models)
+    await platform.getByRole("combobox",{name:"对话模型"}).waitFor()
+    await dismiss(p,platform)
     assert.equal(await service.innerText(),"平台对话服务")
     assert.equal(await p.locator('.chat-prose').count(),1)
   }catch(e){await fail(t,e,'18-custom-talk-error')}
@@ -75,14 +80,19 @@ run(async b=>{
     const picker=p.getByRole("combobox",{name:"对话模型"}), log=p.getByRole("log",{name:"消息"})
     const messages=()=>calls.filter(c=>c.path==="/api/chat/messages")
     const choose=async id=>{
+      const panel=await openPanel(p,models)
       await picker.click()
-      await p.locator('dialog:modal .mp-option[data-model="'+id+'"]').click()
+      const option=p.locator('dialog:modal .mp-option[data-model="'+id+'"]')
+      await option.click()
+      await option.waitFor({state:'hidden'})
+      await picker.waitFor()
+      await dismiss(p,panel)
     }
     const ask=async value=>{await input.fill(value);await send.click()}
     try{
       await go("agent")
       await p.locator("#pa-goal:enabled").waitFor()
-      await p.locator('.pa-agent-input .chat-model').filter({hasText:'GPT-6.3 Astra'}).waitFor({timeout:4000})
+      await checkDefaultModel(p)
       assert.equal(await p.locator('.pa-create textarea').count(),1)
       assert.equal(await p.getByText("先聊想法").count(),0)
       await p.getByLabel("添加任务附件").setInputFiles({name:"private.txt",mimeType:"text/plain",buffer:Buffer.from("DO_NOT_SEND")})
@@ -137,14 +147,16 @@ run(async b=>{
       await btn("新对话").click()
       assert.equal(await log.count(),0)
       assert.equal(await input.inputValue(),task)
-      await btn("对话记录").click()
+      await btn("历史记录").click()
       await snap("18-conversations")
       await p.getByRole("dialog",{name:"Agent 对话记录"}).getByText(first).click()
       await log.getByText(/【制作要求】/).waitFor()
       await p.waitForTimeout(350)
       await go("agent")
       await log.getByText(/【制作要求】/).waitFor()
+      const restored=await openPanel(p,models)
       await picker.filter({hasText:'DeepSeek'}).waitFor()
+      await dismiss(p,restored)
       assert.equal(await input.inputValue(),task)
       await btn("移除 private.txt").waitFor()
       assert.equal(messages().length,2)
@@ -152,8 +164,10 @@ run(async b=>{
       if(width===1440){
         await ask("TEST_QUERY")
         await btn("查询原消息").waitFor()
+        const locked=await openPanel(p,models)
         assert(await picker.isDisabled())
-        assert(await btn("查看方案").isDisabled())
+        await dismiss(p,locked)
+        await btn("制作工具").click();assert(await btn("查看方案").isDisabled());await btn("制作工具").click()
         await btn("查询原消息").click()
         await log.locator("article").nth(2).locator(".chat-prose").waitFor()
         assert.equal(messages().length,3)
@@ -183,6 +197,7 @@ run(async b=>{
       await input.fill(task)
       const n=messages().length
       await btn("移除 private.txt").click()
+      await btn("制作工具").click()
       await btn("查看方案").click()
       await btn("确认执行").waitFor()
       assert.equal(messages().length,n)

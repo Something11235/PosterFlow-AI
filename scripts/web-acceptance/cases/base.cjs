@@ -22,7 +22,7 @@ async function pageSetup(p,width,theme){
       console.warn('Request failed',r.method(),url.pathname,r.failure()?.errorText)
   })
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.message.slice(0,200))})
-  if(!process.env.TOURS)await p.addInitScript(names=>{if(window.top===window.self)for(const name of names)localStorage.setItem("posterflow_"+name+"_guide_seen:guest","seen");},["inspiration","compare","frames","library","assets","mentions","recipes","utilities","recent","community","share","workflow","film","assistant","motionStart","motion","agent"].filter(name=>!process.env.TEST_REPLAY||name!=="workflow"));
+  if(!process.env.TOURS)await p.addInitScript(names=>{if(window.top===window.self)for(const name of names)localStorage.setItem("posterflow_"+name+"_guide_seen:guest","seen");},["inspiration","compare","frames","library","assets","mentions","recipes","utilities","recent","community","share","workflow","canvasBatch","film","assistant","motionStart","motion","agent"].filter(name=>!process.env.TEST_REPLAY||name!=="workflow"));
   await p.addInitScript(t=>{
     if(window.top!==window.self)return;
     // null exercises a fresh browser. Never overwrite the user's selection on reload.

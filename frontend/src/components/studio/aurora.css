@@ -1,5 +1,5 @@
 /* Shared surfaces for all dark workspaces, including the overview.
-   Blue-white labels are for text, the darker action gradient is for buttons. */
+   Use brand blue for links and keep the brighter cyan for focus outlines. */
 :root[data-backdrop="aurora"] {
   --aurora-panel:radial-gradient(85% 40% at 4% 0%,#1b79ae26,transparent 96%),
     radial-gradient(80% 50% at 100% 100%,#624bbd29,transparent 98%),
@@ -12,7 +12,8 @@
   --aurora-line:#96c3ff38;
   --aurora-ink:#f1f7ff;
   --aurora-muted:#b3cae9;
-  --aurora-link:#9ddcff;
+  --aurora-link:var(--color-accent, #4f8cff);
+  --aurora-focus-ring:#9ddcff;
   --aurora-button:linear-gradient(108deg,#1366c5,#2e61d6 43%,#6054d3);
   --aurora-shadow:0 14px 34px #00071d26, inset 0 1px 0 #cbf2ff0f;
 }
@@ -62,6 +63,8 @@
     --pf-bg:var(--aurora-control); --pf-blue:var(--aurora-link); --pf-edge:var(--aurora-edge);
     --pf-ink:var(--aurora-ink); --pf-mute:var(--aurora-muted);
   }
+  /* Keep the small prices and links legible without tinting the canvas. */
+  .cc-ar-dialog { --pf-bg:#102141; --flow:#172e51; }
   :is(.pa-intro,.pa-samples,.pa-top,.creative-materials .studio-page-title) { text-shadow:0 2px 13px #00132c52; }
   .studio-workspace .ai-chat, .tavern-workspace:has(> .tavern-lobby) { background:transparent; }
 }
@@ -114,13 +117,11 @@
   .studio-workspace:is([data-studio-area="agent"],[data-studio-area="tavern"],[data-studio-area="community"])>.studio-scroll {
     container-type:inline-size;
   }
-  :is(.pa-workspace,.tavern-lobby) {padding-top:0}
   :is(.pa-top,.tavern-page-bar,.community-heading) {
     margin-inline:calc(50% - 50cqi);padding-inline:calc(50cqi - 50%);
     border-bottom:1px solid var(--aurora-nav-line);
   }
-  :is(.pa-top,.tavern-page-bar) {padding-block:12px;margin-bottom:16px}
-  .community-heading {margin-bottom:14px}
+  :is(.pa-top,.tavern-page-bar,.community-heading) {margin-bottom:10px}
   :is(.workspace-topbar,.cc-project-bar,.pfsp-header,.tavern-chat-header,.pa-top,.tavern-page-bar,
       .community-heading,.studio-workspace[data-studio-area="chat"] .ai-chat>header) {
     background:var(--aurora-bar);border-color:var(--aurora-nav-line);
@@ -133,7 +134,7 @@
       background:var(--aurora-bar);box-shadow:var(--aurora-underbar);
     }
     .studio-phone-dock {background:#0d1e3dfc;border-color:var(--aurora-edge)}
-    .studio-phone-dock button {color:#bad0ed}
-    .studio-phone-dock button.is-active {color:#a7e1ff}
+    .studio-phone-dock button:not(.is-active) {color:#bad0ed}
+    .studio-phone-dock button.is-active {color:var(--aurora-link)}
   }
 }

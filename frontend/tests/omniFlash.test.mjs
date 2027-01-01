@@ -29,7 +29,7 @@ test('Omni creation modes reject incompatible or missing sources before API subm
 
 test('Omni has its own payload/history whitelist and exact maximum-output estimates',()=>{
  const base=defaultOmniFlash();
- for(const [resolution,estimated,reserved] of [['360p','7','10.5'],['720p','19.5','31.5'],['1080p','29.5','47'],['4k','58.5','93.5']]){
+ for(const [resolution,estimated,reserved] of [['360p','7','8.5'],['720p','19.5','23.5'],['1080p','29.5','35.5'],['4k','58.5','93.5']]){
   const value={...base,resolution,prompt:'fixture',duration:15,size:'adaptive',seed:42,nsfw_check:true,web_search:true,generate_audio:false};
   const body=buildVideoParameters(value);assert.deepEqual(Object.keys(body).sort(),['model','prompt','resolution','aspect_ratio','task'].sort());
   assert.equal(videoQuote(value).text,estimated);assert.equal(videoQuote(value).reservedText,reserved);

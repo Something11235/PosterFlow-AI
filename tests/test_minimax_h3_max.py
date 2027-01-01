@@ -36,14 +36,14 @@ class MinimaxH3MaxTests(unittest.TestCase):
         self.assertTrue(v.video_payload(self.body(resolution='480p',watermark=True),[],[])['watermark'])
 
     def test_separate_reference_rates_first_two_images_free_and_half_credit_rounding(self):
-        for res,cost,estimate,reserve in [('480p','.1884','4.5','7'),('768p','.2856','6.5','10.5'),('1080p','.64','14.5','23')]:
+        for res,cost,estimate,reserve in [('480p','.1884','4.5','5.5'),('768p','.2856','6.5','8'),('1080p','.64','14.5','17.5')]:
             with self.subTest(res=res):
                 q=h.estimate(self.body(resolution=res),[])
                 self.assertEqual(q['estimated_usd'],Decimal(cost));self.assertEqual(q['estimated'],Decimal(estimate));self.assertEqual(q['reserved'],Decimal(reserve))
                 self.assertEqual(v.video_price(self.body(resolution=res),[]),Decimal(reserve))
         refs=[image(i) for i in range(3)]+[video()]
         q=h.estimate(self.body(),refs)
-        self.assertEqual(q['estimated_usd'],Decimal('.67536'));self.assertEqual(q['estimated'],Decimal('15'));self.assertEqual(q['reserved'],Decimal('24'))
+        self.assertEqual(q['estimated_usd'],Decimal('.67536'));self.assertEqual(q['estimated'],Decimal('15'));self.assertEqual(q['reserved'],Decimal('18'))
         with_audio=h.estimate(self.body(),refs+[{'id':'a','kind':'audio','size':1024,'duration_ms':15000}])
         self.assertEqual(with_audio['estimated_usd'],q['estimated_usd'])
         self.assertEqual(h.estimate(self.body(),[image(1),image(2)])['estimated_usd'],Decimal('.2856'))

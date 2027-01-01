@@ -44,6 +44,8 @@ run(async b=>{
   await other.locator('dialog.tc-drawer').waitFor({state:"detached"})
   console.log('drawer reconnected',before.id)
   await btn("继续执行",other).click()
+  // The previous paused heading may remain visible until the new task has persisted.
+  await other.locator('[data-tool=render]:is([data-status=running],[data-status=done])').waitFor({timeout:30000})
   const result=await waitDone({...t,p:other})
   assert.equal(result.id,before.id)
   assert.deepEqual(result.steps.map(s=>s.rid),before.steps.map(s=>s.rid))

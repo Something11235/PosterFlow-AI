@@ -1,6 +1,6 @@
 .ppt-workspace {
   --ppt-accent: var(--studio-accent);
-  --ppt-highlight: color-mix(in srgb, var(--studio-accent) 61%, var(--studio-text));
+  --ppt-highlight: color-mix(in srgb, var(--studio-accent) 61%, var(--color-text-primary, var(--studio-text)));
   --ppt-action: color-mix(in srgb, var(--studio-accent) 67%, #123977);
   --ppt-tint: color-mix(in srgb, var(--studio-accent) 12%, var(--studio-panel));
   --ppt-accent-border: color-mix(in srgb, var(--studio-accent) 45%, var(--studio-line));
@@ -204,9 +204,53 @@
 .ppt-chat-user p, .ppt-chat-reply p { margin: 0; font-size: 14px; line-height: 1.75; overflow-wrap: anywhere; white-space: pre-wrap; }
 .ppt-chat-user p { padding: 9px 14px; background: var(--ppt-tint); border-radius: 10px 10px 2px 10px; }
 .ppt-chat-reply button { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; padding: 2px 0; border: 0; background: none; color: var(--ppt-highlight); font-size: 12px; }
-.ppt-chat-compose { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--studio-line); }
-.ppt-chat-compose > div { display: flex; gap: 12px; justify-content: space-between; align-items: center; margin-top: 8px; }
+.ppt-chat-compose { margin-top: 14px; container: ppt-composer / inline-size; }
+.ppt-chat-panel {
+  --send-size: 38px;
+  --focus-ring: var(--aurora-focus-ring, var(--ppt-accent));
+  padding: 10px;
+  border: 1px solid var(--ppt-edge);
+  border-radius: 18px;
+  background: var(--aurora-input, var(--studio-raised));
+}
+.ppt-chat-panel:focus-within {
+  border-color: var(--focus-ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 14%, transparent);
+}
+.ppt-chat-panel textarea {
+  display: block; width: 100%; min-height: 64px; resize: vertical; padding: 4px 8px;
+  border: 0; background: transparent; color: var(--studio-text);
+  font: inherit; font-size: 16px; line-height: 1.6;
+}
+.ppt-chat-compose .ppt-chat-panel textarea:focus-visible { outline: none; box-shadow: none; }
+.ppt-chat-tools { display: flex; align-items: center; gap: 4px; margin-top: 6px; }
+.ppt-chat-tools > button:is(.pf-assist-trigger, .pf-web-trigger) {
+  min-height: var(--send-size); padding: 4px 9px; gap: 6px; border-radius: 20px;
+  color: var(--ppt-secondary); font-size: 14px; font-weight: 500; white-space: nowrap;
+}
+.ppt-chat-tools > button:is(.pf-assist-trigger, .pf-web-trigger):enabled:hover,
+.ppt-chat-tools > button.pf-web-link { background: var(--ppt-tint); color: var(--studio-text); }
+.ppt-chat-tools > button svg { width: 16px; height: 16px; }
+.ppt-chat-tools .pf-assist-trigger small { display: none; }
+.ppt-chat-tools > .ppt-primary {
+  flex: none; margin-left: auto; width: var(--send-size); height: var(--send-size);
+  min-height: 0; padding: 0; border-radius: 50%;
+}
+.ppt-chat-tools > .ppt-primary svg { width: 21px; height: 21px; }
+.ppt-chat-compose > small { display: block; margin: 8px 6px 0; line-height: 1.55; }
+@container ppt-composer (max-width: 380px) {
+  .ppt-chat-panel { --send-size: 42px; padding: 7px; }
+  .ppt-chat-tools > button:is(.pf-assist-trigger, .pf-web-trigger) { font-size: 13px; padding-inline: 6px; }
+}
+@container ppt-composer (max-width: 230px) {
+  .ppt-chat-tools > button.pf-web-trigger { min-width: var(--send-size); }
+  .ppt-chat-tools .pf-web-trigger span { display: none; }
+}
+@media (forced-colors: active) {
+  .ppt-chat-panel:focus-within { outline: 2px solid Highlight; }
+}
 @media (prefers-reduced-motion: no-preference) {
+  .ppt-chat-panel { transition: border-color .16s, box-shadow .16s; }
   .ppt-workspace :is(button, .ppt-upload, textarea, select) { transition: background-color .16s, color .16s, border-color .16s; }
   .ppt-spin { animation: ppt-spin 1.2s linear infinite; }
 }
@@ -234,7 +278,6 @@
 
 .ppt-field-tools, .ppt-action-with-skill { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .ppt-field-tools { justify-content: space-between; }
-.ppt-chat-compose > div { flex-wrap: wrap; }
 
 /* Only the empty-state illustration and controls follow the theme, never the slide data. */
 :root[data-theme="light"] .ppt-workspace {

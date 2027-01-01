@@ -3,10 +3,12 @@ import uuid
 from decimal import Decimal
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.video_provider import VideoError, video_text, TASK_ID
     from backend.music_provider import safe_media_url
     from backend.seedance20 import cost_credits
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from video_provider import VideoError, video_text, TASK_ID
     from music_provider import safe_media_url
     from seedance20 import cost_credits
@@ -63,7 +65,8 @@ def estimate(body,refs,source=None,require_content=True):
     else:seconds=body['duration'];continuation=any(r['kind']=='video' for r in refs)
     variant=('v2v-' if continuation else '')+('draft' if body.get('draft') else body['resolution'])
     usd=seconds*RATES[variant]
-    return {'estimated':cost_credits(usd),'reserved':cost_credits(usd*Decimal('1.6')),'estimated_usd':usd,'reference_ms':ms,'profile':{**PROFILE,'continuation':continuation}}
+    return video_estimate(MODEL, body['resolution'], seconds, ms, usd,
+                          {**PROFILE, 'continuation': continuation}, cost_credits)
 
 def payload(body,refs,urls,source=None):
     validate_references(refs,body)

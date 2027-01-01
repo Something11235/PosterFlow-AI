@@ -17,7 +17,7 @@ class Seedance20Tests(unittest.TestCase):
             with self.subTest(bad=bad),self.assertRaises(p.VideoError):p.normalized_video_parameters({'model':s.MODEL,'prompt':'fixture',**bad})
 
     def test_gold_estimate_and_actual_billing_use_exact_twenty_percent_and_half_credit_ceiling(self):
-        expected={'480p':('7.5','12'),'720p':('16','25.5'),'1080p':('39.5','63'),'4k':('80','128')}
+        expected={'480p':('7.5','8.5'),'720p':('16','18'),'1080p':('39.5','43.5'),'4k':('80','128')}
         for resolution,(estimate,reserve) in expected.items():
             result=s.estimate(p.normalized_video_parameters({'model':s.MODEL,'prompt':'fixture','resolution':resolution,'duration':5}),[])
             self.assertEqual(result['estimated'],Decimal(estimate));self.assertEqual(result['reserved'],Decimal(reserve))

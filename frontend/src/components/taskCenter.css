@@ -29,7 +29,6 @@
 .studio-nav.is-collapsed .studio-nav-divider .pf-task-top { width:44px; padding:0; }
 .studio-nav.is-collapsed .studio-nav-divider .pf-task-top strong { display:none; }
 .studio-mobile-account .pf-task-top { margin:0; }
-.studio-github-support span { text-wrap:balance; }
 @media (max-width:1023px) {
   .workspace-topbar .pf-task-top { display:none; }
 }

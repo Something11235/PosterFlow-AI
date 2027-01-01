@@ -2,7 +2,7 @@ import PromptAssistButton from "../PromptAssistButton";
 import { tokenBillingHint } from "../../lib/textBilling";
 import {assistedSearchHint, needsResearch} from "../../lib/webSearch";
 import React, { useEffect, useId, useRef, useState } from "react";
-import { ArrowUpRight, Check, History, MessageSquare, Plus, Send } from "lucide-react";
+import { ArrowUp, ArrowUpRight, Check, History, MessageSquare, Plus } from "lucide-react";
 import { PPT_MODEL_NAMES } from "../../lib/pptProject";
 import { isPlatformClaude, TEXT_BODY_LIMIT } from "../../lib/contextTokens";
 
@@ -18,6 +18,7 @@ export default function PptChat({
   const messageLimit = isPlatformClaude({model}) ? TEXT_BODY_LIMIT : 6000;
   const historyToggle = useRef(null);
   const historyId = useId();
+  const billingId = useId();
   const [historyOpen, setHistoryOpen] = useState(false);
   const question = pending?.action === "chat" ? pending.body?.message : "";
   useEffect(() => {
@@ -71,15 +72,23 @@ export default function PptChat({
       {question && <div className="ppt-chat-user"><span>你</span><p>{question}</p></div>}
     </div>
     <form className="ppt-chat-compose" onSubmit={event => { event.preventDefault(); if (!busy && value.trim()) onSend(); }}>
-      {needsResearch(model,value) && <small role="status">{assistedSearchHint}</small>}
-      <label className="ppt-field"><span>发送消息</span><textarea rows={3} maxLength={messageLimit} placeholder="输入问题，或继续追问…" value={value}
-        disabled={composerDisabled} onChange={event => onChange(event.target.value)} onBlur={onSaveDraft}
-        onKeyDown={event => {
-          if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
-            event.preventDefault(); event.currentTarget.form.requestSubmit();
-          }
-        }}/></label>
-      <div><PromptAssistButton key={activeChatId} purpose="ppt" fieldLabel="PPT 对话提问" value={value} maxLength={messageLimit} onApply={onChange} disabled={composerDisabled}/><small>对话{tokenBillingHint}</small><button type="submit" className="ppt-primary" disabled={busy || !value.trim()}><Send size={15}/>发送</button></div>
+      <div className="ppt-chat-panel">
+        <textarea aria-label="发送消息" aria-describedby={billingId} rows={3} maxLength={messageLimit}
+          placeholder="输入问题，或继续追问…" value={value} disabled={composerDisabled}
+          onChange={event => onChange(event.target.value)} onBlur={onSaveDraft}
+          onKeyDown={event => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing) {
+              event.preventDefault(); event.currentTarget.form.requestSubmit();
+            }
+          }}/>
+        <div className="ppt-chat-tools">
+          <PromptAssistButton key={activeChatId} purpose="ppt" fieldLabel="PPT 对话提问" value={value}
+            maxLength={messageLimit} onApply={onChange} disabled={composerDisabled}/>
+          <button type="submit" className="ppt-primary" disabled={busy || !value.trim()} aria-label="发送"
+            title="发送（Ctrl / ⌘ + Enter）"><ArrowUp size={21} aria-hidden="true"/></button>
+        </div>
+      </div>
+      <small id={billingId} role="status">{needsResearch(model, value) ? assistedSearchHint : "对话" + tokenBillingHint}</small>
     </form>
   </>;
 }

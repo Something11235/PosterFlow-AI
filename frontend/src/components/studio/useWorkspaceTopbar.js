@@ -1,8 +1,7 @@
 import {useState} from "react";
 
-const preferenceKey = "posterflow.topbar.folded.v1";
-
-export default function useWorkspaceTopbar() {
+export default function useWorkspaceTopbar(area = "") {
+  const preferenceKey = "posterflow.topbar.folded.v1" + (area ? "." + area : "");
   const [folded, setFolded] = useState(() => {
     try { return window.localStorage.getItem(preferenceKey) === "1"; }
     catch { return false; }

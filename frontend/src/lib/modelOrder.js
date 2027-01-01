@@ -1,4 +1,5 @@
 import { SEEDANCE26, SEEDANCE26_FLASH } from "./seedance25.js";
+import { MIDJOURNEY_V9, isMidjourney } from "./provider.js";
 import { MODEL_BADGE_GROUPS } from "./modelBadgeCatalog.js";
 import { CLAUDE_OPUS, SOL, DEEPSEEK_FLASH } from "./textModels.js";
 
@@ -13,6 +14,10 @@ export function parseModelOrder(raw) {
     const custom = raw?.[group];
     if (!Array.isArray(custom)) continue;
     const list = [...custom];
+    if (group === 'image' && !list.includes(MIDJOURNEY_V9)) {
+      const first = list.findIndex(isMidjourney);
+      if (first >= 0) list.splice(first, 0, MIDJOURNEY_V9);
+    }
     if (group === 'text' && !list.includes(CLAUDE_OPUS)) {
       if (list.includes(SOL)) list.splice(list.indexOf(SOL) + 1, 0, CLAUDE_OPUS);
       else if (list.includes(DEEPSEEK_FLASH)) list.splice(list.indexOf(DEEPSEEK_FLASH), 0, CLAUDE_OPUS);

@@ -28,8 +28,13 @@ export async function filmCaptionRows(track,scope,offset=true) {
   return offsetFilmCues(cues,offset?track.offsetMs:0);
 }
 
-export function prepareFilmFile(file,kind,signal) {
+export function checkFilmFile(file,kind) {
   if (!extensions[kind].test(file.name)) throw new Error("此轨道不支持该文件格式。");
+  if (!file.size || file.size > limits[kind]*1024*1024) throw new Error("文件须有内容，单份最多 "+limits[kind]+" MB。");
+}
+
+export function prepareFilmFile(file,kind,signal) {
+  checkFilmFile(file,kind);
   const title=file.name.replace(/\.[^.]+$/,"");
   return prepareFilmSource({kind,title,id:crypto.randomUUID()},{localFile:file},signal);
 }

@@ -1,6 +1,7 @@
+import { IMAGE_SEND_LIMIT, promptMeasure } from "./promptDelivery.js";
 import {
   IMAGE_RATIOS, MAX_REFERENCE_IMAGES, NANO_BANANA_3, apimartImageModel, customImageModelId,
-  isMidjourney, imageCreditCost, imageRatioKeys, imageResolutionSpec, isRetiredImageModel,
+  isMidjourney, midjourneyModeLabel, imageCreditCost, imagePriceTier, imageRatioKeys, imageResolutionSpec, imageSelectedPricingLabel, isRetiredImageModel,
 } from "./provider.js";
 import { imageReferenceLimits } from "./referenceImage.js";
 
@@ -58,7 +59,7 @@ function dimensions(model, spec, input) {
       || (model.startsWith("gpt-image-2.6-") && (billingMode === "platform" || imageService?.providerOrigin !== "https://api.apimart.ai")));
     return {label: square ? "1:1" : "自动画幅"};
   }
-  const ratios = imageRatioKeys(model, {...imageService, billingMode}).map(key => IMAGE_RATIOS[key]);
+  const ratios = imageRatioKeys(model, {...imageService, billingMode}, input.mjSettings).map(key => IMAGE_RATIOS[key]);
   if (size !== "custom") {
     const label = IMAGE_RATIOS[size];
     return ratios.includes(label) ? {label} : {reason:`不支持${label || "当前"}画幅，请更换比例。`};
@@ -73,7 +74,7 @@ function dimensions(model, spec, input) {
   if (model.startsWith("seedream-")) {
     if (pixels < 921600 || pixels > 4624220) return {reason:"此模型的自定义尺寸须为 921600–4624220 总像素。"};
     // Exact pixels replace the requested resolution on this route.
-    return {label:`${width} × ${height}`, tier:pixels > 2601124 ? "2K" : "1K"};
+    return {label:`${width} × ${height}`, tier:imagePriceTier(model, input.resolution, size, width, height)};
   }
   // Other routed models take a reduced ratio only, not arbitrary pixel sizes.
   if (model === "gemini-nano-banana-2.1") ratios.push("5:4","4:5");
@@ -106,10 +107,10 @@ export function describeModel(input, model) {
   }
   if (reason || frame.reason) return {...item, reason:reason || frame.reason};
   const tier = frame.tier || resolution;
-  const speed = input.mjSettings?.mj_speed;
-  const quality = isMidjourney(model) ? (speed === "fast" ? "Fast" : "Relax") + " × 4 张" : !spec || spec.automaticResolution ? "自动清晰度" : tier;
+  const quality = isMidjourney(model) ? midjourneyModeLabel(model, input.mjSettings) + " × 4 张" : !spec || spec.automaticResolution ? "自动清晰度" : tier;
   item.config = [quality, frame.label, outputFormat.toUpperCase()].join(" · ");
-  if (billingMode === "platform") item.price = imageCreditCost(model, referenceFiles.length, tier, outputFormat, speed) * (spec?.fixedCount || 1);
+  if (billingMode === "platform" && outputFormat === "svg") item.config = imageSelectedPricingLabel(model, referenceFiles.length, tier, outputFormat);
+  if (billingMode === "platform") item.price = imageCreditCost(model, referenceFiles.length, tier, outputFormat, input.mjSettings) * (spec?.fixedCount || 1);
   return item;
 }
 
@@ -121,8 +122,9 @@ export function imageComparePlan(input, ids) {
   const prompt = input.prompt?.trim() || "";
   const reason = ids.length < 2 || ids.length > 4 ? "请选择 2–4 个模型。"
     : new Set(ids).size !== ids.length ? "同一个模型只能选择一次。"
-    : !prompt || Array.from(prompt).length > 6000 ? "请输入 1–6000 字的正面提示词。"
-    : Array.from(input.negativePrompt?.trim() || "").length > 6000 ? "负面提示词不能超过 6000 字。"
+    : !prompt ? "请输入正面提示词。"
+    : promptMeasure(prompt).extra ? `正面提示词单次最多发送 ${IMAGE_SEND_LIMIT} 个字符，请确认节选。`
+    : promptMeasure(input.negativePrompt).extra ? `负面提示词单次最多发送 ${IMAGE_SEND_LIMIT} 个字符，请确认节选。`
     : conflict ? `${conflict.label} · ${conflict.reason}` : "";
   return {items, total, reason};
 }

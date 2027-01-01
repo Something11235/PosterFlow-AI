@@ -1,3 +1,4 @@
+import {checkShotFilm,shotRevision} from "./filmPlan.js";
 import {assertGraph,toolFor} from "./catalog.js";
 import {publicLink} from "../webReference.js";
 import {planGoal,permits,constraints} from "./plan.js";
@@ -85,6 +86,7 @@ export function checkPlan(task){
     if(["role","dialogue"].includes(s.tool))require("character","明确选用的角色");
     if(["probe","rename","wav","extract","recipe","library","revise"].includes(s.tool)&&!s.refs.length)throw new Error("请先添加「"+s.label+"」所需的文件。");
   }
+  checkShotFilm(task);
 }
 export function approveAmount(task,item){
   if(!Number.isSafeInteger(item.approval)||item.approval<=item.limit||!item.dispatched||item.receipt||task.status==="running")
@@ -139,7 +141,11 @@ export function revise(task,instruction="",redo){
     targets.add(redo);
   }else{
     const index=singleShotIndex(instruction);
-    if(index!==null){
+    if(index!==null&&task.steps.some(s=>s.params.filmCount)){
+      const step=shotRevision(task.steps,index,instruction);
+      targets.add(step.id);
+      patches.set(step.id,step.params);
+    }else if(index!==null){
       const story=task.steps.findLast(s=>["story","shot","spatial"].includes(s.tool)&&s.outputs.some(f=>f.kind==="motion"));
       if(!story?.outputs?.length)throw new Error("请先完成可编辑分镜。");
       const source=story.outputs.find(f=>f.kind==="motion");
@@ -179,6 +185,7 @@ export function revise(task,instruction="",redo){
   const steps=task.steps.map(s=>{
     if(!targets.has(s.id)&&!s.deps.some(id=>targets.has(id)))return s;
     if(s.locked){
+      if(s.params.filmCount&&!direct.has(s.id))throw new Error("改动会影响已锁定的「"+s.label+"」，请先解锁。");
       if(direct.has(s.id))throw new Error("已锁定「"+s.label+"」，请先解锁。");
       if(s.status==="done")return s;
       throw new Error("这项改动会影响已锁定的后续步骤。");
@@ -188,8 +195,11 @@ export function revise(task,instruction="",redo){
     const params={...(patches.get(s.id)||updated.params)};
     delete params.bridgeId;
     return {...updated,params,
-      note:direct.has(s.id)&&instruction?instruction.slice(0,500):s.note};
+      note:direct.has(s.id)&&instruction?(
+        params.filmShot&&["speech","voice","personalVoice"].includes(s.tool)?"":instruction.slice(0,500)):s.note};
   });
+  if(steps.some(s=>s.params.filmCount&&s.status!=="done"&&s.dispatched))
+    throw new Error("还有其他已派发的镜头未完成。请先核对原单，或点「调整步骤与授权」逐项核对后再执行。");
   return newRevision(task,instruction||"重做已选步骤",steps);
 }
 export const safeGoal=value=>value.replace(CINEMATIC_PRESET.text,"").trim();

@@ -144,7 +144,7 @@ export default function PwaInstallDialog() {
   return <dialog ref={dialog} aria-labelledby="pwa-install-heading" onClose={() => setShowHelp(false)}
     className="m-auto max-h-[85dvh] w-[min(25rem,calc(100%-2rem))] rounded-2xl border border-border-default bg-bg-secondary p-5 text-text-primary shadow-2xl backdrop:bg-black/70">
     <div className="flex items-center gap-3">
-      <img src="/pwa/posterflow-p-192.png" width="40" height="40" alt="" className="rounded-xl" />
+      <img src="/pwa/swift-192.png" width="40" height="40" alt="" />
       <h2 id="pwa-install-heading" className="flex-1 text-lg font-semibold">{guide.title}</h2>
       <button type="button" aria-label="关闭安装说明" onClick={() => dialog.current.close()}
         className="grid size-11 place-items-center rounded-md text-text-muted hover:bg-bg-elevated"><X size={19} /></button>

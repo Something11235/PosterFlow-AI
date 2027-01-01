@@ -1,5 +1,4 @@
-.pa-create.has-conversation {margin-top:clamp(14px,5svh - 22px,32px)}
-.pa-talk-title,.pa-review header {display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
+.pa-review header {display:flex;align-items:center;gap:9px;flex-wrap:wrap;min-width:0}
 .pa-workspace .ai-chat:is(.pa-thread,.pa-agent-input) {
   min-height:0;height:auto;min-width:0;background:none;color:var(--pf-ink);padding:0
 }
@@ -16,26 +15,31 @@
 .pa-agent-input .chat-run,.pa-agent-input .chat-queue {margin:0 0 8px;flex-wrap:wrap;min-width:0}
 .pa-agent-input .chat-attachments {margin-bottom:10px}
 .pa-agent-input .chat-composer .chat-actions>button.chat-upload {padding:6px;min-width:36px;justify-content:center}
-.pa-thread .chat-transcript {flex:auto;max-height:clamp(210px,40dvh,540px)}
-.pa-thread .chat-log {padding-block:4px 7px;scroll-padding:8px}
 .pa-thread .chat-log article+article {margin-top:18px;border-top:1px solid var(--pf-edge);padding-top:14px}
 .pa-thread .chat-question {margin-bottom:14px;max-width:88%;background:color-mix(in srgb,var(--pf-blue) 14%,var(--pf-bg));font-size:15px}
 .pa-thread .chat-log .chat-prose,.pa-thread .chat-prose p {font-size:15px;line-height:1.72}
 .pa-thread .chat-actions {gap:4px}
 .pa-thread .chat-actions :is(button,select) {min-height:32px;padding:5px 8px;font-size:13px}
-.pa-thread article>.chat-actions:has([aria-label="下载格式"]) {display:inline-flex;vertical-align:middle;max-width:100%;margin-right:8px}
+.pa-thread article>.chat-text-actions {display:inline-flex;vertical-align:middle;max-width:100%;margin-right:8px}
 .pa-thread .chat-log .pa-use-answer {vertical-align:middle;min-height:32px}
 .pa-workspace .pa-plan-button {color:var(--pf-blue);background:var(--pa-tint);border-radius:10px;min-width:104px;padding:8px 12px}
+.pa-plan-actions {display:flex;align-items:center;gap:9px;max-width:100%;margin-left:auto}
+.pa-plan-actions .pa-build-canvas {padding:8px 13px;color:var(--pf-ink);border-radius:10px;background:transparent}
+.pa-plan-actions .pa-build-canvas svg {color:var(--pf-blue)}
+.pa-start>div:first-child {flex:1 1 250px}
+.pa-plan-actions button {white-space:nowrap}
+@media(max-width:660px){
+  .pa-start>div:first-child,.pa-plan-actions {width:100%;flex-basis:100%}
+  .pa-plan-actions button {flex:1;min-height:42px}
+}
+@media(max-width:350px){.pa-plan-actions {gap:5px}.pa-plan-actions button:is(.pa-plan-button,.pa-build-canvas){min-width:0;padding-inline:5px}}
 .pa-agent-input .pa-goal-count {display:block;font-size:12px;color:var(--pf-mute)}
 .pa-workspace .pa-compose .pa-inputs {padding-top:6px}
 .pa-create .pa-start {border-top:0;margin-top:4px;padding-top:8px}
 .pa-chat-note {display:flex;align-items:start;justify-content:space-between;gap:10px;margin:7px 0 9px;padding-bottom:12px;border-bottom:1px solid var(--pf-edge)}
 .pa-send-hint {white-space:nowrap}
 @media(max-width:760px),(pointer:coarse){.pa-send-hint {display:none}}
-.pa-talk {margin:0 auto 14px}
-.pa-talk-title {justify-content:flex-end;gap:4px}
-.pa-talk-title>span {margin-right:auto;font-weight:600}
-.pa-talk-title button,.pa-thread .chat-log .pa-use-answer {border-color:transparent;background:transparent;color:var(--pf-blue);font-size:13px;padding:4px 8px}
+.pa-thread .chat-log .pa-use-answer {border-color:transparent;background:transparent;color:var(--pf-blue);font-size:13px;padding:4px 8px}
 .pa-talk-dialog {margin:auto;padding:0;max-height:88dvh;width:min(560px,94vw);background:#111c2c;color:#e6edf6;border:1px solid #405473;border-radius:16px;box-shadow:0 18px 60px #020a1740}
 .pa-talk-dialog::backdrop {background:#030a17a3}
 .pa-talk-dialog .ai-chat {position:relative;display:block;height:auto;min-height:0;padding:0}
@@ -46,18 +50,12 @@
 .pa-review textarea {width:100%;resize:vertical;color:var(--pf-ink);font-size:15px}
 .pa-review .pf-row {justify-content:flex-end;margin-top:10px}
 @media(max-width:720px) {
-  .pa-workspace .pa-agent-input .chat-actions:has(.chat-persistent) .chat-submit {min-width:40px;min-height:38px;max-width:55px;padding:3px 7px;font-size:13px;line-height:1.18}
   .pa-agent-input .chat-submit span {display:none}
   .pa-agent-input .chat-model {max-width:100%;width:100%;padding-inline:6px}
   .pa-agent-input .chat-effort {font-size:12px;padding-inline:4px}
   .pa-agent-input .chat-attachments .chat-actions {flex-wrap:wrap}
   .pa-workspace .pa-create {margin-top:clamp(14px,8svh - 40px,28px)}
   .pa-workspace .pa-plan-button {width:100%}
-  .pa-workspace .has-conversation .chat-input-wrap textarea {height:72px}
-  .pa-talk-title {gap:0}
-  .pa-talk-title button {padding-inline:5px;gap:4px}
-  .pa-talk-title>span {font-size:13px}
-  .pa-thread .chat-transcript {max-height:35dvh}
   .pa-thread .chat-log {padding-right:4px}
   .pa-thread .chat-log .chat-question {max-width:95%;margin-bottom:10px;padding:9px 12px}
   .pa-review {padding:14px}
@@ -65,3 +63,13 @@
 .pa-login-question {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px 12px;background:var(--pa-tint);border:1px solid var(--pf-edge);margin-bottom:12px;border-radius:12px}
 .pa-login-question span {flex:1 1 260px}
 .pa-login-question button:last-child {color:var(--pf-blue)}
+
+/* Keep transient task notices away from the message, send and stop controls. */
+body:has(.pa-composer-host:not([hidden])>.has-conversation) .pf-task-toast[role="status"] {
+  bottom:auto;top:calc(7px + env(safe-area-inset-top,0px));right:12px
+}
+@media(min-width:1024px) {
+  body:has(.pa-composer-host:not([hidden])>.has-conversation) .pf-task-toast[role="status"] {
+    left:12px;right:auto
+  }
+}

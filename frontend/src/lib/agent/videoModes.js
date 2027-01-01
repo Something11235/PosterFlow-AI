@@ -3,22 +3,41 @@ import {OMNI_FLASH} from "../omniFlash.js";
 import {SEEDANCE25,isSeedanceOmni} from "../seedance25.js";
 import {isHappyWan} from "../happywan.js";
 import {WAN30} from "../wan30.js";
+import {KLING45} from "../kling45.js";
+import {MUSE_VIDEO} from "../museVideo.js";
+import {VIDEO_MODELS} from "../studioCatalog.js";
 import {canvasModelCapabilities} from "../creationCanvasCapabilities.js";
 import {buildVideoParameters,videoApi,videoFile,videoMediaDuration,videoQuote} from "../video.js";
 import {dispatchHeaders,withinLimit} from "./serviceCommon.js";
 import {toolFor} from "./catalog.js";
 
 export const linkedVideo=name=>name==="continueVideo"||name==="finalVideo";
+// Kling assigns frame roles by order and has no imageMode selector. Muse
+// accepts a single starting frame. FLUX uses ordered, unlabelled keyframes.
+function frameMode(model){
+  if(!VIDEO_MODELS.some(m=>m.id===model&&m.available))return null;
+  if(model===KLING45)return "ordered";
+  if(model===MUSE_VIDEO)return "frame";
+  if(model===FLUX3)return "keyframes";
+  const mode=canvasModelCapabilities("video",model,{}).controls.find(c=>c.key==="imageMode");
+  return mode?.options.some(o=>o.value==="frames")?"frames":null;
+}
 export function videoSupports(name,model){
+  if(name==="ends")return ["ordered","frames"].includes(frameMode(model));
+  if(name==="animate")return !!frameMode(model);
   if(name==="draft"||name==="finalVideo")return [FLUX3,SEEDANCE25].includes(model);
   if(name==="continueVideo")return model===OMNI_FLASH;
   if(name==="videoEdit"||name==="extend")return isSeedanceOmni(model)||isHappyWan(model)||model===OMNI_FLASH||name==="extend"&&model===FLUX3;
-  if(name==="videoReference")return canvasModelCapabilities("video",model,{}).maxVideos>0;
+  if(name==="videoReference")return model===MUSE_VIDEO||canvasModelCapabilities("video",model,{}).maxVideos>0;
   return true;
 }
-export function videoParams(step){
+export function videoParams(step,refs=[]){
   const {tool,model}=step;
-  if(!videoSupports(tool,model))throw new Error("所选模型不支持这项视频操作。");
+  if(!videoSupports(tool,model))throw new Error(tool==="ends"?"此模型不支持指定首尾帧，请更换模型。":"所选模型不支持这项视频操作。");
+  if(tool==="videoReference"){
+    if(model===MUSE_VIDEO&&refs.some(r=>r.kind!=="image"))throw new Error("Muse 参考创作仅支持图片。");
+    if(model===FLUX3&&refs.some(r=>r.kind==="image"))throw new Error("FLUX 仅支持有序关键帧，请改用图生视频或选择支持普通参考图的模型。");
+  }
   const flags={...step.params.settings};
   // A reference URL or browsing expands the approved scope. Both must go through the web tool.
   delete flags.link_url;
@@ -28,14 +47,23 @@ export function videoParams(step){
   delete flags.workflow;
   delete flags.task;
   delete flags.omni_reference_task_type;
-  if(tool==="ends")flags.imageMode="frames";
+  if(tool==="ends"||tool==="animate"&&step.params.filmShot!=null){
+    const frame=frameMode(model);
+    if(tool==="animate"&&(
+      flags.imageMode!=null&&!["auto",frame==="keyframes"?"keyframes":"frames"].includes(flags.imageMode)||
+      flags.generation_type!=null&&!["auto","frame"].includes(flags.generation_type)))
+      throw new Error("逐镜短片必须以本镜分镜图作为首帧或首幅关键帧，请重新选择模型。");
+    if(frame==="frame")flags.generation_type="frame";
+    if(frame==="frames"||frame==="keyframes")flags.imageMode=frame;
+  }
   if(tool==="draft")flags.workflow="draft";
   const mode=({videoEdit:"edit",extend:"extend",videoReference:"reference",draft:"reference"})[tool];
   if(mode){
     if(model===OMNI_FLASH)flags.task=mode==="reference"?"auto":mode;
     if(isSeedanceOmni(model)||isHappyWan(model))flags.omni_reference_task_type=mode;
     // No implicit first frame in mixed reference mode.
-    if(model!==FLUX3)flags.imageMode="reference";
+    if(model===MUSE_VIDEO)flags.generation_type="reference";
+    else if(model!==FLUX3)flags.imageMode="reference";
   }
   return flags;
 }
@@ -55,7 +83,11 @@ export async function videoReferences(ctx){
   const refs=[];
   for(const kind of ["image","video","audio","document"]){
     if(!inputs.includes(kind))continue;
-    for(const file of await ctx.files(kind)){
+    const files=await ctx.files(kind);
+    // A model may return four variants of the same shot. The second variant
+    // must never silently become a last frame.
+    const single=step.tool==="animate"&&step.params.filmShot!=null&&kind==="image";
+    for(const file of single?files.slice(0,1):files){
       signal.throwIfAborted();
       if(videoFile(file,step.model)!==kind)throw new Error("不支持这份参考素材，请核对格式。");
       const ref={kind,name:file.name,blob:file};

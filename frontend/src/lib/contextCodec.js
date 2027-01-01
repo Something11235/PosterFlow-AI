@@ -38,7 +38,11 @@ async function codec(model) {
 // (e.g. base64-like identifiers or megabytes of repeated punctuation).
 function* pieces(text) {
   let start = 0;
-  for (const match of text.matchAll(/(?<!\S)\S{4096,}|(?<!\s)\s{4096,}/gu)) {
+  if (text.length < 4096) { if (text) yield text; return; }
+  // Scan whole runs without lookbehind or retrying a large quantifier at every offset.
+  for (const match of text.matchAll(/\S+|\s+/gu)) {
+    const run = match[0];
+    if (run.length < 4096 || (run.length < 8192 && [...run].length < 4096)) continue;
     if (match.index > start) yield text.slice(start, match.index);
     for (const chunk of match[0].matchAll(/.{1,2048}/gsu)) yield chunk[0];
     start = match.index + match[0].length;

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { exampleDraft, PROMPT_CHARACTER_LIMIT } from "../src/lib/imageInspiration.js";
+import { exampleDraft } from "../src/lib/imageInspiration.js";
+import { IMAGE_SEND_LIMIT } from "../src/lib/promptDelivery.js";
 
 test("examples fill empty prompts and preserve existing references and spacing verbatim", () => {
   const idea = "以柔和的晨光逆光拍摄";
@@ -15,7 +16,7 @@ test("examples fill empty prompts and preserve existing references and spacing v
 });
 
 test("image prompt length counts a non-BMP character once and includes the separator", () => {
-  const before = "🌙".repeat(PROMPT_CHARACTER_LIMIT - 2);
+  const before = "🌙".repeat(IMAGE_SEND_LIMIT - 2);
   assert.equal(exampleDraft(before, "图").exceeds, false);
   assert.equal(exampleDraft(before, "图案").exceeds, true);
 });

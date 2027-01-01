@@ -2,9 +2,9 @@ import { usePlatformStatus } from "../lib/modelBadges";
 import PromptAssistButton from "./PromptAssistButton";
 import React, { useEffect, useRef } from "react";
 import ImageModelSelect from "./ImageModelSelect";
-import { MAX_REFERENCE_IMAGES, imageResolutionSpec, imageCreditCost, isMidjourney } from "../lib/provider";
+import { MAX_REFERENCE_IMAGES, imageResolutionSpec, imageCreditCost, imageSubmitPrice, isMidjourney } from "../lib/provider";
 import MidjourneyControls from "./MidjourneyControls";
-import { canvasEditCapability, canvasReferenceError } from "../lib/canvasImageEditing";
+import { canvasEditCapability, canvasReferenceCount, canvasReferenceError } from "../lib/canvasImageEditing";
 import {
   CheckCircle2,
   Eye,
@@ -74,6 +74,8 @@ export default function CanvasAiPanel({
   const hasInstruction =
     Boolean(prompt.trim()) || (!isFrameWorkflow && Boolean(selection.annotationTexts?.length));
   const editCapability = canvasEditCapability(imageModel);
+  const referenceCount = canvasReferenceCount(imageModel, workflow, selection);
+  const price = billingMode === "platform" && hasTarget && imageSubmitPrice(imageModel, referenceCount, resolution, "png", 1, mjSettings);
   const referenceProblem = !isFrameWorkflow && canvasReferenceError(imageModel, selection.imageCount || 1, selection.annotationCount, selection.objects);
   const referenceBlocked = Boolean(referenceProblem);
   const generateLabel = isFrameWorkflow ? "生成到选中图框" : "生成重绘版本";
@@ -117,8 +119,8 @@ export default function CanvasAiPanel({
       </div>
 
       <div className="p-4">
-        <ImageModelSelect model={imageModel} mjSpeed={mjSettings?.mj_speed} resolution={resolution} referenceCount={isFrameWorkflow ? 0 : Math.max(1, selection.images?.length || 1)} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} disabled={busy} />
-        {resolutionSpec?.resolutions?.length > 1 && !resolutionSpec.automaticResolution && <label className="mb-4 block text-xs text-text-secondary">分辨率<select aria-label="画布图片分辨率" value={resolution} disabled={busy} onChange={event => onResolutionChange?.(event.target.value)} className="mt-2 min-h-10 w-full rounded border border-border-default bg-bg-primary px-2">{resolutionSpec.resolutions.map(tier => <option key={tier} value={tier}>{tier}{billingMode === 'platform' ? ` · ${imageCreditCost(imageModel, isFrameWorkflow ? 0 : 1, tier)} 积分 / 张` : ''}</option>)}</select></label>}
+        <ImageModelSelect model={imageModel} mjSettings={mjSettings} resolution={resolution} referenceCount={referenceCount} billingMode={billingMode} onModelChange={onImageModelChange} onOpenProvider={onOpenProvider} disabled={busy} />
+        {resolutionSpec?.resolutions?.length > 1 && !resolutionSpec.automaticResolution && <label className="mb-4 block text-xs text-text-secondary">分辨率<select aria-label="画布图片分辨率" value={resolution} disabled={busy} onChange={event => onResolutionChange?.(event.target.value)} className="mt-2 min-h-10 w-full rounded border border-border-default bg-bg-primary px-2">{resolutionSpec.resolutions.map(tier => <option key={tier} value={tier}>{tier}{billingMode === 'platform' ? ` · ${imageCreditCost(imageModel, referenceCount, tier)} 积分 / 张` : ''}</option>)}</select></label>}
         {editCapability.kind === "disabled" && <p role="alert" className="mb-3 text-xs leading-5 text-gold">当前模型未确认支持局部编辑，已禁用无限画布 AI 功能。切换模型可继续使用，画布内容已保留。</p>}
         <div className="grid grid-cols-2 rounded-md border border-border-subtle bg-bg-primary p-1" role="tablist">
           <button
@@ -151,7 +153,7 @@ export default function CanvasAiPanel({
 
         {isMidjourney(imageModel) && <fieldset className="mt-3 min-w-0" disabled={busy}>
           <MidjourneyControls model={imageModel} settings={mjSettings} onChange={onMjSettingsChange} billingMode={billingMode}
-            referenceCount={isFrameWorkflow ? 0 : selection.imageCount + Number(Boolean(selection.annotationCount))}/>
+            referenceCount={referenceCount}/>
         </fieldset>}
         {!isFrameWorkflow && <p className="mt-3 text-xs leading-5 text-text-muted" role="status">
           {editCapability.kind === "mask" ? "支持框选或画笔选区编辑；文字与箭头用于说明。模型会尽量保留选区外内容，无法保证像素完全不变。"
@@ -256,7 +258,7 @@ export default function CanvasAiPanel({
               {isFrameWorkflow ? "生成提示词" : "修改要求"}
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" maxLength={6000} disabled={busy || previewBusy}
+              <PromptAssistButton value={prompt} onApply={onPromptChange} purpose="image" freePrompt disabled={busy || previewBusy}
                 fieldLabel={isFrameWorkflow ? "画布图框生成提示词" : "画布标注重绘要求"}
                 onImage={isFrameWorkflow || editCapability.kind === "disabled" ? undefined : onWebImage}
                 imageDisabled={selection.imageCount + Number(Boolean(selection.annotationCount)) >= referenceLimit}/>
@@ -268,7 +270,6 @@ export default function CanvasAiPanel({
             value={prompt}
             onChange={(event) => onPromptChange(event.target.value)}
             rows={5}
-            maxLength={6000}
             placeholder={isFrameWorkflow ? "描述需要生成的完整画面" : "描述需要修改的区域与最终效果"}
             className="mt-2 w-full resize-y rounded-md border border-border-default bg-bg-primary px-3 py-3 text-base leading-6 text-text-primary placeholder:text-text-muted focus:border-accent/65"
           />
@@ -303,7 +304,7 @@ export default function CanvasAiPanel({
               {selection.imageCount > 1 && <p className="mt-2 text-[11px] leading-5 text-text-muted">主图始终是 @图1。切换主图后，请核对修改要求中的图片编号。</p>}
             </div>
           )}
-          <p className="mt-1 text-right text-xs tabular-nums text-text-muted">{prompt.length}/6000</p>
+          <p className="mt-1 text-right text-xs tabular-nums text-text-muted">{Array.from(prompt.trim()).length} 字符{Array.from(prompt.trim()).length > 6000 && " · 生成前可确认节选"}</p>
           {!isFrameWorkflow && selection.annotationTexts?.length > 0 && (
             <div className="mt-2 border-t border-border-subtle pt-2">
               <p className="text-xs font-medium text-mint">已识别的标注要求</p>
@@ -355,7 +356,7 @@ export default function CanvasAiPanel({
             className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-md bg-accent px-4 text-sm font-semibold text-white transition hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-45"
           >
             {busy ? <Loader2 size={17} className="animate-spin-soft" /> : <Sparkles size={17} />}
-            {busy ? "正在生成" : generateLabel}
+            {busy ? "正在生成" : generateLabel + (price && !referenceBlocked ? " · " + price : "")}
           </button>
         )}
       </div>

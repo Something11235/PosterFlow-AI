@@ -7,7 +7,7 @@ const base=()=>({...defaultWan30(),prompt:'镜头推进'});
 const ref=(kind,id,extra={})=>({id,kind,size:1024,width:240,height:240,duration_ms:1000,receipt:'proof-'+id,...extra});
 const ready=(reference,role)=>({id:reference.id,kind:reference.kind,state:'ready',reference,role});
 test('Wan uses its own parameters, exact half-credit quotes and model order',()=>{
- for(const [resolution,estimated,reserved] of [['480p','4','6'],['720p','7.5','12'],['1080p','15','23.5']]){
+ for(const [resolution,estimated,reserved] of [['480p','4','4.5'],['720p','7.5','8.5'],['1080p','15','16.5']]){
   const body=buildVideoParameters({...base(),resolution,audio:false,seed:0,generate_audio:true,return_last_frame:true});
   assert.equal(videoQuote(body).text,estimated);assert.equal(videoQuote(body).reservedText,reserved);
   assert.equal(body.audio,false);assert.equal(body.seed,0);assert.equal(Object.hasOwn(body,'generate_audio'),false);assert.equal(Object.hasOwn(body,'return_last_frame'),false);

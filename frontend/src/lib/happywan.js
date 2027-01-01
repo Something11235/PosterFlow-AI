@@ -91,7 +91,7 @@ export function happyWanQuote(values, refs = [], verified = true, rates) {
   const generatedSeconds = body.duration === -1 ? 45 : body.duration;
   const tier = body.resolution.toUpperCase();
   const estimate = videoCost(body.model, rates, {
-    tier, outputMs: generatedSeconds * 1000, referenceMs, wholeSeconds: true,
+    tier, outputMs: generatedSeconds * 1000, referenceMs, wholeSeconds: true, automatic: body.duration === -1,
     inputTier: body.model === HAPPYWAN_PRIME ? tier + '-input' : tier,
   });
   return { ...estimate, referenceSeconds: referenceMs / 1000, generatedSeconds, automatic: body.duration === -1 };

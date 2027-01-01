@@ -180,6 +180,17 @@ def public_book_file(post_id, kind, title, content, credit):
 
 
 def publication(raw):
+    # The label belongs to the post, never to a media source or exported file.
+    # Keep the original request fingerprint for unmarked publications.
+    if not isinstance(raw, dict) or type(raw.get('adult', False)) is not bool:
+        raise invalid('请选择有效的 R18 标记。')
+    item = publication_content({key: value for key, value in raw.items() if key != 'adult'})
+    if raw.get('adult'):
+        item['adult'] = True
+    return item
+
+
+def publication_content(raw):
     if isinstance(raw, dict) and raw.get('kind') == 'workflow':
         checked_object(raw, {'kind', 'title', 'description', 'content', 'request_id'})
         title = text_field(raw.get('title'), 120, '标题', required=True)
@@ -491,7 +502,7 @@ def create_community_blueprint(server):
         kind, scope, sort = request.args.get('kind'), request.args.get('scope','all'), request.args.get('sort','latest')
         if kind in ('all',''):
             kind = None
-        if kind and kind not in KINDS or scope not in {'all','mine','saved'} or sort not in {'latest','popular'}:
+        if kind and kind not in KINDS or scope not in {'all','mine','saved'} or sort not in {'latest','popular','adult'}:
             raise invalid('作品筛选条件无效。')
         who = viewer(required=scope!='all')
         offset, limit = pagination(24)
@@ -525,6 +536,8 @@ def create_community_blueprint(server):
                 kind = item['kind']
                 media_url = ''
                 document = {k: item.get(k) for k in ('attribution','content','prompt','model','parameters')}
+                if item.get('adult'):
+                    document['adult'] = True
                 with media_adapter().publishing(post_id, claim, stage):
                     if kind in sources.MEDIA:
                         media_url, source = sources.copy_source(server, media_adapter(), who, item, post_id)

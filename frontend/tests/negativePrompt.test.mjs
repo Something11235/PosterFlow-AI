@@ -25,7 +25,7 @@ test('the negative prompt is separate and only sent to the exact opted-in custom
 test('switching built-in models preserves the draft and sends negative_prompt only for Midjourney', () => {
   const draft = '车辆';
   for (const {value} of IMAGE_MODEL_OPTIONS) {
-    const midjourney = ['midjourney-v8.2', 'midjourney-niji-8'].includes(value);
+    const midjourney = ['midjourney-v9', 'midjourney-v8.2', 'midjourney-niji-8'].includes(value);
     for (const mode of ['own_key', 'platform']) {
       assert.deepEqual(negativePromptFields(value, mode, draft, {...custom, model:value}), midjourney ? {negative_prompt:draft} : {});
       assert.deepEqual(negativePromptFields(value, mode, '   ', {...custom, model:value}), {});

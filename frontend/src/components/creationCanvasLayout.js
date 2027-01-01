@@ -11,6 +11,15 @@ export const CANVAS_NODE_TYPES = {
   frame: { label: "尾帧", color: "#71ced2" },
 };
 
+// Map former defaults for display only. Never rewrite stored titles or user-named assets.
+export function canvasViewProject(project) {
+  const legacy = node => (node.type === "prompt" && node.title === "视频提示词")
+    || (node.type === "reference" && node.title === "参考图");
+  if (!project.nodes.some(legacy)) return project;
+  return { ...project, nodes: project.nodes.map(node => legacy(node)
+    ? { ...node, title: CANVAS_NODE_TYPES[node.type].label } : node) };
+}
+
 export function isCanvasAudioNode(node) {
   return node?.type === "audio" || node?.type === "tts";
 }
@@ -47,9 +56,9 @@ export function resizeCanvasNode(node, edge, dx, dy) {
   return box;
 }
 
-export function placeBeside(nodes, source, next) {
+export function placeBeside(nodes, source, next, side = "right") {
   const box = canvasNodeBox(next);
-  next.x = source.x + canvasNodeBox(source).width + 72;
+  next.x = side === "left" ? source.x - box.width - 72 : source.x + canvasNodeBox(source).width + 72;
   for (const other of nodes.map(canvasNodeBox).sort((a, b) => a.y - b.y)) {
     if (next.x < other.x + other.width && next.x + box.width > other.x &&
         next.y < other.y + other.height && next.y + box.height > other.y) {
@@ -57,6 +66,37 @@ export function placeBeside(nodes, source, next) {
     }
   }
   return next;
+}
+
+// Toolbar additions have no explicit drop point. Pick a nearby free spot,
+// including on narrow screens where only one column fits in the viewport.
+export function placeCanvasNode(nodes, node, view, width, height) {
+  const rects = nodes.map(canvasNodeBox);
+  const box = canvasNodeBox(node);
+  const {k} = view;
+  const left = (16 - view.x) / k, right = Math.max(left,(width-16-view.x)/k-box.width);
+  const top = (12 - view.y) / k, bottom = Math.max(top,(height-42-view.y)/k-box.height);
+  const distance = (n,start,end) => Math.max(0,start-n,n-end);
+  let best = Infinity, position;
+  function offer(x,y) {
+    x = Math.round(x); y = Math.round(y);
+    const cost = Math.hypot(x-box.x,y-box.y) + 5*Math.hypot(distance(x,left,right),distance(y,top,bottom));
+    if (cost >= best || rects.some(r => x < r.x+r.width+24 && x+box.width+24 > r.x &&
+      y < r.y+r.height+16 && y+box.height+16 > r.y)) return;
+    best = cost; position = {x,y};
+  }
+  offer(box.x,box.y);
+  for (const r of rects) {
+    for (const x of [r.x,box.x]) {
+      offer(x,r.y+r.height+32);
+      offer(x,r.y-box.height-32);
+    }
+    for (const y of [r.y,box.y]) {
+      offer(r.x+r.width+64,y);
+      offer(r.x-box.width-64,y);
+    }
+  }
+  return {...node,...position};
 }
 
 // Keep the new card under the pointer, including near the edge of a zoomed board.
@@ -109,9 +149,4 @@ export function connectionPath(start, end) {
   return `M ${start.x} ${start.y} C ${start.x + bend} ${start.y}, ${end.x - bend} ${end.y}, ${end.x} ${end.y}`;
 }
 
-export function needsFrameUpdate(project, node) {
-  if (node.type !== "frame" || (!node.assetId && !node.url)) return false;
-  const source = incomingNodes(project, node.id).find(n => n.type === "video");
-  return !source || source.run?.status !== "completed" || source.run.requestId !== node.sourceRequestId
-    || Boolean(node.sourceNodeId && source.id !== node.sourceNodeId);
-}
+export { needsFrameUpdate } from "../lib/creationCanvasFrames.js";

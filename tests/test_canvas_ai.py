@@ -202,6 +202,33 @@ class CanvasTextTests(unittest.TestCase):
             ("failed", "CANVAS_AI_RESULT_UNAVAILABLE"),
         )
 
+    def test_long_media_completion_stores_only_suffix_and_replays_without_second_charge(self):
+        self.content = json.dumps({"prompt": "逐渐淡出。"}, ensure_ascii=False)
+        source = "海" * 31999 + "🎬"
+        payload = dict(target="video", mode="complete", text=source, continuation_only=True)
+        messages, _ = ai.prepare("prompt", payload)
+        self.assertEqual(json.loads(messages[-1]["content"])["text"], source)
+        for _ in range(2):
+            response = self.post("prompt", **payload)
+            self.assertEqual(response.status_code, 200, response.json)
+            self.assertEqual(response.json["prompt"], "逐渐淡出。")
+        self.model.assert_called_once()
+        self.assertLessEqual(self.db.call_args_list[0].args[1]["p_input_bound"], 125000)
+
+    def test_overflow_and_invalid_continuation_rejected_before_reservation(self):
+        for fields in (
+            dict(target="video", mode="complete", text="文" * 32001, continuation_only=True),
+            dict(target="video", mode="polish", text="文" * 32000, context="文" * 32000),
+            dict(target="music", mode="complete", text="文", continuation_only=True),
+            dict(target="image", mode="polish", text="文", continuation_only=True),
+            dict(target="video", mode="complete", text="文", continuation_only=1),
+            dict(target="image", mode="polish", text="文", max_length=6001),
+        ):
+            response = self.post("prompt", **fields)
+            self.assertEqual((response.status_code, response.json["submission"]), (400, "not_submitted"))
+        self.db.assert_not_called()
+        self.model.assert_not_called()
+
     def test_reject_inputs_cross_origin_missing_key_before_reserving(self):
         for request in (
             ("prompt", {"mode": "polish", "text": "", "target": "image"}),

@@ -1,0 +1,14 @@
+.pa-reference-order { display:grid; gap:5px; color:var(--pf-ink); font-size:13px; }
+.pa-reference-order > div {
+  display:grid; grid-template-columns:3em minmax(0,1fr) 36px 36px; gap:6px; align-items:center;
+  background:var(--pa-tint); border-radius:9px; padding:5px 6px 5px 11px;
+}
+.pa-reference-order strong { color:var(--pf-blue); font-size:12px; }
+.pa-reference-order span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.pa-service .pa-reference-order button:not([type=checkbox]) {
+  display:grid; place-items:center; padding:0; height:34px; min-height:34px; width:36px;
+}
+.pa-reference-order button:disabled { opacity:.35; }
+@media(max-width:600px) {
+  .pa-reference-order > div { grid-template-columns:2.7em minmax(0,1fr) 36px 36px; gap:4px; }
+}

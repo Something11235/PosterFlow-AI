@@ -15,7 +15,7 @@ run(async b=>{
  const service=btn("对话服务配置",p.locator(".pa-top")),tasks=btn("我的任务")
  assert.equal(await p.locator(".pa-workspace .pf-service-button").count(),1)
  assert.equal(await service.getAttribute("title"),"平台对话服务 · 对话服务配置")
- assert.equal(await service.locator("span").isVisible(),width>=380)
+ assert.equal(await service.locator("span").isVisible(),width>460)
  const [badge,task,title]=await Promise.all([service,tasks,p.locator(".pa-top strong")].map(el=>el.boundingBox()))
  assert(badge.x+badge.width<=task.x && task.x+task.width<=width)
  assert(Math.abs(badge.y+badge.height/2-title.y-title.height/2)<3)
@@ -31,23 +31,31 @@ run(async b=>{
  await tasks.click()
  await service.waitFor()
  assert.equal(await p.locator("#pa-goal").inputValue(),"保留草稿")
- await p.getByLabel('添加任务附件').setInputFiles(__dirname+'/samples/six.png')
- await btn("移除 six.png").waitFor()
+ await p.getByLabel('添加任务附件').setInputFiles(__dirname+'/samples/product.png')
+ await btn("移除 product.png").waitFor()
  const field=p.locator('#pa-goal'),samples=p.locator('.pa-samples button')
  const checkClean=async()=>{
    assert.equal(await p.locator('.pa-compose [data-preset],.pa-compose .pf-cinema-fill').count(),0)
    assert.equal(await p.getByRole('button',{name:/试试电影级宣传片|撤销填充|重做填充/}).count(),0)
-   assert.deepEqual(await samples.allTextContents(),['宣传片','产品提案','互动作品'])
+   assert.deepEqual(await samples.allTextContents(),['海岸短片','宣传片','产品提案','互动作品'])
  }
  await checkClean()
  const before=t.requests.length
  await field.fill('通勤耳机🌿')
  assert.equal(await p.locator('.pa-goal-count').innerText(),'5 字符')
- for(const [label,match] of [['宣传片',/横版与竖版/],['产品提案',/五页 PPT/],['互动作品',/小游戏/]]){
+ for(const [label,match] of [['海岸短片',/^帮我搭个画布，做一条 15 秒的竖屏海岸短片，3 镜，先拍潮汐，再拍礁石，最后海鸟飞远。视频用 Seedance 2\.6，1080p$/],['宣传片',/横版与竖版/],['产品提案',/五页 PPT/],['互动作品',/小游戏/]]){
    await btn(label,p.locator('.pa-samples')).click()
    assert.match(await field.inputValue(),match)
+   if(label==='海岸短片'){
+     assert(await btn("搭建画布").isEnabled())
+     assert.match(await p.locator("#pa-chat-cost").innerText(),/只搭建画布.*不生成视频.*不扣费.*确认生成/)
+     assert.equal(await btn("按要求搭建画布").count(),1)
+     assert.doesNotMatch(await p.locator(".pa-samples").innerText(),/扣费|自动发送/)
+     await snap("coast-preset")
+   }
+   if(label!=="海岸短片")assert.match(await p.locator("#pa-chat-cost").innerText(),/Token/)
    assert(await field.evaluate(e=>e===document.activeElement))
-   assert(await btn('移除 six.png').isVisible())
+   assert(await btn('移除 product.png').isVisible())
    await checkClean()
  }
  await p.waitForTimeout(350)
@@ -55,7 +63,7 @@ run(async b=>{
  assert.deepEqual(posts,[])
  // A saved draft may still contain the old quick-fill text.
  await field.fill(text)
- await btn("移除 six.png").click();await btn("查看方案").click()
+ await btn("移除 product.png").click();await btn("查看方案").click()
  await btn("使用示例耳机").click();await btn('查看方案').click()
  await btn('确认执行').waitFor();await snap('18-sample')
  await p.locator('[data-tool=story] summary').click();await btn("锁定").first().click();await btn("解锁").first().waitFor()

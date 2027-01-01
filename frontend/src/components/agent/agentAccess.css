@@ -1,0 +1,34 @@
+.pa-access{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:10px;margin:14px 0 6px;min-width:0}
+.pa-access-limit{min-width:0;font-size:13px}
+.pa-access-limit summary{display:flex;align-items:center;justify-content:flex-end;gap:7px;color:var(--pf-mute);list-style:none;cursor:pointer;min-height:39px}
+.pa-access-limit summary::-webkit-details-marker{display:none}
+.pa-access-limit[open] summary svg:last-child{transform:rotate(180deg)}
+.pa-access-limit>div{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:var(--pa-tint);border:1px solid var(--pf-edge)}
+.pa-access-limit label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pa-workspace .pa-access-limit input{width:110px;padding:7px 10px;font-variant-numeric:tabular-nums}
+.pa-access-limit small{flex-basis:100%;line-height:1.6}
+@media(max-width:640px){
+  .pa-access{grid-template-columns:1fr;gap:4px}
+  .pa-access-limit summary,.pa-access-limit>div{justify-content:flex-start}
+}
+
+.pa-agent-input .pa-tray .pa-permission-help {width:100%;margin:0;max-height:none;overflow:visible}
+.pa-agent-input .pa-permission-help summary {
+  display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;
+  padding:5px 10px;font-size:13px;line-height:1.5;text-align:left;color:var(--pf-mute);
+}
+.pa-permission-help summary::-webkit-details-marker {display:none}
+.pa-permission-help summary span {text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.pa-permission-help:not([open]) summary span:last-child,.pa-permission-help[open] summary span:first-child {display:none}
+.pa-agent-input .pa-permission-help p {padding:3px 10px 8px;color:var(--pf-mute);font-size:13px;line-height:1.6}
+.pa-agent-input .pa-tray[data-tray=permissions] .pa-tray-body>button {
+  justify-content:space-between;padding:9px 10px;font-size:15px;line-height:1.4;
+  text-align:left;white-space:normal;gap:6px;
+}
+.pa-agent-input .pa-tray[data-tray=permissions] .pa-tray-body>button span {white-space:normal;min-width:0}
+.pa-agent-input .pa-tray[data-tray=permissions] .pa-tray-body>button small {
+  display:block;text-align:left;font-size:13px;line-height:1.5;margin:2px 0 0;
+}
+.pa-agent-input .pa-tray[data-tray=permissions] button.pa-access-full {color:#ffb17e}
+:root[data-theme=light] .pa-agent-input .pa-tray[data-tray=permissions] button.pa-access-full {color:#ad400d}
+.pa-agent-input .pa-tray[data-tray=permissions] button.pa-access-full small {color:inherit}

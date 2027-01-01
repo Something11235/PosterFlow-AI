@@ -6,6 +6,7 @@ import {uploadMusicReference,buildAudioOperationParameters} from "../musicRefere
 import {boundedFiles,creativePrompt,dispatchHeaders,pauseForQuery,withinLimit} from "./serviceCommon.js";
 import {chosenVoice} from "./voices.js";
 import {toolFor} from "./catalog.js";
+import {filmNarration} from "./filmPrompts.js";
 
 async function readMedia(entries,signal){
   const files=[];
@@ -48,6 +49,11 @@ async function submitMusic(ctx,options,connection){
 }
 async function submitAudio(ctx,options,connection){
   const {step,signal}=ctx;
+  const script=["speech","voice","personalVoice"].includes(step.tool);
+  let prompt;
+  if(script&&(step.params.filmCount!=null||step.params.filmShot!=null))prompt=await filmNarration(ctx);
+  else if(script)prompt=step.params.prompt?.trim()||step.note.trim()||(await ctx.readText()).trim()||"";
+  else prompt=creativePrompt(ctx);
   const config=await seedAudioApi("/config",{signal});
   const mode=({speech:"tts",voice:"text",personalVoice:"reference",photoSound:"reference",soundReference:"reference",dub:"dubbing",sound:"reference",separate:"separate"})[step.tool];
   if(!connection&&!(mode==="tts"?config.tts_configured:config.platform_configured))
@@ -68,8 +74,6 @@ async function submitAudio(ctx,options,connection){
     for(const f of files)refs.push(await uploadSeedAudioReference(f,{...options,config,kind:input}));
     if(subtitles[0])refs.push(await uploadSeedAudioReference(subtitles[0],{...options,config,kind:"subtitle"}));
   }
-  const script=personal||["tts","text"].includes(mode);
-  const prompt=script?(step.params.prompt?.trim()||step.note.trim()||(await ctx.readText()).trim()||""):creativePrompt(ctx);
   const values={...defaultSeedAudio(mode,step.model),prompt,...personal&&{voices:[selected]},
     ...mode==="tts"&&{voice_id:step.params.voice,speed:step.params.speed||1},
     ...mode==="dubbing"&&{target_language:step.params.language||"zh",include:["video_url","subtitles.srt"]}};

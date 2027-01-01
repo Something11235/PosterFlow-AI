@@ -10,7 +10,7 @@ const ready=(ref,role)=>({id:ref.id,kind:ref.kind,state:'ready',reference:ref,ro
 
 test('H3 has independent parameters, exact pricing, named model position and preserved history',()=>{
   const base={...defaultMinimaxH3(),prompt:'镜头推进'};
-  for(const [resolution,estimated,reserved] of [['768p','6.5','10.5'],['2k','10.5','16.5']]){
+  for(const [resolution,estimated,reserved] of [['768p','6.5','8'],['2k','10.5','13']]){
     const values={...base,resolution,seed:1,generate_audio:false,return_last_frame:true,web_search:true,apiKey:'SENTINEL'};
     const body=buildVideoParameters(values);assert.deepEqual(Object.keys(body).sort(),['model','prompt','duration','resolution','size','watermark','nsfw_check'].sort());
     assert.equal(videoQuote(values).text,estimated);assert.equal(videoQuote(values).reservedText,reserved);

@@ -160,7 +160,7 @@ export default function StoryboardFrames({project,owner,active,context,onEdit,on
         <select aria-label="预览模型" value={model} disabled={fixed} onChange={e=>setModel(e.target.value)}>
           <option value="">{target?"沿用本镜模型":"当前生图模型"}</option>{options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
-        <input value={note} maxLength={1200} disabled={fixed} onChange={e=>setNote(e.target.value)} placeholder="补充构图或修改要求" aria-label="补充预览要求"/>
+        <input value={note} disabled={fixed} onChange={e=>setNote(e.target.value)} placeholder="补充构图或修改要求" aria-label="补充预览要求"/>
         {!review&&<button onClick={()=>setReview(plan())} disabled={busy}>查看本次报价</button>}
       </div>
       {review&&<div className="pf-callout">

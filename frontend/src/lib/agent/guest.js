@@ -1,6 +1,7 @@
 import {agentTask,addInput,readInput} from "./store.js";
 import {digest} from "../motion/store.js";
 import {assertGraph,toolFor} from "./catalog.js";
+import {requestedModel} from "./modelIntent.js";
 import {createStep} from "./plan.js";
 
 const key="posterflow.agent.login-intent";
@@ -35,6 +36,12 @@ export async function copyGuestPlan(owner,intent){
     const params={...s.params};
     for(const key of ["bridgeId","previous","origin","rights","voice","voiceGrant","voicePage","settings","version","speaker","authorization"])delete params[key];
     const next=createStep(s.tool,params,s.deps.map(id=>mapping.get(id)),s.refs.map(id=>mapping.get(id)),s.reason);
+    // Restore only a public name explicitly present in the goal, with no
+    // provider configuration, spending limit or permission from the guest.
+    if(params.requestedModel){
+      const choice=requestedModel(prev.goal,toolFor(s.tool).runner,params.filmShot,params.filmCount);
+      if(choice?.model===params.requestedModel)next.model=choice.model;
+    }
     mapping.set(s.id,next.id);
     return {...next,note:s.note,locked:s.locked&&toolFor(s.tool).local};
   });

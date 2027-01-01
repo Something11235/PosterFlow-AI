@@ -6,6 +6,8 @@ import {midjourneyFields} from "./midjourney.js";
 import {saveRecord} from "./creativeStore.js";
 
 const schema="posterflow-recipe-1";
+// File parsing has its own byte budget. A local draft is never an API request.
+export const RECIPE_FILE_BYTES = 2 * 1024 * 1024;
 
 // Rebuild portable content from a small list of creative fields. A private
 // material becomes a numbered slot, even if the destination has matching IDs.
@@ -18,20 +20,30 @@ const id=value=>typeof value==="string" && /^[\w.-]{1,130}$/.test(value)&&!/^sk-
 export function recipeData(form,title,{portable=false}={}){
   const files=form.referenceFiles;
   const refs=files?files.map(f=>fileLink(f)||{}):form.refs;
-  if(!Array.isArray(refs)||refs.length>32||!form.prompt?.trim()||form.prompt.length>6000||!title?.trim()||
+  if(!Array.isArray(refs)||refs.length>32||typeof form.prompt!=="string"||!form.prompt.trim()||!title?.trim()||
     !id(form.model)||!["platform","own_key"].includes(form.billingMode))throw new Error("请检查配方名称、提示词、参考素材及模型。");
   const params=midjourneyFields(form.model,form.mjSettings,refs.length);
   if(params.mj_sref&&!/^[\d\s-]{1,300}$/.test(params.mj_sref)){delete params.mj_sref;delete params.mj_sw;}
   const customSize={width:String(Number(form.customSize?.width || 1024)),height:String(Number(form.customSize?.height || 1024))};
   return {format:schema,title:publicText(title.trim(),60),model:form.model,billingMode:form.billingMode,
-    prompt:publicText(form.prompt),negativePrompt:publicText(form.negativePrompt),
+    prompt:publicText(form.prompt,Infinity),negativePrompt:publicText(form.negativePrompt,Infinity),
     size:id(form.size),customSize,resolution:id(form.resolution)||"1K",outputFormat:id(form.outputFormat)||"png",
     count:Number.isInteger(form.count)?form.count:1,mjSettings:params,
     refs:refs.map((r,i)=>portable||!id(r?.id)||!id(r?.version)?{slot:i+1}:
       {slot:i+1,id:r.id,version:r.version,number:Number(r.number),hash:id(r.hash),title:publicText(r.title,64)})};
 }
+function checkRecipeFile(text) {
+  if (typeof text !== "string" || text.length > RECIPE_FILE_BYTES || new TextEncoder().encode(text).length > RECIPE_FILE_BYTES) {
+    throw new Error("配方文件超过 2 MB，请缩小文件后重试。本机原稿未更改。");
+  }
+}
+export function exportRecipe(row) {
+  const text = JSON.stringify(recipeData(row,row.title,{portable:true}),null,2);
+  checkRecipeFile(text);
+  return text;
+}
 export function importRecipe(text){
-  if(text.length>120000)throw new Error("配方文件太大。");
+  checkRecipeFile(text);
   const value=JSON.parse(text);
   if(value?.format!==schema)throw new Error("请选择新版配方。旧版请从预设库导入。");
   return recipeData({...value,referenceFiles:undefined},value.title,{portable:true});

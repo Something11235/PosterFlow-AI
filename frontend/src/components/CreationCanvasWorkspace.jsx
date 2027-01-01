@@ -1,3 +1,5 @@
+import SectionTopbar from "./studio/SectionTopbar";
+import { reviewPromptCopies } from "./reviewPromptCopies.js";
 import TutorialButton from "./tutorials/TutorialButton.jsx";
 import CanvasProjectDialog from "./CanvasProjectDialog";
 import {forgetRecentProject,useRecentProject} from "../lib/recentCreations.js";
@@ -6,13 +8,14 @@ import { lazy, Suspense, useCallback, useContext, useEffect, useLayoutEffect, us
 import { Archive, BookOpen, Check, ChevronDown, Clapperboard, Film, Folder, FolderOpen, Layers, LoaderCircle, PanelsTopLeft, Workflow, Sparkles, X } from "lucide-react";
 import {
   cancelPreparingCanvasRun, claimCanvasRun, connectCanvasNodes, createCanvasProject, deleteCanvasProject, extractCanvasTailFrame, finishCanvasRun,
-  getCanvasAsset, listCanvasProjects, loadCanvasProject, openOrCreateCanvasProject, putCanvasAsset,
+  getCanvasAsset, listCanvasProjects, loadCanvasProject, openOrCreateCanvasProject,
   markCanvasRunDispatched, rememberGuestCanvasForLogin, resumeGuestCanvasAfterLogin, CANVAS_LOGIN_READY,
   setLastCanvasProject, storeCanvasOutput, updateCanvasProject,
 } from "../lib/creationCanvasProject";
 import {
   canvasEffectiveControls, canvasGenerationQuoteDetails, canvasGenerationSettings, canvasModelCapabilities, canvasModelOptions, canvasVideoProgress, queryCanvasGeneration, submitCanvasGeneration, validateCanvasInputs,
 } from "../lib/creationCanvasGeneration";
+import { frameInput, framesToPrepare, saveFrame, setCanvasReference } from "../lib/creationCanvasFrames.js";
 import { canvasAudioOutput, canvasInputInfo, prepareCanvasReference, readCanvasReference, readCanvasVideoDuration } from "../lib/creationCanvasMedia";
 import { canvasDownloadName, canvasNodeDownloads, readCanvasDownload } from "../lib/creationCanvasDownloads";
 import { canvasAudioInputs, queryCanvasAudio, submitCanvasAudio } from "../lib/creationCanvasAudio";
@@ -24,17 +27,19 @@ import { recordModelUse } from "../lib/modelChoices.js";
 import { canvasTaskRows, claimCanvasPolling } from "../lib/localCenter";
 import { pausedModelMessage, useModelBadges } from "../lib/modelBadges";
 import CreationCanvasGraph from "./CreationCanvasGraph";
+import { editReferenceOrder } from "../lib/canvasReferenceOrder.js";
 import CreationCanvasAudio from "./CreationCanvasAudio";
 import CreationCanvasTour from "./CreationCanvasTour";
 import useCanvasGuide, { graphGuide, storyboardGuide } from "./useCanvasGuide";
 import CreationCanvasExport from "./CreationCanvasExport";
+const CanvasAgentReview=lazy(()=>import("./CanvasAgentReview.jsx"));
 const CanvasAssistant=lazy(()=>import("./CanvasAssistant.jsx"));
 import CreationCanvasStoryboard from "./CreationCanvasStoryboard";
 import CanvasPromptWriter from "./CanvasPromptWriter";
 import useCanvasTextAssistant from "./useCanvasTextAssistant";
-import { canvasNodePrompt, storyboardItemSignature, storyboardPlan } from "../lib/creationCanvasStoryboard";
+import { canvasNodePrompt, canvasPromptMeter, storyboardItemSignature, storyboardPlan } from "../lib/creationCanvasStoryboard";
 import { SHORT_FILM, shortFilmProject } from "../lib/canvasShortFilm.js";
-import { incomingNodes, initialCanvasFields, isCanvasAudioNode, moveCanvasNode, needsFrameUpdate, newCanvasNode, placeBeside } from "./creationCanvasLayout";
+import { canvasViewProject, incomingNodes, initialCanvasFields, isCanvasAudioNode, moveCanvasNode, needsFrameUpdate, newCanvasNode, placeBeside } from "./creationCanvasLayout";
 import { appendFilmSources, getCanvasFilm, storyboardFilmSources } from "../lib/canvasFilm";
 import { prepareFilmSource, savePreparedFilmMedia } from "../lib/canvasFilmMedia";
 import "./creationCanvas.css";
@@ -43,6 +48,22 @@ import "./creationCanvasStudio.css";
 const CreationCanvasFilm=lazy(()=>import("./CreationCanvasFilm"));
 const CreationCanvasProjectLibrary=lazy(()=>import("./CreationCanvasProjectLibrary"));
 const CreationCanvasTemplates = lazy(() => import("./CreationCanvasTemplates"));
+
+function SwitchFrameSource({change, cancel, accept}) {
+  const dialog = useRef(null);
+  useLayoutEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return <dialog ref={dialog} className="cc-dialog cc-project-dialog" aria-labelledby="cc-switch-title"
+    aria-describedby="cc-switch-body" onCancel={event => { event.preventDefault(); cancel(); }}>
+    <h2 id="cc-switch-title">切换尾帧来源？</h2>
+    <p id="cc-switch-body" className="cc-switch-source">此尾帧已连接「{change.previous}」。切换到「{change.name}」后，后续节点会改用新视频的尾帧。原视频会保留。</p>
+    <footer><button type="button" autoFocus onClick={cancel}>取消</button>
+      <button type="button" className="cc-primary" onClick={accept}>切换来源</button></footer>
+  </dialog>;
+}
 
 function replaceNode(project, id, patch) {
   return { ...project, nodes: project.nodes.map(node => node.id === id ? { ...node, ...patch } : node) };
@@ -83,6 +104,7 @@ export default function CreationCanvasWorkspace({
   const [uploads, setUploads] = useState({});
   const taskCenter = useContext(TaskCenterContext);
   const [picker, setPicker] = useState(null);
+  const [sourceChange, setSourceChange] = useState(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [assistant,setAssistant]=useState("");
@@ -121,7 +143,7 @@ export default function CreationCanvasWorkspace({
     if (!alive.current || !next) return;
     if (projectRef.current?.id !== next.id) setCanvasVideoJobs({});
     projectRef.current = next;
-    setProject(next);
+    setProject(canvasViewProject(next));
   }, []);
 
   const receive = useCallback(next => {
@@ -165,6 +187,54 @@ export default function CreationCanvasWorkspace({
   const textAI = useCanvasTextAssistant({ owner, project, projectRef, contextRef, queuedWrites, receive, report, refresh: balanceRef,
     login: () => { if (owner === "guest" && project) rememberGuestCanvasForLogin(project.id); onOpenAccount?.(); } });
 
+  const frameJobs = useRef(new Map());
+  const [extracting, setExtracting] = useState({});
+  const extractFrame = useCallback(async (nodeId, current = projectRef.current) => {
+    if (!current || !alive.current || projectRef.current?.id !== current.id) return;
+    let input;
+    try { input = frameInput(current, nodeId); }
+    catch (error) { report(error); return; }
+    const key = [current.id,input.id,input.assetId,input.run?.requestId].join(":");
+    const jobs = frameJobs.current;
+    if (jobs.get(nodeId) === key) return;
+    jobs.set(nodeId, key);
+    setExtracting(prev => ({...prev,[nodeId]:true}));
+    try {
+      const local = input.type === "reference";
+      const source = local ? input : input.run;
+      const assetId = local ? null : source.lastFrameAssetId;
+      const url = local ? "" : localBlobUrl(source.lastFrameUrl);
+      let frame = null;
+      if (!assetId) {
+        if (url) frame = await remoteBlob(url, "image/");
+        if (!frame) {
+          let video = source.assetId && await getCanvasAsset(owner, current.id, source.assetId);
+          if (!video && !local) video = await remoteBlob(source.url, "video/");
+          if (video) {
+            try { frame = await extractCanvasTailFrame(video); }
+            catch (error) { if (!url) throw error; }
+          }
+        }
+        if (!frame && !url) throw new Error(local ? "未找到参考视频，请重新选择视频文件。" : "视频资源未能读取，请查询原任务取回视频后再试。");
+      }
+      if (jobs.get(nodeId) !== key || !alive.current) return;
+      await edit((p, [added]) => saveFrame(p, nodeId, input, added || assetId || null, url),
+        frame ? [frame] : [], current.id);
+    } catch (error) {
+      if (jobs.get(nodeId) === key && projectRef.current?.id === current.id) report(error);
+    } finally {
+      if (jobs.get(nodeId) === key) {
+        jobs.delete(nodeId);
+        if (alive.current) setExtracting(prev => { const next = {...prev}; delete next[nodeId]; return next; });
+      }
+    }
+  }, [owner, edit, report]);
+
+  const prepareFrames = useCallback(async (saved, id, options) => {
+    if (!saved) return;
+    for (const frame of framesToPrepare(saved, id, options)) await extractFrame(frame.id, saved);
+  }, [extractFrame]);
+
   const commitResult = useCallback(async (projectId, nodeId, requestId, result) => {
     const patch = { status: result.status, message: result.message || "" };
     if (result.status === "completed" && result.blob?.size) patch.blob = result.blob;
@@ -181,6 +251,10 @@ export default function CreationCanvasWorkspace({
     receive(saved);
     const completedNode = saved.nodes.find(n => n.id === nodeId && n.run?.requestId === requestId && n.run.status === "completed");
     if (completedNode) archiveNode(saved, completedNode);
+    if (completedNode?.type === "video") {
+      const frames = prepareFrames(saved, nodeId, {consumersOnly:true});
+      if (saved.agentDraft?.videoIds.includes(nodeId)) await frames;
+    }
     if (isCanvasAudioNode(completedNode)) {
       // Commit the receipt first so a CORS or storage failure cannot discard a delivered track.
       void (async () => {
@@ -203,7 +277,7 @@ export default function CreationCanvasWorkspace({
     if (result.status !== "pending" && alive.current && balanceRef.current) {
       Promise.resolve().then(() => balanceRef.current?.()).catch(() => {});
     }
-  }, [owner, receive, archiveNode]);
+  }, [owner, receive, archiveNode, prepareFrames]);
 
   // Keep provider updates out of project saves. Only VideoProgress owns the clock.
   const showVideoStatus = useCallback((projectId, requestId, snapshot) => {
@@ -284,6 +358,7 @@ export default function CreationCanvasWorkspace({
       if (!pendingRun && !options.some(option => option.value === settings.model)) {
         throw new Error("当前服务配置无法使用此模型，请重新选择。");
       }
+      if (!pendingRun) result.promptInfo = canvasPromptMeter(node.type, settings.model, canvasNodePrompt(source, node.id));
       const pause = !pendingRun && pausedModelMessage(settings.model, settings.billingMode, context.modelHealth);
       if (pause) throw new Error(pause);
       validateCanvasInputs({ ...settings, kind: node.type }, info);
@@ -329,7 +404,8 @@ export default function CreationCanvasWorkspace({
     return next;
   }
 
-  async function runNode(nodeId, expectedRequestId, displayed) {
+  async function runNode(nodeId, expectedRequestId, displayed, reviewed = null, batch = null) {
+    if (!batch && batchRunning.current === "agent") { setNotice("请先暂停 Agent 的后续步骤，再单独生成。"); return; }
     const source = projectRef.current;
     const marker = source.id + ":" + nodeId;
     if (activeRuns.current.has(marker)) return;
@@ -351,6 +427,17 @@ export default function CreationCanvasWorkspace({
         receive(current); setNotice("节点参数或报价已变化，请核对后再生成。"); return;
       }
       if (!canvasModelOptions(node.type, context).some(option => option.value === settings.model)) throw new Error("请先为此节点选择可用模型。");
+      const original = canvasNodePrompt(current, nodeId);
+      let prompt = original;
+      if (latestQuote.promptInfo?.extra && !latestQuote.needsDuration) {
+        const copies = reviewed ?? await reviewPromptCopies([{
+          key: nodeId, label: node.title || (node.type === "video" ? "视频提示词" : "分镜图提示词"),
+          value: original, limit: latestQuote.promptInfo.limit,
+        }]);
+        if (!copies || !alive.current || projectRef.current?.id !== current.id) return;
+        prompt = copies[nodeId];
+        if (!prompt || canvasPromptMeter(node.type, settings.model, prompt).extra) throw new Error("请重新核对要发送的提示词。");
+      }
       if (!latestQuote.needsDuration && settings.billingMode === "platform" && !context.authenticated) {
         if (owner === "guest") rememberGuestCanvasForLogin(current.id);
         setNotice("登录后即可继续这个项目并使用平台积分。");
@@ -358,7 +445,6 @@ export default function CreationCanvasWorkspace({
         return;
       }
       const inputs = incomingNodes(current, nodeId);
-      const prompt = canvasNodePrompt(current, nodeId);
       const media = inputs.filter(n => n.type !== "prompt");
       if (!prompt && (node.type === "image" || !media.length && !settings.params.link_url)) throw new Error("先连接并填写提示词，再运行这个节点。");
       const references = [];
@@ -384,15 +470,19 @@ export default function CreationCanvasWorkspace({
         });
         receive(refreshed); setNotice("素材时长已读取，请核对报价后生成。"); return;
       }
-      const claim = await claimCanvasRun(owner, current.id, node.id, expectedRequestId, {...settings, prompt}, node.model ?? null, node.params ?? {}, current.revision);
+      if(batch&&!batch.active())return;
+      const claim = await claimCanvasRun(owner, current.id, node.id, expectedRequestId, {...settings, prompt,
+        ...batch&&{canvasReserved:displayed.reservedCredits}}, node.model ?? null, node.params ?? {}, current.revision);
       receive(claim.project);
       if (!claim.acquired) { setNotice(claim.modelChanged ? "项目已变化，请核对节点参数和报价后再生成。" : "当前任务已保留，正在读取原任务。"); return; }
       requestId = claim.requestId;
+      if(batch)batch.requestId=requestId;
       activeRuns.current.add(requestId);
       const result = await submitCanvasGeneration({ ...settings, kind: node.type, requestId, prompt, references, context, expectedCredits: displayed.credits, expectedReservedCredits: displayed.reservedCredits,
         onUploadProgress: progress => { if (alive.current) setUploads(prev => ({ ...prev, [marker]: progress.stage === "complete" ? null : progress })); },
         beforeDispatch: async () => {
-          receive(await markCanvasRunDispatched(owner, current.id, node.id, requestId));
+          if(batch&&!batch.active())throw new Error("已暂停，未提交此节点。");
+          receive(await markCanvasRunDispatched(owner, current.id, node.id, requestId, batch && (row=>batch.verify(row,claim.project.revision))));
           recordModelUse(owner, settings.billingMode, settings.model);
         },
       });
@@ -410,6 +500,45 @@ export default function CreationCanvasWorkspace({
         return next;
       });
     }
+  }
+
+  async function generateAgentPlan(plan,signal,progress) {
+    if(batchRunning.current)throw new Error("请先等待当前批次结束。");
+    const projectId=project.id,draftId=project.agentDraft.id;
+    const active=()=>alive.current&&!signal.aborted&&projectRef.current?.id===projectId&&projectRef.current?.agentDraft?.id===draftId;
+    batchRunning.current="agent";
+    try{
+      const {runCanvasBatch,reviewCanvasBatch}=await import("../lib/agent/canvasRun.js");
+      const fields=plan.remaining.filter(i=>i.promptInfo.extra).map(item=>({
+        key:item.id,label:item.title,value:item.prompt,limit:item.promptInfo.limit,
+      }));
+      const copies=fields.length?await reviewPromptCopies(fields):{};
+      if(!copies||!active())return;
+      const read=async()=>{
+        await queuedWrites.current;
+        const row=await loadCanvasProject(owner,projectId);
+        if(!row)throw new Error("画布项目已移除，未继续生成。");
+        receive(row);
+        return {project:row,context:contextRef.current};
+      };
+      const count=await runCanvasBatch(plan,{
+        active,read,progress,
+        wait:()=>new Promise(resolve=>setTimeout(resolve,1800)),
+        extract:async item=>{
+          const {project:source}=await read();
+          if(active())await extractFrame(item.id,source);
+        },
+        submit:async item=>{
+          const batch={active,verify(row,revision){
+            if(!active()||row.revision!==revision||reviewCanvasBatch(row,contextRef.current).definition!==plan.definition)
+              throw new Error("提交前发现条件有变化，已停止。请重新核对画布。");
+          }};
+          await runNode(item.id,item.requestId,item.quote,copies,batch);
+          return batch.requestId;
+        },
+      });
+      if(active())setNotice("已完成 "+count+" 项生成。可以进入分镜工作台，选中视频加入成片。");
+    }finally{batchRunning.current=false;}
   }
 
   async function generateShots({ kind, shotIds, plan, purpose }) {
@@ -430,9 +559,23 @@ export default function CreationCanvasWorkspace({
       }))) {
         receive(latest); throw new Error("镜头状态已更新，请重新核对生成清单。");
       }
+      // Review every overlong shot before the first billable task. Each node
+      // subsequently checks inputSignature against the same unmodified draft.
+      const fields = checked.items.filter(item => item.promptInfo?.extra).map(item => ({
+        key: item.nodeId, label: item.title || "镜头提示词",
+        value: canvasNodePrompt(latest, item.nodeId), limit: item.promptInfo.limit,
+      }));
+      const copies = fields.length ? await reviewPromptCopies(fields) : {};
+      if (!copies) return;
+      if (fields.length) {
+        const refreshed = await loadCanvasProject(owner, projectId);
+        if (storyboardPlan(refreshed, shotIds, kind, contextRef.current).signature !== checked.signature) {
+          receive(refreshed); throw new Error("提示词或报价已变化，请重新核对生成清单。");
+        }
+      }
       for (const item of checked.items) {
         if (!alive.current || projectRef.current?.id !== projectId) break;
-        const state = await runNode(item.nodeId, item.requestId, item.quote);
+        const state = await runNode(item.nodeId, item.requestId, item.quote, copies);
         if (!state || (state === "failed" && purpose !== "stage")) break;
       }
     } catch (error) { report(error); }
@@ -444,48 +587,57 @@ export default function CreationCanvasWorkspace({
     const current = projectRef.current;
     try {
       const metadata = await prepareCanvasReference(file);
-      const assetId = await putCanvasAsset(owner, current.id, file);
-      receive(await updateCanvasProject(owner, current.id, p => replaceNode(p, id, { assetId, duration_ms: undefined, ...metadata })));
+      const saved = await edit((p, [assetId]) => setCanvasReference(p, id, metadata, assetId), [file], current.id);
+      if (metadata.assetKind === "video") await prepareFrames(saved, id);
     } catch (error) {
       if (propagateError) throw error;
       report(error);
     }
   }
 
-  async function extractFrame(nodeId) {
+  async function wireNodes(from, to, approved) {
     const current = projectRef.current;
-    const lock = current.id + ":frame:" + nodeId;
-    if (activeRuns.current.has(lock)) return;
-    activeRuns.current.add(lock);
-    try {
-      const input = incomingNodes(current, nodeId).find(n => n.type === "video");
-      if (!input || input.run?.status !== "completed") throw new Error("先连接一个已完成的视频节点。");
-      let assetId = input.run?.lastFrameAssetId;
-      const url = localBlobUrl(input.run?.lastFrameUrl);
-      if (!assetId) {
-        let frame = await remoteBlob(url, "image/");
-        if (!frame) {
-          const video = (input.run.assetId && await getCanvasAsset(owner, current.id, input.run.assetId)) || await remoteBlob(input.run.url, "video/");
-          if (video) {
-            try { frame = await extractCanvasTailFrame(video); }
-            catch (error) { if (!url) throw error; }
-          }
-        }
-        if (frame) assetId = await putCanvasAsset(owner, current.id, frame);
+    const occupied = current.nodes.some(n => n.id === to && n.type === "frame") &&
+      current.edges.find(edge => edge.to === to && edge.from !== from);
+    const source = current.nodes.find(n => n.id === from);
+    const switchSource = (p, prior) => {
+      const node = p.nodes.find(n => n.id === from);
+      if (!node || !p.edges.some(e => e.id === prior.edgeId && e.to === to) ||
+        p.id !== prior.projectId || node.assetId !== prior.assetId || node.run?.requestId !== prior.requestId) {
+        throw new Error("视频或连线已变化，请重新连接。");
       }
-      if (!assetId && !url) throw new Error("视频资源未能读取，请查询原任务取回视频后再试。");
-      receive(await updateCanvasProject(owner, current.id, p => {
-        const latest = incomingNodes(p, nodeId).find(n => n.type === "video");
-        if (latest?.id !== input.id || latest.run?.requestId !== input.run.requestId) throw new Error("视频输入已变化，请重新提取尾帧。");
-        return replaceNode(p, nodeId, { assetId: assetId || null, url, sourceNodeId: input.id, sourceRequestId: input.run.requestId });
-      }));
-    } catch (error) { report(error); }
-    finally { activeRuns.current.delete(lock); }
+      return connectNodes({...p, edges:p.edges.filter(e => e.id !== prior.edgeId)}, from, to);
+    };
+    if (occupied && source && !approved) {
+      const old = current.nodes.find(n => n.id === occupied.from);
+      const change = {from, to, edgeId:occupied.id, projectId:current.id,
+        assetId:source.assetId, requestId:source.run?.requestId,
+        previous:old?.filename || old?.title || "原视频", name:source.filename || source.title};
+      try { switchSource(current, change); setSourceChange(change); } catch (error) { report(error); }
+      return;
+    }
+    const saved = await edit(p => approved ? switchSource(p, approved) : connectNodes(p, from, to));
+    if (!saved) return;
+    const frame = saved.nodes.find(n => n.type === "frame" && (n.id === from || n.id === to));
+    if (frame?.id === from && current.edges.some(e => e.to === to &&
+      saved.edges.some(next => next.id === e.id && next.from === from && e.from !== from))) {
+      setNotice("生图节点已改用这段视频的尾帧，原视频仍在参考素材里。");
+    }
+    if (frame) await prepareFrames(saved, frame.id);
   }
 
-  function addNextShot(node) {
+  async function changeReferenceOrder(id, change, file) {
+    const projectId = project.id;
+    const metadata = file ? await prepareCanvasReference(file) : null;
+    if (metadata && metadata.assetKind !== "image") throw new Error("请上传图片。");
+    const saved = await edit((p, assets) => editReferenceOrder(p, id, change, contextRef.current,
+      metadata && {metadata,assetId:assets[0]}), file ? [file] : [], projectId);
+    if (change.sourceId) await prepareFrames(saved, change.sourceId);
+  }
+
+  function addNextShot(node, kind) {
     return edit(p => {
-      const next = placeBeside(p.nodes, node, newCanvasNode("video", 0, node.y, "下一镜"));
+      const next = placeBeside(p.nodes, node, newCanvasNode(kind, 0, node.y, kind === "image" ? "生图" : "下一镜"));
       return connectCanvasNodes({ ...p, nodes: [...p.nodes, next] }, node.id, next.id);
     });
   }
@@ -694,7 +846,7 @@ export default function CreationCanvasWorkspace({
   const scopedProposal=project.textProposal?.input.scopedEdit;
   const aiNode = project.textProposal?.input.nodeId;
   return <section className="cc-workspace" aria-label="AI 创作画布">
-    <header className="cc-project-bar">
+    <SectionTopbar area="canvas" className="cc-project-bar">
       <div className="cc-project-identity">
         <div className="cc-heading-icon"><Workflow size={22} /></div>
         <div className="cc-heading"><h1>AI 创作画布</h1><button onClick={showProjects} title={project.name}><Folder size={13} /><span>{project.name}</span><ChevronDown size={13} /></button></div>
@@ -714,8 +866,13 @@ export default function CreationCanvasWorkspace({
         <TutorialButton key={view} lesson={view} title={{graph:"节点画布",storyboard:"分镜工作台",film:"成片工作台",library:"项目素材库"}[view]}/>
         <AccountEntry compact/>
       </div>
-    </header>
-    {assistant===project.id&&<Suspense fallback={null}><CanvasAssistant key={project.id} project={project} ai={textAI} onEdit={editProjectMedia} onClose={()=>setAssistant("")}/></Suspense>}
+    </SectionTopbar>
+    {assistant===project.id&&<Suspense fallback={null}><CanvasAssistant key={project.id} project={project} ai={textAI} onEdit={editProjectMedia} context={generationContext} onClose={()=>setAssistant("")}/></Suspense>}
+    {project.agentDraft&&view==="graph"&&<Suspense fallback={null}>
+      <CanvasAgentReview key={project.agentDraft.id} project={project} context={generationContext} touring={tourOpen} saving={saving}
+        run={generateAgentPlan} onBoard={()=>switchView("storyboard")} onEdit={editProjectMedia} onError={report}
+        login={()=>{if(owner==="guest")rememberGuestCanvasForLogin(project.id);onOpenAccount?.();}}/>
+    </Suspense>}
     {textAI.configured === false && (boardOpen || writingNode) && <div className="cc-notice" role="status"><span>AI 拆镜与助写等待开通。你可以手动添加镜头、设置模型并查看预计积分。</span></div>}
     {notice && <div className="cc-notice" role="status"><span>{notice}</span><button onClick={() => setNotice("")} aria-label="关闭提示"><X size={15} /></button></div>}
     {project.workflowCopy && <div className="cc-notice" role="status"><span>独立工作流 · 请点击参考素材上传文件、补全提示词，选中生成节点核价。不可用的模型需重新选择。</span><button aria-label="关闭工作流提示" onClick={()=>edit(p=>({...p,workflowCopy:false}))}><X size={15}/></button></div>}
@@ -759,7 +916,7 @@ export default function CreationCanvasWorkspace({
         <CreationCanvasProjectLibrary key={project.id} project={project} scope={downloadScope} context={generationContext} onEdit={editProjectMedia}
           onStoryboard={() => switchView("storyboard")}/>}
     </Suspense> :
-    <CreationCanvasGraph key={project.id} taskFocus={taskFocus?.projectId === project.id ? taskFocus : null} onLibrary={() => switchView("library")}
+    <CreationCanvasGraph key={project.agentDraft?.id||project.id} taskFocus={taskFocus?.projectId === project.id ? taskFocus : null} onLibrary={() => switchView("library")}
       workspaceActions={[
         [PanelsTopLeft, "流程模板", () => setTemplatesOpen(true)],
         [Layers, "项目素材库", () => switchView("library")],
@@ -769,12 +926,14 @@ export default function CreationCanvasWorkspace({
         [Archive, "批量导出", () => setExportOpen(true)],
       ]} onTour={openTour} project={project} owner={owner} downloadScope={downloadScope} quote={nodeQuote} onRun={runNode} onUpload={addReference}
       onOpenAudio={id => setAudioEditor({ projectId: project.id, id })} onVideoAudio={openVideoAudio}
-      onExtract={extractFrame} onNextShot={addNextShot} onError={report} onEdit={edit} onModelChange={changeNodeModel} onParamChange={changeNodeParam}
+      onExtract={extractFrame} onNextShot={addNextShot} onOrderChange={changeReferenceOrder} onError={report} onEdit={edit} onModelChange={changeNodeModel} onParamChange={changeNodeParam}
       onCancel={(id,requestId) => cancelPreparingCanvasRun(owner, project.id, id, requestId).then(receive).catch(report)}
       onMove={(id, dx, dy, view) => edit(p => moveCanvasNode(p, id, dx, dy, view))}
       onText={(id, text) => edit(p => replaceNode(p, id, { text }))}
       onAssist={id => setWriter({ id, projectId: project.id })}
-      onConnect={(from, to) => edit(p => connectNodes(p, from, to))} />}
+      onConnect={wireNodes} extracting={extracting} />}
+    {sourceChange?.projectId === project.id && <SwitchFrameSource change={sourceChange} cancel={() => setSourceChange(null)}
+      accept={() => { setSourceChange(null); void wireNodes(sourceChange.from, sourceChange.to, sourceChange); }}/>}
     {picker && <CanvasProjectDialog project={project} rows={picker} onClose={() => setPicker(null)}
       onTemplates={() => { setPicker(null); setTemplatesOpen(true); }} onSelect={switchProject}
       onSave={saveName} onDelete={removeProject}/>}

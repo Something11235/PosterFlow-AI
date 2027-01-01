@@ -34,7 +34,7 @@
 .pfsp-sheet .pfsp-source-editor textarea {height:58dvh;}
 .pfsp-source-editor textarea:focus {border-color:var(--sp-accent);}
 @media (min-width:741px) and (max-width:1380px){
-  .pfsp-header {flex-wrap:wrap;gap:6px;padding:9px 12px;}
+  .pfsp-header {flex-wrap:wrap;gap:6px;padding-inline:12px;}
   .pfsp-header .pfsp-save {display:none;}
   .pfsp-header .pfsp-name {max-width:145px;flex:1 1 60px;}
   .pfsp-header .pfsp-modes button {font-size:12px;padding:6px;}

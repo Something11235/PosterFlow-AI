@@ -74,6 +74,24 @@ class FailureClassificationTests(unittest.TestCase):
             result=images.query('offline','task_offline_fixture')
         self.assertEqual(result['error_code'],'IMAGE_PROVIDER_TIMEOUT')
 
+    def test_image_copyright_requires_an_explicit_upstream_notice(self):
+        message = '生成的图片可能涉及版权内容，请调整提示词或参考图后重试。'
+        row = {'id':'task_offline_fixture','status':'failed','error':{
+            'message':message+' https://synthetic-private.invalid/path','code':'task_failed'}}
+        with patch.object(images,'api_request',return_value={'data':row}):
+            result = images.query('offline',row['id'])
+        self.assertEqual(result['error_code'],'IMAGE_COPYRIGHT_NOTICE')
+        self.assertNotIn('synthetic-private',json.dumps(result))
+        reason = images.image_failure_reason(result['error_code'])
+        self.assertIn('可能涉及版权',reason)
+        self.assertIn('提示词或参考图',reason)
+        report = enrich_overview({'image_jobs':[{'status':'refunded','error_code':result['error_code']}]})
+        self.assertEqual(report['image_jobs'][0]['failure_reason'],reason)
+        self.assertEqual(report['image_jobs'][0]['failure_label'],'版权风险提示')
+        for unrelated in ('task_failed','版权声明','图片任务失败，请稍后重试',{'prompt':message}):
+            self.assertEqual(images.image_failure_code(unrelated),'APIMART_TASK_FAILED')
+        self.assertEqual(images.image_failure_code({'message':message},504),'IMAGE_PROVIDER_TIMEOUT')
+
     def test_mini_dimensions_checked_in_actual_bytes_and_again_for_old_receipts(self):
         for width,height in [(299,600),(600,299),(6001,600),(600,6001),(300,751)]:
             with self.subTest(size=(width,height)):

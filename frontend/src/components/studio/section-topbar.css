@@ -1,0 +1,42 @@
+.studio-workspace .pf-section-bar.pf-section-bar {
+  position:relative;
+  --pf-handle-edge:10px;
+  padding-inline-end:calc(var(--pf-handle-edge) + 40px);
+}
+[data-backdrop="aurora"] .studio-workspace :is(.pa-top,.tavern-page-bar,.community-heading).pf-section-bar {
+  --pf-handle-edge:max(10px, calc(50cqi - 50%));
+}
+.studio-workspace .pf-section-bar > button.pf-section-handle {
+  position:absolute; inset:auto var(--pf-handle-edge) auto auto; top:50%; transform:translateY(-50%);
+  display:inline-grid; place-items:center; z-index:1; margin:0; padding:0; width:32px; height:32px; min-width:0; min-height:0;
+  background:color-mix(in srgb,currentColor 5%,transparent); color:inherit;
+  border:1px solid color-mix(in srgb,currentColor 19%,transparent); border-radius:9px; cursor:pointer;
+}
+.studio-workspace .pf-section-bar > button.pf-section-handle:is(:hover,:focus-visible) {
+  background:color-mix(in srgb,currentColor 14%,transparent);
+}
+.studio-workspace .pf-section-bar > button.pf-section-handle:focus-visible {outline:2px solid currentColor;outline-offset:1px}
+.studio-workspace .pf-section-bar.pf-section-bar[data-folded=true] {
+  display:flex; min-height:26px; height:26px; flex:none; padding-block:0; margin-block:0;
+}
+.studio-workspace .pf-section-bar[data-folded=true] > :not(.pf-section-handle) { display:none !important; }
+.studio-workspace .pf-section-bar[data-folded=true] > button.pf-section-handle {
+  width:54px; height:24px; border-color:transparent; border-radius:7px; background:none;
+}
+@media (max-width:460px) {
+  .studio-workspace .pa-top.pf-section-bar .pf-service-button span { display:none; }
+  .studio-workspace .pa-top.pf-section-bar .pf-service-button { width:38px; justify-content:center; }
+}
+@media (max-width:350px) {
+  .studio-workspace .pa-top.pf-section-bar > div:first-child > svg { display:none; }
+}
+@media (max-width:370px) {
+  .studio-workspace .pa-top.pf-section-bar .pf-watch span { display:none; }
+  .studio-workspace .pa-top.pf-section-bar .pf-watch { width:36px; padding:0; justify-content:center; }
+}
+@media (max-width:720px), (pointer:coarse) {
+  .studio-workspace .pf-section-bar.pf-section-bar { --pf-handle-edge:4px; padding-inline-end:46px; }
+  .studio-workspace .pf-section-bar > button.pf-section-handle { width:36px;height:38px; }
+  .studio-workspace .pf-section-bar.pf-section-bar[data-folded=true] { min-height:32px; height:32px; }
+  .studio-workspace .pf-section-bar[data-folded=true] > button.pf-section-handle { height:32px; }
+}

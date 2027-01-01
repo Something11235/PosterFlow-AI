@@ -2,10 +2,12 @@
 from decimal import Decimal
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.music_provider import safe_media_url
     from backend.seedance25 import cost_credits
     from backend.video_provider import MUSE_VIDEO as MODEL, VideoError, video_text
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from music_provider import safe_media_url
     from seedance25 import cost_credits
     from video_provider import MUSE_VIDEO as MODEL, VideoError, video_text
@@ -70,8 +72,7 @@ def estimate(body, refs):
     """Offline fallback. The reservation uses the database's latest verified rate."""
     validate_references(refs, body)
     usd = body['duration'] * DEFAULT_USD_PER_SECOND
-    return {'estimated': cost_credits(usd), 'reserved': cost_credits(usd * Decimal('1.6')),
-            'estimated_usd': usd, 'reference_ms': 0, 'profile': PROFILE}
+    return video_estimate(MODEL, '720p', body['duration'], 0, usd, PROFILE, cost_credits)
 
 
 def payload(body, refs, urls):

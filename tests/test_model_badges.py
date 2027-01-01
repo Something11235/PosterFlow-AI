@@ -15,13 +15,13 @@ class ModelBadgeTests(unittest.TestCase):
         self.assertEqual({model for model, tag in badges.DEFAULTS.items() if tag == 'hot'},
                          {'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst', 'seedance-2-5-flash'})
         self.assertEqual(badges.DEFAULTS['gemini-nano-banana-3'], 'new')
-        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 15)
+        self.assertEqual(sum(v == 'new' for v in badges.DEFAULTS.values()), 14)
         self.assertEqual(badges.DEFAULTS['claude-opus-5-6'], 'new')
         self.assertEqual(badges.MODEL_GROUPS['text'], ('gpt-6.3-astra','gpt-6.2-sol','claude-opus-5-6','deepseek-v4.1-flash'))
         old = ['gpt-6.2-sol','gpt-6.3-astra','deepseek-v4.1-flash']
         self.assertEqual(badges.model_order({'text': old})['text'], old[:2] + ['claude-opus-5-6', old[-1]])
-        self.assertEqual(badges.IMAGE_MODEL_IDS[-2:], ('midjourney-v8.2', 'midjourney-niji-8'))
-        self.assertEqual([badges.DEFAULTS[model] for model in badges.IMAGE_MODEL_IDS[-2:]], ['new', 'new'])
+        self.assertEqual(badges.IMAGE_MODEL_IDS[-3:], ('midjourney-v9', 'midjourney-v8.2', 'midjourney-niji-8'))
+        self.assertEqual([badges.DEFAULTS[model] for model in badges.IMAGE_MODEL_IDS[-3:]], ['new', '', ''])
         self.assertEqual(badges.DEFAULTS['muse-video-2-ext'], 'new')
         self.assertEqual(badges.VIDEO_MODEL_IDS[:3], ('seedance-2-6', 'seedance-2-6-flash', 'muse-video-2-ext'))
         self.assertEqual(badges.DEFAULTS['seedance-2-6'], 'new')
@@ -36,8 +36,8 @@ class ModelBadgeTests(unittest.TestCase):
         gateway.assert_not_called()
 
     def test_music_video_and_legacy_image_reads_preserve_existing_tags(self):
-        self.assertEqual(len(badges.MEDIA_MODEL_IDS),33)
-        self.assertEqual(len(set(badges.MODEL_IDS)),37)
+        self.assertEqual(len(badges.MEDIA_MODEL_IDS),34)
+        self.assertEqual(len(set(badges.MODEL_IDS)),38)
         self.gateway.rpc.return_value={'revision':7,'badges':{model:('new' if model=='gpt-image-2.6-flare' else '') for model in badges.IMAGE_MODEL_IDS}}
         with patch.object(badges,'is_supabase_configured',return_value=True),patch.object(badges,'SupabaseGateway',return_value=self.gateway):
             response=self.client.get('/api/model-badges')
@@ -72,6 +72,13 @@ class ModelBadgeTests(unittest.TestCase):
     def post(self, body, **kwargs):
         with patch.object(server, 'require_admin_user', return_value=(self.user, self.gateway)), patch.object(server, 'enforce_rate_limit'):
             return self.client.post('/api/admin/model-badges', json=body, **kwargs)
+
+    def test_existing_mj_order_gets_v9_first_until_explicitly_reordered(self):
+        old = ['seedream-5-5', 'midjourney-niji-8', 'midjourney-v8.2']
+        updated = badges.model_order({'image': old})['image']
+        self.assertEqual(updated[:4], old[:1] + ['midjourney-v9'] + old[1:])
+        manual = [*old, 'midjourney-v9']
+        self.assertEqual(badges.model_order({'image': manual})['image'][:4], manual)
 
     def test_read_projects_surviving_models_then_appends_new_models_in_catalog_order(self):
         stored = {'image': ['retired', 'seedream-5-5', 'seedream-5-5', 'suno', None, []],

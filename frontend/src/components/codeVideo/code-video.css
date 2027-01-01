@@ -67,15 +67,9 @@
 .cv-attachment span {flex:1;color:var(--cv-sub);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cv-attachment button {padding:0 7px}
 .cv-layout select {width:100%;height:40px;border-radius:7px;border:1px solid var(--color-border-default);background:var(--cv-control);padding:0 8px;color:var(--cv-fg);font-weight:400;font-size:14px}
-.cv-layout .cv-effort select {width:auto;min-width:98px}
 .cv-service {display:grid;grid-template-columns:minmax(0,1fr);gap:7px;padding-top:10px;border-top:1px solid var(--cv-line)}
 .cv-service .pf-service-button.cv-settings {padding:0 5px;min-height:32px;gap:5px;background:none;border:none;color:var(--cv-accent);font-size:13px}
-.cv-service #cv-model {width:100%;font-size:14px;border-radius:8px;background:var(--cv-control);min-height:44px}
-.cv-service .cv-own {justify-content:space-between}
-.cv-own span {text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-.cv-own svg {flex:none}
 .cv-right .cv-message {display:block;color:var(--color-gold,#edc37c);margin-top:10px}
-.cv-effort {color:var(--cv-sub)}
 .cv-submit {display:grid;gap:10px;margin-top:16px}
 .cv-submit .cv-primary {min-height:46px;font-size:15px}
 .cv-player {background:var(--cv-bg);display:flex;flex-direction:column}

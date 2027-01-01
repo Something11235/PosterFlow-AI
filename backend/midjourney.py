@@ -58,9 +58,15 @@ def _options(data, body):
 def build_request(model, data, references=(), *, mask=None, parent_task_id=None):
     """Prepare the immutable fields for reservation; never accept a client-supplied upstream task ID."""
     spec = provider.MIDJOURNEY_MODELS[model]
+    v9 = model == provider.MIDJOURNEY_V9
     action = data.get("mj_action", "imagine")
-    speed = data.get("mj_speed", "relax")
-    if action not in ("imagine", "edits", *FOLLOW_UPS) or speed not in ("relax", "fast"):
+    speed = data.get("mj_speed", "fast" if v9 else "relax")
+    thinking = data.get("mj_thinking", False)
+    if not isinstance(thinking, bool) or (thinking and not v9):
+        raise ImageTaskError("IMAGE_PARAMETER_INVALID", "仅 Midjourney V9 支持思考模式。")
+    if v9 and (action not in ("imagine", "variation", "reroll") or data.get("niji") or data.get("mj_niji")):
+        raise ImageTaskError("IMAGE_OPERATION_UNSUPPORTED", "Midjourney V9 仅支持普通生成、变体和整组重抽。")
+    if action not in ("imagine", "edits", *FOLLOW_UPS) or not isinstance(speed, str) or speed not in spec["speed_credit_costs"]:
         raise ImageTaskError("IMAGE_PARAMETER_INVALID", "请选择支持的 Midjourney 操作和速度。")
     if mask or data.get("output_format", "png") != "png" or any(data.get(k) for k in (
             "task", "mask_b64", "mask_storage_path", "mask_url", "draft", "mj_draft", "repeat", "extra", "custom_id")):
@@ -99,6 +105,12 @@ def build_request(model, data, references=(), *, mask=None, parent_task_id=None)
     if negative:
         body["negative_prompt"] = negative
     _options(data, body)
+    if v9 and body.get("hd") and body["size"] != "auto":
+        width, height = map(int, body["size"].split(":"))
+        if max(width, height) > 4 * min(width, height):
+            raise ImageTaskError("IMAGE_SIZE_INVALID", "Midjourney V9 高清画幅须在 1:4 至 4:1 之间。")
+    if thinking:
+        body["thinking"] = True
     return body
 
 
@@ -140,7 +152,9 @@ def submission(key, body):
     action, model = params.pop("mj_action"), params.pop("model")
     params.pop("n")
     if action in FOLLOW_UPS:
-        params.pop("hd", None)  # inherited from parent, retained only for later operations
+        # Inherited settings are reserved locally. APIMart derives them from task_id.
+        params.pop("hd", None)
+        params.pop("thinking", None)
     if params.get("size") == "auto":
         del params["size"]
     if action in UPSCALES:

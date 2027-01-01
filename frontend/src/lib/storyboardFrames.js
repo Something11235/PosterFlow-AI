@@ -114,7 +114,7 @@ export function framePlan(project,context,{shotId,ratio,grid,model,note=""}) {
   try {
     if (!shots.length || grid[0]*grid[1]!==shots.length) throw new Error("请先让格子数与镜头数一致。");
     if (shots.some(s=>s.frame?.locked)) throw new Error("画面已锁定，请先解锁或选择其他单镜。");
-    if (!prompt || Array.from(prompt).length>6000) throw new Error("请填写镜头内容并控制在 6000 字以内。");
+    if (!prompt.trim()) throw new Error("请填写镜头内容。");
     const source = shotId && project.nodes.find(n=>n.id===shots[0].imageNodeId);
     const settings = canvasGenerationSettings({kind:"image",context,model:model||source?.model,params:!model||model===source?.model?source?.params:{}});
     const aspect = canvasEffectiveControls(settings).find(c=>c.label==="画幅");

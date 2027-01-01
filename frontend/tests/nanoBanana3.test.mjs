@@ -10,10 +10,10 @@ import { uploadReferenceBlobs } from '../src/lib/referenceUpload.js';
 import { imageGenerationFetch } from '../src/lib/apimartImages.js';
 
 const model = NANO_BANANA_3;
-test('SVG quotes include the single surcharge with or without references', () => {
+test('SVG quotes disclose the range, reservation and settlement with or without references', () => {
   for (const refs of [0, 14]) {
-    assert.equal(imageSelectedPricingLabel(model, refs, '1K', 'svg'), 'SVG · 1K · 1.5 积分 / 份');
-    assert.equal(imageSelectedPricingLabel(model, refs, '2K', 'svg'), 'SVG · 2K · 2 积分 / 份');
+    assert.match(imageSelectedPricingLabel(model, refs, '1K', 'svg'), /SVG · 1K · 2–2.5 积分.*预留 2.5 积分.*按实结算.*退回差额/);
+    assert.match(imageSelectedPricingLabel(model, refs, '2K', 'svg'), /SVG · 2K · 2–6 积分.*预留 6 积分.*按实结算.*退回差额/);
     assert.equal(imageSelectedPricingLabel(model, refs, '2K', 'png'), '2K · 1.5 积分 / 张');
   }
 });
@@ -78,7 +78,7 @@ test('workspace uses the APIMart job route and tiered pricing for four outputs w
     assert.equal(response.status, 200);
     const request = requests.at(-1);
     assert.equal(request.url, '/api/apimart-images/generations');
-    assert.deepEqual(request.body, {...parameters, pricing_version:3});
+    assert.deepEqual(request.body, {...parameters, ...mode === 'platform' ? {pricing_version:4,unit_credits:2.5} : {pricing_version:3}});
     assert.equal(request.body.platform_model ?? request.headers.get('X-Provider-Model'), model);
   }
   assert.equal(requests.length, 2);

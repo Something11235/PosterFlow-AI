@@ -85,9 +85,18 @@ run(async b=>{
     await p.evaluate(()=>document.fonts.ready)
     await checkTheme('极光主题')
     await check(area,bar,true)
+    const token={agent:[".pa-workspace .pf-tools, .pa-workspace.pf-tools","--pf-blue"],
+      canvas:[".cc-workspace","--studio-blue"],image:[".studio-image-workspace","--iw-link"]}[area]
+    const accent=()=>p.locator(token[0]).first().evaluate((el,name)=>getComputedStyle(el).getPropertyValue(name).trim(),token[1])
+    const auroraBlue=token&&await accent()
     await snap('rim-'+area)
     await chooseTheme('深色主题')
     await check(area,bar,false)
+    if(token){
+      assert.equal(auroraBlue.toLowerCase(),"#4f8cff",area+" Aurora links must use the brand blue")
+      const original={agent:"#9bc4ff",canvas:"#95c7ff",image:"#a9d1ff"}
+      assert.equal((await accent()).toLowerCase(),original[area],area+" dark theme must retain its own text color")
+    }
     const paint=selector=>p.locator(selector).evaluate(el=>{
       const style=getComputedStyle(el)
       return [style.backgroundImage,style.backgroundColor]

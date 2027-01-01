@@ -53,6 +53,26 @@ class CommunityDatabaseTests(unittest.TestCase):
             self.assertEqual(self.client.post('/api/community/posts',json={}).status_code,401)
         self.gateway.rpc.assert_not_called()
 
+    def test_adult_flag_uses_only_the_verified_session(self):
+        post=str(uuid.uuid4())
+        change=dict(action='adult',post=post,active=True)
+        endpoint='/api/community/curation'
+        for account in ('reader','admin'):
+            actor=str(uuid.uuid4())
+            self.app.extensions['community_preview']['accounts'][account]=actor
+            session=self.client.post('/api/community/session',json={'account':account}).json
+            self.gateway.rpc.reset_mock()
+            self.assertEqual(self.client.put(endpoint,json={**change,'admin':True}).status_code,400)
+            self.gateway.rpc.assert_not_called()
+            self.gateway.rpc.return_value=dict(ok=True,adult=True,adult_locked=account=='admin')
+            self.assertEqual(self.client.put(endpoint,json=change).json,self.gateway.rpc.return_value)
+            self.gateway.rpc.assert_called_once_with('pf_community_curate',dict(
+                p_actor=actor,p_admin=account=='admin',p_name=session['viewer']['name'],p_opts=change))
+        self.gateway.rpc.return_value=[]
+        self.client.get('/api/community/posts?sort=adult&kind=prompt&q=abc&limit=1&offset=2')
+        self.gateway.rpc.assert_called_with('pf_community_list',dict(p_viewer=actor,p_kind='prompt',
+            p_scope='all',p_sort='adult',p_query='abc',p_offset=2,p_limit=2))
+
     def test_rpc_errors_and_unavailable_never_fall_back(self):
         self.gateway.rpc.side_effect = SupabaseError('PFC03','test')
         with self.assertRaises(CommunityError) as caught:

@@ -1,0 +1,34 @@
+.community-dialog .community-adult-choice {
+  padding: 10px 12px;
+  border: 1px solid var(--cq-line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.community-dialog .community-adult-choice:has(:checked) {
+  border-color: var(--cq-blue);
+  background: color-mix(in srgb, var(--cq-blue) 8%, transparent);
+}
+.community-adult-choice strong {
+  display: inline-block;
+  color: var(--cq-blue);
+  font-size: 12px;
+  line-height: 1.3;
+  padding: 1px 5px;
+  margin-right: 3px;
+  border: 1px solid currentColor;
+  border-radius: 5px;
+}
+.community-adult-choice > span > span {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--cq-muted);
+}
+.community-adult-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cq-muted);
+  font-size: 13px;
+}

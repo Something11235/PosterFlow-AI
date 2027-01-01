@@ -44,6 +44,7 @@ export function imageAuthNeedsRefresh(code) {
 // These causes can also be shown for history records that only retain a code.
 export function imageFailureTitle(code) {
   const titles = {
+    IMAGE_COPYRIGHT_NOTICE: '图片服务提示可能涉及版权，请调整提示词或参考图',
     IMAGE_PROVIDER_TIMEOUT: '图片生成服务响应超时', PROVIDER_TIMEOUT: '图片生成服务响应超时',
     BUYTOKEN_REQUEST_REJECTED: '图片服务未接受本次请求', APIMART_REQUEST_REJECTED: '图片服务未接受本次请求',
     PROVIDER_REJECTED: '图片服务拒绝了本次请求', PROVIDER_AUTH_INVALID: '图片服务未接受身份验证',

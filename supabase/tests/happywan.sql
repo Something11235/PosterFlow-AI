@@ -17,10 +17,10 @@ declare
 begin
   -- Whole, fractional and auto durations; for Prime the two Gold rate columns are independent.
   for item in select * from (values
-    ('happywan','480p',5,2500,7.5,12.5),('happywan','720p',5,2500,14.5,24.5),('happywan','1080p',5,2500,28.5,49),
-    ('happywan-prime','480p',5,2500,9.5,16),('happywan-prime','720p',5,2500,18.5,32),('happywan-prime','1080p',5,2500,37,64),
-    ('happywan','1080p',-1,45000,341.5,546),('happywan-prime','1080p',-1,45000,409.5,664),
-    ('happywan','720p',5,0,9.5,15.5),('happywan-prime','720p',5,0,14.5,23)
+    ('happywan','480p',5,2500,7.5,9),('happywan','720p',5,2500,14.5,17.5),('happywan','1080p',5,2500,28.5,34.5),
+    ('happywan-prime','480p',5,2500,9.5,11.5),('happywan-prime','720p',5,2500,18.5,22.5),('happywan-prime','1080p',5,2500,37,44.5),
+    ('happywan','1080p',-1,45000,341.5,410),('happywan-prime','1080p',-1,45000,409.5,491.5),
+    ('happywan','720p',5,0,9.5,11.5),('happywan-prime','720p',5,0,14.5,17.5)
   ) as cases(model,res,seconds,ms,est,reserve)
   loop
     params := base||jsonb_build_object('model',item.model,'resolution',item.res,'duration',item.seconds);
@@ -64,7 +64,7 @@ begin
     assert result->>'ok'='true';
   end loop;
   result := public.begin_happywan_job(owner,u,gen_random_uuid(),'platform','generate',fp,base,'[]');
-  assert result->>'code'='VIDEO_QUEUE_FULL' and (select balance from public.credit_accounts where user_id=u)=1953.5;
+  assert result->>'code'='VIDEO_QUEUE_FULL' and (select balance from public.credit_accounts where user_id=u)=1965.5;
   for rid in select request_id from public.video_jobs where user_id=u and status='submitting' loop
     perform public.apply_happywan_job(owner,rid,'rejected');
   end loop;
@@ -114,7 +114,7 @@ begin
   update public.credit_accounts set balance=16 where user_id=u;
   rid := gen_random_uuid();
   result := public.begin_happywan_job(owner,u,rid,'platform','generate',fp,base,'[]');
-  assert (result#>>'{job,reserved_credits}')::numeric=15.5,result::text;
+  assert (result#>>'{job,reserved_credits}')::numeric=11.5,result::text;
   result := public.apply_happywan_job(owner,rid,'completed',null,null,'[]',1,0);
   assert result#>>'{job,billing_status}'='awaiting_balance' and (result->>'required_credits')::numeric=6.5,result::text;
   result := public.begin_happywan_job(owner,u,gen_random_uuid(),'platform','generate',fp,base,'[]');

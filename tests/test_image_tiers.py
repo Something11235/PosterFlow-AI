@@ -11,15 +11,15 @@ RID = '88888888-8888-4888-8888-888888888888'
 
 
 class ImageTierTests(unittest.TestCase):
-    def test_price_matrix_and_reference_base_are_independent_of_reference_count(self):
+    def test_price_matrix_for_text_and_small_reference_sets(self):
         matrix = {
             'gpt-image-2.5-flare': ([1, 1.5, 2], [1, 1.5, 2]),
             'gpt-image-2.5-sunburst': ([1, 1.5, 2], [1, 1.5, 2]),
             'gpt-image-2.6-flare': ([1, 1.5, 2], [1.5, 2, 2.5]),
             'gpt-image-2.6-sunburst': ([1, 1.5, 2], [1.5, 2, 2.5]),
-            'gemini-nano-banana-2.1': ([1, 1.5, 2], [1, 1.5, 2]),
-            'gemini-nano-banana-3': ([1, 1.5, 2], [1, 1.5, 2]),
-            'grok-imagine-image-2.0': ([1, 1.5], [2, 2.5]),
+            'gemini-nano-banana-2.1': ([1, 1.5, 2.5], [1, 1.5, 2.5]),
+            'gemini-nano-banana-3': ([1, 1.5, 2.5], [1, 1.5, 2.5]),
+            'grok-imagine-image-2.0': ([1.5, 2], [2, 2.5]),
             'seedream-5-5': ([1, 1, 1.5], [1, 1, 1.5]),
             'seedream-5-0-pro': ([2, 2, 2.5], [2, 2, 2.5]),
         }
@@ -29,6 +29,14 @@ class ImageTierTests(unittest.TestCase):
                     with self.subTest(model=model, tier=tier, references=count):
                         self.assertEqual(tiers.unit_cost(model, tier, count), Decimal(str(expected)))
             self.assertEqual(tiers.resolution(model, {}), tiers.TIERS[model][0])
+
+    def test_reference_thresholds_and_svg_reservations(self):
+        for count in range(9):
+            for tier in ('1K', '1.5K'):
+                self.assertEqual(tiers.unit_cost('seedream-5-5', tier, count), 1 if count < 5 else 1.5)
+            self.assertEqual(tiers.unit_cost('seedream-5-5', '2K', count), 1.5 if count < 7 else 2)
+        for tier, cap in [('1K', 2.5), ('2K', 6)]:
+            self.assertEqual(tiers.unit_cost(provider.NANO3, tier, 14, svg=True), cap)
 
     def test_seedream_size_normalization_cannot_lose_high_resolution_price(self):
         store = object.__new__(routes.ImageTierStore)

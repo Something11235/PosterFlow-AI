@@ -15,7 +15,10 @@ test('all available video models use the current price card and ignore form-supp
     const params = defaultVideoForModel(id);
     const tier = params.resolution.toUpperCase();
     const rates = {[tier]: .1};
-    const expected = ['gemini-omni-1.1-flash','muse-video-2-ext'].includes(id) ? ['22.5','35.5'] : ['11.5','18'];
+    const expected = ['gemini-omni-1.1-flash','muse-video-2-ext'].includes(id) ? ['22.5','27']
+      : ['seedance-2.0-mini','seedance-2-6-flash','flux-3-video'].includes(id) ? ['11.5','18']
+      : ['seedance-2.0','seedance-2.5','kling-v4.5-preview','wan3.0-video'].includes(id) ? ['11.5','13']
+      : ['11.5','14'];
     assert.deepEqual(quote(id, rates, [], {video_rates:{[id]:{[tier]:.001}}}), expected, id);
     for (const invalid of [undefined, 0, NaN, -1, true]) {
       assert.deepEqual(quote(id,{[tier]:invalid}), quote(id,{}));
@@ -27,11 +30,11 @@ test('Seedance video input rates apply to both reference and output, preserving 
   const refs = [{kind:'video', duration_ms:3000}];
   for (const {id} of VIDEO_MODELS.filter(model => model.id.startsWith('seedance-'))) {
     const tier = defaultVideoForModel(id).resolution.toUpperCase();
-    assert.deepEqual(quote(id, {[tier]:.5,[tier+'-input']:.1}, refs), ['18','28.5'], id);
+    assert.deepEqual(quote(id, {[tier]:.5,[tier+'-input']:.1}, refs), ['18',['seedance-2.0-mini','seedance-2-6-flash'].includes(id) ? '28.5' : '22'], id);
   }
   const source = {model:'seedance-2.5', is_draft:true, status:'completed', billing_status:'settled',
     created_at:new Date().toISOString(), provider_task_id:'provider_draft', requested_duration:5, reference_duration_ms:3000};
-  assert.deepEqual(quote(source.model, {'1080P':.5,'1080P-input':.1}, [], {workflow:'final'}, source), ['18','28.5']);
+  assert.deepEqual(quote(source.model, {'1080P':.5,'1080P-input':.1}, [], {workflow:'final'}, source), ['18','22']);
   // At $0.19 per second for 5 seconds the value is exactly 21. A change of
   // 1e-8 USD/second must move only the estimate to the next half-credit step.
   assert.deepEqual(quote('seedance-2.0-mini', {'480P':.19}), ['21','34']);
@@ -41,15 +44,15 @@ test('Seedance video input rates apply to both reference and output, preserving 
 test('provider-specific reference, continuation and extra-image rates preserve distinct reserve rules', () => {
   const refs = [{kind:'video', duration_ms:3000}];
   const card = {'1080P':.2, '1080P-input':.1};
-  assert.deepEqual(quote('happywan-prime', card, refs), ['29','50']);
-  assert.deepEqual(quote('happywan', card, refs), ['35.5','57']);
-  assert.deepEqual(quote('wan3.0-video', card, refs), ['35.5','57']);
+  assert.deepEqual(quote('happywan-prime', card, refs), ['29','35']);
+  assert.deepEqual(quote('happywan', card, refs), ['35.5','43']);
+  assert.deepEqual(quote('wan3.0-video', card, refs), ['35.5','43']);
   assert.deepEqual(quote('flux-3-video', {HD:.2,'V2V-HD':.1}, refs), ['11.5','18']);
   assert.deepEqual(quote('flux-3-video', {DRAFT:.2,'V2V-DRAFT':.1}, refs, {workflow:'draft'}), ['11.5','18']);
   for (const [id,free] of [['MiniMax-H3',5],['MiniMax-H3-Max',2]]) {
     const rates = {'768P':.2, '768P-input':.1, image:.1};
     const withImages = refs.concat(Array(free+1).fill({kind:'image'}));
-    assert.deepEqual(quote(id,rates,withImages,{resolution:'768p'}),['31','50']);
+    assert.deepEqual(quote(id,rates,withImages,{resolution:'768p'}),['31','37.5']);
   }
 });
 

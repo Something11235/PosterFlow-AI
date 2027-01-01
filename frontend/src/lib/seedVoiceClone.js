@@ -1,3 +1,4 @@
+import { combineSignals } from "./abortSignals.js";
 export const validVoiceKey = value => /^[!-~]{1,4096}$/.test(value.trim()) && !value.includes(',');
 
 // Only the account token and this explicit, temporary key can reach the
@@ -16,7 +17,7 @@ export async function voiceCloneRequest(action, { authHeaders, apiKey, body, sig
   try {
     response = await fetch('/api/seed-audio/clone/'+action, {
       method:'POST', headers, body:upload ? body : JSON.stringify(body), redirect:'error',
-      credentials:'same-origin', cache:'no-store', signal:signal ? AbortSignal.any([signal, deadline]) : deadline,
+      credentials:'same-origin', cache:'no-store', signal:combineSignals(signal, deadline),
     });
     if (response.ok && action==='synthesize' && response.headers.get('Content-Type')?.startsWith('audio/mpeg')) {
       const result=await response.blob();

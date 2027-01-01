@@ -71,10 +71,58 @@ def image_identity_error_response(error):
     return jsonify(payload), error.status
 
 
+def image_fingerprint(body):
+    encoded = json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def quote_matches(model, data, body):
+    """Check a browser quote using the actual references, including annotations."""
+    tier = tiers.resolution(model, data)
+    refs = len(body.get("image_urls") or [])
+    svg = body.get("task") == "svg"
+    version = data.get("pricing_version")
+    expected = tiers.unit_cost(model, tier, refs, svg=svg)
+    if version == tiers.APIMART_VERSION and model in tiers.APIMART_REPRICED:
+        quoted = data.get("unit_credits", float(expected))
+    elif version == tiers.VERSION:
+        quoted = float(tiers.unit_cost(model, tier, refs, svg=svg, version=tiers.VERSION))
+    else:
+        # Historical client defaults. Price changes require explicit reconfirmation.
+        spec = provider.MODELS[model]
+        base = spec.get("credit_cost", 1)
+        if refs:
+            base = spec.get("reference_credit_cost", base)
+        quoted = spec.get("resolution_credit_costs", {}).get(tier, base)
+    return type(quoted) in (int, float) and quoted == expected
+
+
+def public_model(model, spec):
+    config = {"model": model, "credit_cost": 1, **spec}
+    if model in tiers.APIMART_REPRICED:
+        costs = {key: float(tiers.unit_cost(model, key)) for key in tiers.TIERS[model]}
+        config.update(credit_cost=costs["1K"], pricing_version=tiers.APIMART_VERSION,
+                      resolution_credit_costs=costs)
+        if model == "seedream-5-5":
+            config.update(reference_surcharge_from=tiers.SEEDREAM_SURCHARGE_FROM, reference_surcharge=0.5)
+        elif model == "grok-imagine-image-2.0":
+            config["reference_resolution_credit_costs"] = {
+                key: float(tiers.unit_cost(model, key, 1)) for key in costs}
+        elif model == provider.NANO3:
+            config["svg_credit_ranges"] = {key: [2, float(cap)] for key, cap in tiers.SVG_MAX.items()}
+    return config
+
+
 def public_job(job):
     result = {name: job.get(name) for name in PUBLIC_FIELDS}
+    if job.get("svg_dynamic"):
+        result["reserved_credits"] = job["svg_reserved_credits"]
+        if job.get("status") == "completed":
+            result["charged_credits"] = job["unit_credit_cost"]
     if job.get("model") in provider.MIDJOURNEY_MODELS:
         result.update({field: job.get(field) for field in ("mj_speed", "mj_hd", "mj_action")})
+        if job["model"] == provider.MIDJOURNEY_V9:
+            result["mj_thinking"] = job.get("mj_thinking")
     # BuyToken uses processing both while sending and after receiving URLs.
     # Expose only this fact so clients can resume saving confirmed results,
     # without disclosing temporary upstream URLs or claiming an unknown POST
@@ -155,7 +203,7 @@ class ImageStore:
 
 class ImageTierStore(ImageStore):
     def begin(self, owner, user, request_id, mode, model, body, prompt):
-        fingerprint = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        fingerprint = image_fingerprint(body)
         data = dict(body)
         if model == 'seedream-5-5' and body.get('size') in tiers.TIERS[model]:
             data['resolution'] = body['size']
@@ -164,23 +212,29 @@ class ImageTierStore(ImageStore):
             data.update(size='custom', custom_width=width, custom_height=height)
         resolution = tiers.resolution(model, data)
         rpc_name = 'begin_nano3_svg_job' if body.get('task') == 'svg' else 'begin_image_tier_job'
+        if mode == "platform" and model in tiers.APIMART_REPRICED:
+            rpc_name += "_v4"
         return self.rpc(rpc_name, {'p_owner': owner, 'p_user': user, 'p_request': request_id,
             'p_mode': mode, 'p_model': model, 'p_count': body['n'], 'p_fingerprint': fingerprint,
             'p_prompt': prompt, 'p_reference_count': len(body.get('image_urls') or []), 'p_resolution': resolution})
 
     def apply(self, owner, request_id, event, **kwargs):
+        if event == "completed" and "p_cost_usd" in kwargs:
+            return self.rpc("apply_dynamic_svg_job", {"p_owner": owner, "p_request": request_id, **kwargs})
         return self.rpc('apply_image_tier_job', {'p_owner': owner, 'p_request': request_id, 'p_event': event, **kwargs})
 
 
 class MidjourneyStore(ImageTierStore):
     def begin(self, owner, user, request_id, mode, model, body, prompt):
-        fingerprint = hashlib.sha256(json.dumps(body, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-        return self.rpc("begin_midjourney_image_job", {
+        values = {
             "p_owner": owner, "p_user": user, "p_request": request_id, "p_mode": mode,
-            "p_model": model, "p_count": body["n"], "p_fingerprint": fingerprint,
+            "p_model": model, "p_count": body["n"], "p_fingerprint": image_fingerprint(body),
             "p_prompt": prompt, "p_reference_count": len(body.get("image_urls") or []),
             "p_speed": body["speed"], "p_action": body["mj_action"], "p_hd": body.get("hd", False),
-        })
+        }
+        if model == provider.MIDJOURNEY_V9:
+            return self.rpc("begin_midjourney_v9_image_job", {**values, "p_thinking": body.get("thinking", False)})
+        return self.rpc("begin_midjourney_image_job", values)
 
     def parent(self, owner, request_id, model, action, index):
         # Resolve only our own owner's local request, never a remote ID from the browser.
@@ -189,6 +243,10 @@ class MidjourneyStore(ImageTierStore):
         if (not parent or parent.get("model") != model or parent.get("status") != "completed"
                 or not parent.get("provider_task_id") or parent.get("requested_count") != 4):
             raise provider.ImageTaskError("MJ_PARENT_UNAVAILABLE", "未找到本人已完成的同模型原任务，请核对账号和服务设置。", 404)
+        if model == provider.MIDJOURNEY_V9 and (
+                parent.get("mj_speed") != "fast" or type(parent.get("mj_hd")) is not bool
+                or type(parent.get("mj_thinking")) is not bool):
+            raise provider.ImageTaskError("MJ_PARENT_UNAVAILABLE", "无法确认原任务的高清和思考设置，暂未提交。", 409)
         if action == "reroll":
             if parent.get("mj_action") not in ("imagine", "reroll"):
                 raise provider.ImageTaskError("MJ_ACTION_INVALID", "仅普通生成或重新生成的结果支持整组重抽。")
@@ -285,7 +343,8 @@ def create_image_blueprint(server):
         if job["status"] in ("completed", "failed") or not job.get("provider_task_id"):
             return result(job)
         model = job.get("model")
-        remote = provider.query(key, job["provider_task_id"], **({"model": model} if model in provider.MIDJOURNEY_MODELS else {}))
+        dynamic = job.get("svg_dynamic", False)
+        remote = provider.query(key, job["provider_task_id"], **({"model": model} if dynamic or model in provider.MIDJOURNEY_MODELS else {}))
         if remote["status"] in ("failed", "cancelled"):
             applied = store.apply(owner, request_id, "failed", p_error=remote.get('error_code') or "APIMART_TASK_FAILED")
             return result(applied["job"], applied.get("balance"))
@@ -314,7 +373,10 @@ def create_image_blueprint(server):
                     server.store_generated_image(name[:-4] + ".svg", provider.download_image(svg_url, svg=True))
                 server.store_generated_image(name, data)
                 names.append(name)
-            applied = store.apply(owner, request_id, "completed", p_images=names, p_token=token)
+            # Only the persisted policy and a server-side task query can enable
+            # variable billing. A missing receipt must still go to the new RPC.
+            settlement = {"p_cost_usd": remote.get("svg_cost_usd")} if dynamic else {}
+            applied = store.apply(owner, request_id, "completed", p_images=names, p_token=token, **settlement)
             return result(applied["job"], applied.get("balance"))
         except Exception:
             # Deterministic private filenames make a retry safe; no re-generation.
@@ -327,7 +389,7 @@ def create_image_blueprint(server):
 
     @bp.get("/config")
     def config():
-        return jsonify(success=True, platform_configured=bool(os.getenv("APIMART_IMAGE_API_KEY", "").strip()) and is_supabase_configured(), database_configured=is_supabase_configured(), models=[{"model": name, "credit_cost": 1, **spec} for name, spec in provider.ACTIVE_MODELS.items()])
+        return jsonify(success=True, platform_configured=bool(os.getenv("APIMART_IMAGE_API_KEY", "").strip()) and is_supabase_configured(), database_configured=is_supabase_configured(), models=[public_model(name, spec) for name, spec in provider.ACTIVE_MODELS.items()])
 
     @bp.post("/generations")
     def generate():
@@ -353,13 +415,6 @@ def create_image_blueprint(server):
                 tiers.resolution(model, data)
             except ValueError as error:
                 raise provider.ImageTaskError('IMAGE_RESOLUTION_INVALID', str(error)) from None
-            if mode == 'platform' and data.get('pricing_version') != tiers.VERSION:
-                tier = tiers.resolution(model, data)
-                refs = bool(data.get('reference_storage_paths') or data.get('reference_images_b64') or data.get('reference_b64') or data.get('previous_image'))
-                old = provider.MODELS[model].get('reference_credit_cost', provider.MODELS[model].get('credit_cost', 1)) if refs else provider.MODELS[model].get('credit_cost', 1)
-                old = provider.MODELS[model].get('resolution_credit_costs', {}).get(tier, old)
-                if tiers.unit_cost(model, tier, int(refs)) != old:
-                    raise provider.ImageTaskError('IMAGE_PRICING_CHANGED', '分辨率计费已更新，请刷新页面后提交。', 409)
         server.enforce_rate_limit("apimart-image-submit", owner, 8, 60)
         nano3 = model == provider.NANO3
         count_limit = {'max_count': provider.NANO3_REFERENCE_COUNT} if nano3 else {}
@@ -409,7 +464,7 @@ def create_image_blueprint(server):
                     raise provider.ImageTaskError("IMAGE_MASK_INVALID", str(error)) from None
             if mj:
                 if mask_path or data.get("mask_b64"):
-                    raise provider.ImageTaskError("IMAGE_MASK_INVALID", "此模型支持参考图和指令编辑，请移除选区蒙版。")
+                    raise provider.ImageTaskError("IMAGE_MASK_INVALID", "Midjourney 不支持选区蒙版，请移除蒙版后再试。")
                 store = MidjourneyStore()
                 action = data.get("mj_action", "imagine")
                 if action in ("variation", "reroll", "upscale", "upscale_creative"):
@@ -418,11 +473,26 @@ def create_image_blueprint(server):
                     parent = store.parent(owner, normalize_id(data.get("mj_parent_request_id")), model, action, data.get("mj_index"))
                     body = provider.build_request(model, data, parent_task_id=parent["provider_task_id"])
                     body["hd"] = bool(parent.get("mj_hd"))
+                    if model == provider.MIDJOURNEY_V9:
+                        if any(name in data and data[name] is not parent[name] for name in ("mj_hd", "mj_thinking")):
+                            raise provider.ImageTaskError("IMAGE_PRICING_CHANGED", "请刷新页面，确认原图的高清和思考设置后再提交。", 409)
+                        body["thinking"] = parent["mj_thinking"]
                 else:
                     body = provider.build_request(model, data, references)
             else:
                 body = grok_region.build_request(data, key, owner) if region_edit else provider.build_request(model, data, references, **({"mask": mask} if mask else {}))
-                store = ImageTierStore() if nano3 or (model in tiers.TIERS and data.get('pricing_version') == tiers.VERSION) else Seedream55ImageStore() if model == "seedream-5-5" else ImageStore()
+                if model in tiers.TIERS and mode == "platform" and not quote_matches(model, data, body):
+                    # An older tab may be replaying an accepted order after losing
+                    # the POST response. Never reserve or submit from a stale quote.
+                    if data.get("pricing_version") == tiers.VERSION:
+                        rows = ImageStore().jobs(owner, request_id)
+                        if rows and rows[0].get("request_fingerprint") == image_fingerprint(body):
+                            return jsonify(result(rows[0], idempotent=True)), 200
+                    raise provider.ImageTaskError("IMAGE_PRICING_CHANGED", "图片积分已更新，请刷新页面核对后再提交。", 409)
+                if nano3 or (model in tiers.TIERS and data.get("pricing_version") in (tiers.VERSION, tiers.APIMART_VERSION)):
+                    store = ImageTierStore()
+                else:
+                    store = Seedream55ImageStore() if model == "seedream-5-5" else ImageStore()
             prompt = str(data.get("prompt", "")).strip()
             if mj and body.get("task_id") and not prompt:
                 prompt = {"variation": "生成变体", "reroll": "整组重抽"}.get(action, "图片放大")

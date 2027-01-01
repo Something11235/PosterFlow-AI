@@ -6,7 +6,7 @@ import "./usageNotice.css";
 function NoticeBrand() {
   return (
     <div className="usage-notice-brand" aria-label="PosterFlow AI">
-      <img src="/pwa/posterflow-p-32.png" width="24" height="24" alt="" />
+      <img src="/pwa/swift-192.png" width="24" height="24" alt="" />
       PosterFlow AI
     </div>
   );

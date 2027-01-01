@@ -47,14 +47,15 @@ test('missing Flash is inserted after the original 2.6, respecting explicit admi
 
 test('order survives partial/older catalogs and cannot inject or drop items', () => {
   const bad = parseModelOrder({image:['retired',mj,mj,'suno'],unknown:['suno'],video:42});
-  assert.equal(bad.image[0],mj);
+  assert.deepEqual(bad.image.slice(0,2),['midjourney-v9',mj]);
   assert.equal(bad.image.length,choices.length);
   assert.deepEqual(Object.keys(bad),['image']);
   assert.deepEqual(parseModelOrder(null),{});
   const order = moveModel(moveModel(bad,'music','flowmusic',0),'image','gemini-nano-banana-2.1',0);
   const catalog = orderModels(MODEL_CATALOG,order);
   assert.equal(catalog[0].id,'nano-banana-2.1');
-  assert.equal(catalog[1].id,mj);
+  assert.equal(catalog[1].id,'midjourney-v9');
+  assert.equal(catalog[2].id,mj);
   assert.equal(catalog.find(model=>model.area==='music').id,'flowmusic');
   assert.deepEqual(catalog.map(m=>m.area),MODEL_CATALOG.map(m=>m.area));
   assert.deepEqual(orderModels([choices[0],choices.at(-2)],order),[choices.at(-2),choices[0]]);

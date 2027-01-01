@@ -1,8 +1,12 @@
+import {LauncherAction} from "../LauncherAction.jsx";
+import {inLauncher} from "../../lib/launcher.js";
 import {useLayoutEffect, useRef, useState} from "react";
 import {createPortal} from "react-dom";
-import {ArrowDownToLine, History, MessageCirclePlus, X} from "lucide-react";
-import {discussionBrief} from "../../lib/agent/discussion.js";
+import {ArrowDownToLine, Workflow, History, Plus, X} from "lucide-react";
+import {videoRequest} from "../../lib/agent/creativeSkills.js";
+import {productionBrief} from "../../lib/agent/discussion.js";
 import "./conversation.css";
+import "./chatDock.css";
 
 function Dialog({title,children,onClose}) {
   const ref=useRef(null);
@@ -15,29 +19,35 @@ function Dialog({title,children,onClose}) {
     onCancel={e=>{e.preventDefault();onClose();}}>{children}</dialog>,document.body);
 }
 
-export function AgentConversation({chat,goal,onUse,locked}) {
+export function AgentConversation({chat,goal,onUse,locked,onCanvas,serviceHost}) {
   const [review,choose]=useState(null);
-  const {turns,history,hasHistory,historyPanel,busy,pending,reading,waiting}=chat;
+  const {turns,history,historyPanel,busy,pending,reading,waiting}=chat;
   const unavailable=busy||locked||reading||waiting;
   const apply=text=>{choose(null);onUse(text);};
-  function fill(text){
-    const brief=discussionBrief(text);
+  function fill(text,question){
+    const brief=productionBrief(text,question);
     if(!goal.trim()&&brief.length<=6000)apply(brief);
     else choose(brief);
   }
-  if(!hasHistory&&!turns.length)return null;
-  return <section className="pa-talk" aria-label="Agent 对话">
-    <div className="pa-talk-title"><span>{turns.length?"本次对话":"之前的对话"}</span>
-      {turns.length>0&&<button type="button" disabled={unavailable||pending} onClick={chat.onNew}><MessageCirclePlus size={15}/>新对话</button>}
-      <button type="button" aria-label="对话记录" disabled={unavailable} aria-expanded={history} onClick={chat.onHistory}>
-        <History size={15}/>对话记录
-      </button>
-    </div>
+  return <>
+    {serviceHost&&createPortal(<>
+      {chat.serviceButton}
+      {chat.onHistory&&<button type="button" className="pa-nav-action" aria-label="历史记录" title="历史记录"
+        disabled={unavailable} aria-expanded={history} onClick={chat.onHistory}><History size={16}/><span>历史记录</span></button>}
+      {chat.onNew&&<button type="button" className="pa-nav-action" aria-label="新对话" title="新对话"
+        disabled={unavailable||!!pending} onClick={chat.onNew}><Plus size={16}/><span>新对话</span></button>}
+    </>,serviceHost)}
     {history&&<Dialog title="Agent 对话记录" onClose={chat.onHistory}><div className="ai-chat">{historyPanel}</div></Dialog>}
-    {turns.length>0&&<div className="ai-chat pa-thread">{chat.renderTranscript(reply=>
-      <button type="button" className="pa-use-answer" disabled={unavailable||pending}
-        onClick={()=>fill(reply)}><ArrowDownToLine size={14}/>用作制作要求</button>
-    )}</div>}
+    {turns.length>0&&<section className="ai-chat pa-thread" aria-label="Agent 对话">{chat.renderTranscript((reply,question)=>
+      <><button type="button" className="pa-use-answer" disabled={unavailable||pending}
+        onClick={()=>fill(reply,question)}><ArrowDownToLine size={14}/>用作制作要求</button>
+      {onCanvas&&videoRequest(question+" "+reply)&&<button type="button" className="pa-use-answer" disabled={unavailable||pending}
+        title="使用这条回复和已选制作附件，原画布不变" onClick={()=>onCanvas(productionBrief(reply,question),question)}>
+        <Workflow size={14}/>按回复搭画布</button>}
+      {inLauncher()&&<LauncherAction className="pa-use-answer" kind="fileText" disabled={unavailable||pending} value={reply}>
+        <ArrowDownToLine size={14}/>存为本机文稿</LauncherAction>}
+</>
+    )}</section>}
     {review!==null&&<Dialog title="带入制作要求" onClose={()=>choose(null)}>
       <div className="pa-review pf-tools">
         <header><h3>带入制作要求</h3><button type="button" aria-label="关闭" onClick={()=>choose(null)}><X size={16}/></button></header>
@@ -53,18 +63,28 @@ export function AgentConversation({chat,goal,onUse,locked}) {
         </div>
       </div>
     </Dialog>}
-  </section>;
+  </>;
 }
 
-export function AgentChatInput({chat,signedIn}){
-  const {ready,paused,custom,busy}=chat;
+export function AgentChatInput({chat,signedIn,tools}){
+  const {ready,paused,custom,busy,buildingCanvas,chooseAttachments}=chat;
+  function cost(){
+    if(chat.automatic)return signedIn?"完全访问 · 需求明确后自动制作并扣积分，模型对话按 Token 计费。":"登录后可用完全访问，登录不会自动制作。";
+    if(chooseAttachments)return "本次只选择附件，不提交生成任务、不扣费。";
+    if(buildingCanvas)return "本次只搭建画布，不生成视频、不扣费。点「确认生成」后才开始制作。";
+    if(custom)return "自带 Key · 对话和对话附件由中转站处理并计费";
+    if(!signedIn)return "登录后可对话 · 按实际 Token 计费";
+    if(paused)return "模型暂停，请更换模型";
+    return ready?"对话按实际 Token 计费，制作需确认后才开始。":"正在读取对话模型…";
+  }
+  const action=chooseAttachments?"选附件":buildingCanvas?"搭画布":"发送";
   return <>
     <div className="ai-chat pa-agent-input">{chat.composer}</div>
     <div className="pa-chat-note">
-      <small className="pa-chat-cost" id="pa-chat-cost">
-        {custom?"自带 Key · 对话和对话附件由中转站处理并计费":!signedIn?"登录后可对话 · 按实际 Token 计费":paused?"模型暂停，请更换模型":!ready?"正在读取对话模型…":"对话按实际 Token 计费，独立于制作预算"}
-      </small>
-      <small className="pa-send-hint">{busy?"Enter 排队 · Ctrl / ⌘ + Enter 引导":"Enter 发送 · Shift + Enter 换行"}</small>
+      {tools}
+      <small className="pa-chat-cost" id="pa-chat-cost" role="status">{cost()}</small>
+      {!!chat.draftLength&&<small className="pa-goal-count">{chat.draftLength} 字符</small>}
+      <small className="pa-send-hint">{busy?"Enter 排队 · Ctrl / ⌘ + Enter 引导":"Enter "+action+" · Shift + Enter 换行"}</small>
     </div>
   </>;
 }

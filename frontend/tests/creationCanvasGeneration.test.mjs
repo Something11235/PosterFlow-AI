@@ -67,7 +67,9 @@ test('each image node exposes the actual reference and resolution limits and sen
 
 test('Midjourney groups expose speeds and use the same four-image price for quote and dispatch', async t => {
   const ids = ['midjourney-v8.2', 'midjourney-niji-8'];
-  assert.deepEqual(canvasModelOptions('image').slice(-2).map(item => [item.value, item.badge]), ids.map(id => [id,'new']));
+  assert.deepEqual(canvasModelOptions('image').slice(-3).map(item => [item.value, item.badge]), [
+    ['midjourney-v9', 'new'], ...ids.map(id => [id, undefined]),
+  ]);
   const calls = [];
   t.mock.method(globalThis, 'fetch', async (url, init) => {
     assert.equal(url, '/api/apimart-images/generations');
@@ -96,6 +98,35 @@ test('Midjourney groups expose speeds and use the same four-image price for quot
     assert.equal(sent.resolution, undefined);
   }
   assert.equal(calls.length, 2);
+});
+
+test('V9 canvas preview, configured key and dispatch share the Fast grid and independent add-ons', async t => {
+  const model = 'midjourney-v9';
+  const options = { kind:'image', context, model, requestId, prompt:'雨后庭院' };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.equal(url, '/api/apimart-images/generations');
+    calls.push(JSON.parse(init.body));
+    return reply({ job: { status: 'processing' } });
+  });
+  for (const [mj_hd, mj_thinking, credits] of [[false,false,8], [true,false,12], [false,true,16], [true,true,20]]) {
+    const params = { mj_hd, mj_thinking, mj_action:'edits', mj_speed:'relax', size:'portrait_1_4' };
+    const settings = canvasGenerationSettings({ ...options, params });
+    assert.equal(settings.imageCount, 4);
+    assert.equal(settings.params.mj_speed, 'fast');
+    assert.equal(settings.params.mj_action, 'imagine');
+    const keys = canvasEffectiveControls(settings).map(c => c.key);
+    assert.ok(keys.includes('mj_thinking') && keys.includes('mj_hd'));
+    assert.ok(!keys.includes('mj_speed') && !keys.includes('mj_action'));
+    assert.deepEqual(canvasGenerationQuoteDetails({ ...options, params }), { credits, reservedCredits:credits });
+    assert.equal(canvasGenerationQuote({ ...options, params, context:ownImage('https://api.apimart.ai/v1/images/generations',model) }), 0);
+    assert.equal((await submitCanvasGeneration({ ...options, params, expectedCredits:credits })).status, 'pending');
+    const sent = calls.at(-1);
+    assert.deepEqual([sent.platform_model, sent.mj_speed, sent.mj_action, sent.count], [model, 'fast', 'imagine', 4]);
+    assert.deepEqual([!!sent.mj_hd, !!sent.mj_thinking], [mj_hd,mj_thinking]);
+  }
+  assert.throws(() => canvasGenerationSettings({...options, params:{mj_hd:true,size:'landscape_8_1'}}), /画幅/);
+  assert.equal(calls.length, 4);
 });
 
 test('recovering a Midjourney canvas group fetches every original in order and never submits a new task', async t => {

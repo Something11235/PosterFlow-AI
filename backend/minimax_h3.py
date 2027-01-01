@@ -2,10 +2,12 @@
 from decimal import Decimal
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.video_provider import VideoError, video_text, SIZES
     from backend.seedance20 import cost_credits
     from backend.music_provider import safe_media_url
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from video_provider import VideoError, video_text, SIZES
     from seedance20 import cost_credits
     from music_provider import safe_media_url
@@ -89,8 +91,8 @@ def estimate(body,refs):
     rates=MAX_RATES if maximum else RATES
     reference_rates=MAX_REFERENCE_RATES if maximum else RATES
     usd=Decimal(body['duration'])*rates[body['resolution']]+Decimal(ms)/1000*reference_rates[body['resolution']]+extras*(MAX_IMAGE_RATE if maximum else IMAGE_RATE)
-    return {'estimated':cost_credits(usd),'reserved':cost_credits(usd*Decimal('1.6')),
-            'estimated_usd':usd,'reference_ms':ms,'profile':MAX_PROFILE if maximum else PROFILE}
+    return video_estimate(body['model'], body['resolution'], body['duration'], ms, usd,
+                          MAX_PROFILE if maximum else PROFILE, cost_credits)
 
 
 def payload(body,refs,urls):

@@ -35,8 +35,8 @@
 .tavern-toast button:hover { background: #ffffff0c; }
 
 /* The lobby borrows the studio's editorial rhythm, with portraits as its focal point. */
-.tavern-lobby { max-width: 1500px; margin: 0 auto; padding: 24px 38px 26px; }
-.tavern-page-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 20px; }
+.tavern-lobby { max-width: 1500px; margin: 0 auto; padding: 0 38px 26px; }
+.tavern-page-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: var(--pf-topbar-height); padding-block: var(--pf-topbar-inset); margin-bottom: 8px; }
 .tavern-page-bar > span { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; }
 .tavern-page-bar > span > svg { color: var(--tavern-blue); }
 .tavern-page-bar i { margin-left: 9px; padding-left: 18px; border-left: 1px solid #314056; color: var(--tavern-muted); font-size: 9px; font-style: normal; font-weight: 400; letter-spacing: .16em; }
@@ -159,11 +159,11 @@
 .tavern-save-label { display: flex; align-items: center; gap: 6px; margin-top: 14px; padding: 11px 5px 0; border-top: 1px solid var(--tavern-border); color: var(--tavern-muted); font-size: 9px; line-height: 1.7; }
 .tavern-save-label svg { color: #8dbaaf; }
 .tavern-chat-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.tavern-chat-header { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; min-height: 83px; padding: 17px 26px; border-bottom: 1px solid var(--tavern-border); background: #0f16237a; }
+.tavern-chat-header { display: flex; align-items: center; gap: 9px; flex: 0 0 auto; min-height: var(--pf-topbar-height); padding: var(--pf-topbar-inset) 26px; border-bottom: 1px solid var(--tavern-border); background: #0f16237a; }
 .tavern-chat-header > div { flex: 1; min-width: 0; }
 .tavern-chat-header h1 { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--tavern-text); font-size: 18px; line-height: 1.5; font-weight: 500; overflow-wrap: anywhere; }
 .tavern-chat-header h1 > span { padding: 2px 5px; border: 1px solid #354760; border-radius: 4px; color: #9fb6d9; font-size: 9px; line-height: 1.5; font-weight: 400; white-space: nowrap; }
-.tavern-chat-header p { margin: 5px 0 0; color: var(--tavern-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+.tavern-chat-header p { margin: 1px 0 0; color: var(--tavern-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .tavern-mobile-back { display: none; }
 .tavern-message-list { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 28px 30px 20px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #334762 transparent; }
 .tavern-message-list::before { content: ''; flex: 1 0 0; }
@@ -267,7 +267,7 @@
   .tavern-hero-actions .tavern-button { padding-right: 11px; padding-left: 11px; }
 }
 @media (max-width: 1023px) {
-  .tavern-lobby { padding: 20px 26px 26px; }
+  .tavern-lobby { padding: 0 26px 26px; }
   .tavern-hero h1 { font-size: 42px; }
   .tavern-hero { padding-top: 22px; }
   .studio-app > .flex:has(.studio-workspace[data-studio-area="tavern"] .tavern-chat-layout) {
@@ -284,8 +284,7 @@
   }
 }
 @media (max-width: 760px) {
-  .tavern-lobby { padding: 16px 20px 24px; }
-  .tavern-page-bar { padding-bottom: 10px; }
+  .tavern-lobby { padding: 0 20px 24px; }
   .tavern-page-bar i { display: none; }
   .tavern-hero { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 22px; min-height: 330px; padding-top: 25px; padding-bottom: 30px; }
   .tavern-hero-copy > .tavern-eyebrow { font-size: 9px; letter-spacing: 0; }
@@ -314,7 +313,7 @@
   .tavern-chat-layout .tavern-conversations { display: none; }
   .tavern-chat-layout .tavern-mobile-back { display: inline-flex; }
   .tavern-chat-column { flex: 1; }
-  .tavern-chat-header { min-height: 78px; padding: 12px 12px 12px 8px; gap: 4px; }
+  .tavern-chat-header { padding-inline: 8px 12px; gap: 4px; }
   .tavern-chat-header h1 { gap: 7px; font-size: 17px; }
   .tavern-chat-header p { font-size: 9px; }
   .tavern-chat-header h1 > span { font-size: 8px; }
@@ -439,7 +438,6 @@
 .tavern-chat-information > summary { display: flex; gap: 8px; align-items: center; cursor: pointer; min-height: 34px; padding: 6px 20px; font-size: 11px; color: #a9bfdc; list-style: none; }
 .tavern-chat-information > summary > span { margin-left: auto; color: #8296b1; font-size: 10px; }
 .tavern-message-statistics > summary { cursor: pointer; margin-top: 7px; font-size: 10px; color: #8ca6c9; }
-.tavern-chat-column > .tavern-chat-header { min-height: 64px; padding-top: 10px; padding-bottom: 10px; }
 .tavern-bgm-player { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:8px 12px; border:1px solid var(--tavern-border); border-radius:10px; margin-bottom:8px; background:var(--tavern-panel, #111a28); }
 .tavern-bgm-player > span { display:flex; align-items:center; gap:7px; flex:1; min-width:100px; overflow-wrap:anywhere; font-size:12px; color:var(--tavern-muted); }
 .tavern-bgm-player audio { width:240px; max-width:100%; height:32px; color-scheme:dark; }

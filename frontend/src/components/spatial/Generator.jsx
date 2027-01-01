@@ -3,16 +3,14 @@ import { checkpointOf, clearCheckpoint, isSceneDraft, prepareStudioRequest, stud
 import { TEXT_MODEL_NAMES } from '../../lib/textModels';
 import { MODEL_WARNINGS, publishModelStatus, usePlatformStatus } from '../../lib/modelBadges';
 import { recordModelUse } from '../../lib/modelChoices';
-import ModelPicker from '../ModelPicker';
-import {effortHint,effortLabels,effortOptions} from '../../lib/reasoningEffort';
+import CreationModelMenu from '../CreationModelMenu';
 import { TEXT_BODY_LIMIT } from '../../lib/contextTokens';
 import { maxSegments } from '../../lib/spatial/continuation';
 import { generateStudio } from '../../lib/spatial/persistent';
 import { createPersistentRun } from '../../lib/persistent';
 import { stopChatRequest } from '../../lib/chatControls';
-import PersistentMode from '../PersistentMode';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import { ExternalLink, Maximize2, ChevronDown, FileText, Paperclip, LoaderCircle, RefreshCw, Sparkles, X } from 'lucide-react';
+import { ExternalLink, Maximize2, ChevronDown, FileText, Plus, LoaderCircle, RefreshCw, Sparkles, X } from 'lucide-react';
 import { userCredits } from '../../lib/credits';
 import { MODEL_GALLERY } from '../../lib/promptResources';
 import { PromptEditor, PromptExamples } from './PromptExamples';
@@ -106,14 +104,14 @@ function Attachments({items,limit,disabled,attaching,attach,remove,characters,to
       <img src={preview.image} alt={preview.name}/>
     </button>}
     <div className="pfsp-composer-meta">
-      <label className="pfsp-reference" title="图片、PDF、Office 文档、日志、网页和文本源码">
-        <Paperclip size={16}/>{attaching?'读取中…':'上传附件'}
+      <label className="pfsp-reference" title="上传附件 · 图片、PDF、Office 文档、日志、网页和文本源码">
+        {attaching?<LoaderCircle className="pfsp-spin" size={18} aria-hidden="true"/>:<Plus size={21} aria-hidden="true"/>}
         <input type="file" multiple disabled={disabled} accept={studioAccept} aria-label="上传附件"
           onChange={e=>{attach(Array.from(e.target.files));e.target.value='';}}/>
       </label>
       {children}
-      <small>{images.length?images.length+'/'+limit+' 张':'可粘贴截图'}</small>
-      <small>{characters.toLocaleString()} 字符</small>
+      <small role="status">{attaching?'读取中…':images.length?images.length+'/'+limit+' 张':'可粘贴截图'}</small>
+      <small className="pfsp-character-count">{characters.toLocaleString()} 字符</small>
     </div>
     {tokenizerError && <small className="pfsp-ref-note">暂时无法计算 Token，提交时将重试。</small>}
     {scope && <SourceScope scope={scope}/>}
@@ -430,16 +428,11 @@ export default function Generator({kind,showCode,onInspect,queryId,setQueryId,te
       !pending && !busy && !checkpoint && draft.tasks?.length>0 && <p role="status" className="pfsp-hint">
         {draft.tasks[0].status==='completed'?'上次生成已完成。':'上次生成未完成。'}{chargeNotice(draft.tasks[0],admin)}
       </p>}
-      <ModelPicker className="pfsp-model" aria-label="生成模型" value={model} options={options} disabled={frozen}
-        onChange={next=>{patch({model:next,effort:'high'});setError('');}}/>
+      <CreationModelMenu label="生成模型" model={model} options={options} disabled={frozen}
+        onModel={next=>{patch({model:next,effort:'high'});setError('');}}
+        efforts={efforts?.length?efforts:studioEfforts} effort={studioEffort(draft)} onEffort={effort=>patch({effort})}
+        plan={job?.plan||plan} setPlan={!pending||job?.plan?setPlan:null} planDisabled={busy||attaching}/>
       {!pending && (paused||unavailable) && <p className="pfsp-error" role="alert">{paused?MODEL_WARNINGS.paused.detail:'当前模型暂不可用，请切换模型或稍后再试。'}</p>}
-      <label className="pfsp-field pfsp-effort" title={effortHint}>
-        思考强度
-        <select aria-label="思考强度" value={studioEffort(draft)} disabled={frozen} onChange={e=>patch({effort:e.target.value})}>
-          {effortOptions(efforts?.length?efforts:studioEfforts).map(id=><option key={id} value={id}>{effortLabels[id]}</option>)}
-        </select>
-      </label>
-      {(!pending || job?.plan) && <PersistentMode value={job?.plan || plan} onChange={setPlan} disabled={busy || attaching} custom={false}/>}
       {!busy && !pending && plan && <p className="pfsp-hint">AI 会试跑工程并修正问题，复核通过后自动结束。</p>}
       {!pending && !tooLarge && <Pricing rates={rates} estimate={estimate} admin={admin} source={free}/>}
       {busy && <p className="pfsp-hint">可在「我的项目」中新建或切换项目，请保持此页面打开。</p>}

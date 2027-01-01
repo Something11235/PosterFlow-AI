@@ -1,3 +1,4 @@
+import { acceptsFrameVideo } from "./creationCanvasFrames.js";
 import { readGuestCanvasLogin, forgetGuestCanvasLogin } from "./creationCanvasLogin.js";
 
 const DB_NAME = "posterflow-creation-canvas";
@@ -372,13 +373,14 @@ export function claimCanvasRun(owner, projectId, nodeId, expectedRequestId = nul
 
 // The generation adapter awaits this exclusive fence immediately before its
 // only paid POST. Upload/prepare may be cancelled safely by another tab.
-export function markCanvasRunDispatched(owner, id, nodeId, requestId) {
+export function markCanvasRunDispatched(owner, id, nodeId, requestId, verify) {
   return access(owner, PROJECTS, "readwrite", async tx => {
     const project = assertProject(await request(tx.objectStore(PROJECTS).get(projectKey(owner, id))));
     const run = project.nodes.find(node => node.id === nodeId)?.run;
     if (run?.requestId !== requestId || run?.status !== "pending" || run.phase !== "preparing") {
       throw new Error("准备状态已更改，本次提交已停止。");
     }
+    verify?.(project);
     run.phase = "dispatched";
     return writeProject(tx, project);
   });
@@ -438,7 +440,7 @@ const allowedInputs = {
   video: ["prompt", "reference", "image", "frame", "video", "audio", "tts"],
   audio: ["prompt", "reference", "image", "frame", "video", "audio", "tts"],
   tts: ["prompt"],
-  frame: ["video"],
+  frame: ["video", "reference"],
 };
 
 export function connectCanvasNodes(project, fromId, toId) {
@@ -450,11 +452,14 @@ export function connectCanvasNodes(project, fromId, toId) {
     if (target.type === "tts") throw new Error("语音合成仅支持连接提示词，也可以在节点内直接输入朗读内容。");
     throw new Error("这两个节点的素材类型不匹配。");
   }
+  if (target.type === "frame" && source.type === "reference" && !acceptsFrameVideo(source)) {
+    throw new Error("提取尾帧需要视频，请在参考素材中选择视频文件。");
+  }
   if (target.type === "audio" && source.type === "reference" && source.assetKind === "document") throw new Error("音频节点接受图片、视频、音频或提示词。请在翻配参数中指定字幕。");
   if (target.type === "image" && source.type === "reference" && source.assetKind && source.assetKind !== "image") throw new Error("生图节点仅支持图片参考素材。");
   if (project.edges.some(edge => edge.from === fromId && edge.to === toId)) throw new Error("这两个节点已经连接。");
   if (target.type === "frame" && project.edges.some(edge => edge.to === toId)) {
-    throw new Error("尾帧节点只能连接一段视频，请先移除原连接。");
+    throw new Error("尾帧节点只能连接一段视频。请先断开原连接，或再添加一个尾帧节点。");
   }
   const pending = [toId], visited = new Set();
   while (pending.length) {
@@ -463,6 +468,15 @@ export function connectCanvasNodes(project, fromId, toId) {
     if (visited.has(id)) continue;
     visited.add(id);
     for (const edge of project.edges) if (edge.from === id) pending.push(edge.to);
+  }
+  // The starter graph already wires its reference to the image node. When
+  // the user inserts a frame from that same video, route this unusable video
+  // edge through the frame. Preserve the order and all other references.
+  if (source.type === "frame" && target.type === "image") {
+    const upstream = project.edges.find(e => e.to === fromId)?.from;
+    const video = project.nodes.find(n => n.id === upstream && n.type === "reference" && n.assetKind === "video");
+    const direct = video && project.edges.find(e => e.to === toId && e.from === upstream);
+    if (direct) return {...project, edges:project.edges.map(e => e === direct ? {...e,from:fromId} : e)};
   }
   return { ...project, edges: [...project.edges, { id: crypto.randomUUID(), from: fromId, to: toId }] };
 }

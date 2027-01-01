@@ -1,0 +1,123 @@
+/* Give the Agent chat the space left below the live banner and section bar.
+   The welcome screen, task page and task library keep their normal page scroll. */
+.studio-scroll:has(>.pa-workspace>.pa-composer-host:not([hidden])>.has-conversation) {
+  overflow:hidden;overscroll-behavior:contain
+}
+.pa-workspace:has(>.pa-composer-host:not([hidden])>.has-conversation) {
+  display:flex;flex-direction:column;height:100%;min-height:0;padding-bottom:8px
+}
+.pa-workspace:has(>.pa-composer-host:not([hidden])>.has-conversation)>.pa-top {
+  flex:none;margin-bottom:0
+}
+.pa-composer-host:not([hidden]):has(>.has-conversation) {
+  flex:1;min-height:0;display:flex;flex-direction:column
+}
+.pa-workspace .pa-create.has-conversation {
+  flex:1;min-height:0;display:flex;flex-direction:column;width:100%;margin:0 auto
+}
+.pa-workspace .has-conversation .pa-thread,
+.pa-workspace .has-conversation .pa-thread .chat-transcript {
+  flex:1 1 0;min-height:0;max-height:none
+}
+.pa-thread .chat-log {
+  overscroll-behavior-y:contain;scrollbar-gutter:stable;
+  padding-block:14px 8px;scroll-padding-block:10px
+}
+.has-conversation #pa-compose-area:not([hidden]) {
+  display:block;flex:none;min-height:0;max-height:58%;overflow-y:auto;
+  overscroll-behavior:contain;border-radius:18px
+}
+.pa-workspace .has-conversation .pa-compose {padding:10px 16px 7px;border-radius:18px;box-shadow:none}
+.pa-workspace .has-conversation .chat-composer .chat-input-wrap textarea {
+  min-height:42px;height:54px;max-height:min(180px,24dvh);resize:vertical
+}
+.has-conversation .pa-agent-input .chat-composer>.chat-actions {margin-top:4px}
+.has-conversation .pa-chat-note {align-items:center;gap:10px;border:0;padding:0;margin:4px 0 0}
+.has-conversation .pa-chat-cost {flex:1;min-width:0}
+.pa-workspace .pa-chat-note .pa-toggle-tools {
+  color:var(--pf-ink);border:0;background:transparent;font-size:13px;
+  padding:3px 6px;min-height:30px;gap:5px;white-space:nowrap
+}
+.pa-chat-note .pa-toggle-tools[aria-expanded=false] svg:last-child {transform:rotate(180deg)}
+.pa-workspace .pa-toggle-tools[aria-expanded=true],.pa-workspace .pa-toggle-tools:hover:not(:disabled) {
+  background:var(--pa-tint);color:var(--pf-blue)
+}
+#pa-conversation-tools:not([hidden]) {
+  min-height:0;flex:0 1 auto;max-height:min(36%,320px);overflow-y:auto;overscroll-behavior:contain;
+  margin-bottom:6px;padding:12px 16px;border:1px solid var(--pf-edge);border-radius:16px;
+  background:var(--pa-film)
+}
+#pa-conversation-tools .pa-prefs {margin:6px 0}
+#pa-conversation-tools .pa-samples {margin-top:8px}
+.pa-dock-handle {flex:none;position:relative;display:flex;justify-content:center;align-items:center}
+.pa-workspace .pa-dock-handle .pa-fold {
+  min-height:0;height:28px;width:88px;padding:0;justify-content:center;
+  border:0;background:transparent;color:var(--pf-mute);border-radius:20px
+}
+.pa-workspace .pa-dock-handle .pa-fold:hover:not(:disabled) {color:var(--pf-ink);background:var(--pa-tint)}
+.pa-dock-handle .pa-fold[aria-expanded=false] svg {transform:rotate(180deg)}
+.pa-workspace .pa-dock-handle .pa-fold-stop {position:absolute;right:0;font-size:13px;min-height:28px;padding:4px 8px}
+.pa-top .pa-service-slot {align-items:center;gap:inherit}
+.pa-top .pa-nav-action {white-space:nowrap}
+@media(max-width:1023px) {
+  .studio-app[data-studio-page=agent]:has(.pa-composer-host:not([hidden])>.has-conversation) {
+    height:100dvh;overflow:hidden
+  }
+  .studio-app[data-studio-page=agent]:has(.pa-composer-host:not([hidden])>.has-conversation)>div:first-child {
+    min-height:0;height:100%
+  }
+  .studio-app[data-studio-page=agent]:has(.pa-composer-host:not([hidden])>.has-conversation)>div:first-child>main,
+  .studio-workspace[data-studio-area=agent]:has(.pa-composer-host:not([hidden])>.has-conversation) {
+    min-height:0;flex:1
+  }
+}
+@media(max-width:850px){
+  .pa-top .pa-nav-action span {display:none}
+  .pa-top .pa-nav-action {width:38px;padding-inline:0;justify-content:center}
+}
+@media(max-width:720px){
+  .pa-workspace .has-conversation .pa-compose {padding:8px 10px 6px;border-radius:15px}
+  .pa-workspace .has-conversation .pa-chat-note {gap:6px;font-size:12px}
+  .has-conversation .pa-chat-note .pa-goal-count {display:none}
+  .pa-workspace .pa-dock-handle .pa-fold {height:34px}
+  .pa-workspace .pa-toggle-tools {min-height:34px}
+  .pa-workspace .pa-top .pa-nav-action,.pa-workspace .pa-top .pa-service-slot>.pf-service-button,
+  .pa-workspace .pa-top>div+div>button {padding-inline:0;justify-content:center;width:36px}
+  .pa-workspace .pa-top .pa-service-slot>.pf-service-button span,.pa-workspace .pa-top>div+div>button span {display:none}
+}
+@media(max-width:520px){
+  .studio-workspace .pa-top.pf-section-bar .pf-watch span {display:none}
+  .studio-workspace .pa-top.pf-section-bar .pf-watch {width:34px;padding:0;justify-content:center}
+  .studio-workspace .pa-top.pf-section-bar>div:first-child>svg {display:none}
+}
+@media(max-width:379px){
+  .studio-workspace .pa-top.pf-section-bar>div {gap:2px}
+  .studio-workspace .pa-top .pa-service-slot>button,
+  .studio-workspace .pa-top.pf-section-bar>div+div>button {width:32px;min-width:0}
+}
+@media(max-height:540px) {
+  .pa-workspace .has-conversation .chat-composer .chat-input-wrap textarea {min-height:32px;height:38px}
+  .pa-workspace .pa-dock-handle .pa-fold {height:25px}
+}
+/* The aurora strip extends to the scrollport edges. Reserve the fold control
+   inside that strip even when its inline padding is provided by the theme. */
+.studio-app[data-studio-page=agent] .studio-workspace .pa-workspace>.pa-top.pf-section-bar {
+  padding-inline-end:calc(var(--pf-handle-edge) + 42px)
+}
+@media (max-width:720px), (pointer:coarse) {
+  .studio-app[data-studio-page=agent] .studio-workspace .pa-workspace>.pa-top.pf-section-bar {
+    --pf-handle-edge:4px
+  }
+}
+@media(min-width:721px) and (max-width:1139px) {
+  .pa-workspace .pa-top>div,.pa-workspace .pa-top {gap:6px}
+  .pa-workspace .pa-top .pa-service-slot>.pf-service-button {width:38px;justify-content:center;padding-inline:0}
+  .pa-workspace .pa-top .pa-service-slot>.pf-service-button span {display:none}
+}
+@media(max-width:379px) {
+  .studio-app[data-studio-page=agent] .studio-workspace .pa-workspace>.pa-top.pf-section-bar {
+    margin-inline:-14px;padding-inline-start:6px
+  }
+  .studio-workspace .pa-top.pf-section-bar>div:first-child button,
+  .studio-workspace .pa-top.pf-section-bar>div+div .pa-service-slot>button {min-width:0;width:32px;padding-inline:0;justify-content:center}
+}

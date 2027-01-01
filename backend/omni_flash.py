@@ -3,9 +3,11 @@ import uuid
 from decimal import Decimal
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.video_provider import VideoError, video_text, TASK_ID
     from backend.seedance20 import cost_credits
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from video_provider import VideoError, video_text, TASK_ID
     from seedance20 import cost_credits
 
@@ -62,8 +64,7 @@ def validate_references(refs,body):
 def estimate(body,refs):
     ref_ms=validate_references(refs,body)
     usd=RATES[body['resolution']]*10
-    return {'estimated':cost_credits(usd),'reserved':cost_credits(usd*Decimal('1.6')),
-            'estimated_usd':usd,'reference_ms':ref_ms,'profile':PROFILE}
+    return video_estimate(MODEL, body['resolution'], -1, ref_ms, usd, PROFILE, cost_credits)
 
 
 def payload(body,refs,urls,source=None):

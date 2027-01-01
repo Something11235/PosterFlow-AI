@@ -5,7 +5,7 @@ import { SavedImageModelContext } from "../lib/imageToolboxContext";
 import { checkModelBadges } from "../lib/modelBadges";
 import ModelPicker from "./ModelPicker";
 
-export default function ImageModelSelect({ model = "", billingMode = "platform", onModelChange, onOpenProvider, onCompare, disabled = false, referenceCount = 0, resolution = "", outputFormat = "png", mjSpeed }) {
+export default function ImageModelSelect({ model = "", billingMode = "platform", onModelChange, onOpenProvider, onCompare, disabled = false, referenceCount = 0, resolution = "", outputFormat = "png", mjSettings }) {
   const id = useId();
   const savedModel = useContext(SavedImageModelContext);
   return <div className="iw-model mb-4 rounded-lg border border-border-subtle bg-bg-primary/40 p-3">
@@ -21,6 +21,6 @@ export default function ImageModelSelect({ model = "", billingMode = "platform",
     <ModelPicker billingMode={billingMode} id={id} value={model} onChange={onModelChange} disabled={disabled}
       options={imagePickerOptions(model, billingMode, savedModel)}/>
     <p className="mt-2 text-xs text-text-muted">{billingMode === "platform" ? "平台积分" : "自带 API Key"}</p>
-    {model && <p className="mt-2 text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "platform" ? imageSelectedPricingLabel(model, referenceCount, resolution, outputFormat, mjSpeed) : "自带 API Key 不扣网站积分。"}</p>}
+    {model && <p className="mt-2 text-xs leading-5 text-text-muted" aria-live="polite">{billingMode === "platform" ? imageSelectedPricingLabel(model, referenceCount, resolution, outputFormat, mjSettings) : "自带 API Key 不扣网站积分。"}</p>}
   </div>;
 }

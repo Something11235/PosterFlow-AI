@@ -2,13 +2,44 @@
 .studio-phone-home-install,
 .studio-phone-sheet:not([open]) { display: none; }
 
-.studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen) {
+/* Account controls and the sidebar can leave little room for the desktop link. */
+@media (min-width: 768px) {
+  .workspace-topbar-content:has(.studio-desktop-install) { container: desktop-entry / inline-size; }
+}
+@container desktop-entry (max-width: 640px) {
+  .studio-topbar.has-github-support > div { gap: 7px; }
+  .studio-topbar.has-github-support .studio-desktop-install { padding-inline: 12px; }
+}
+.studio-topbar .studio-desktop-install {
+  flex: none;
+  gap: 8px;
+  padding-inline: 16px;
+  border: 1px solid #93c5ff80;
+  border-radius: 10px;
+  color: #fff;
+  background: linear-gradient(115deg, #1162cf, #3b58d6 58%, #6048ce);
+  box-shadow: inset 0 1px 0 #ffffff26, 0 3px 12px #174bc633;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.studio-topbar .studio-desktop-install:hover {
+  background: linear-gradient(115deg, #146ad9, #445fda 58%, #6a50d3);
+  border-color: #c0d9ffb3;
+}
+.studio-topbar .studio-desktop-install:focus-visible {
+  outline: 2px solid var(--day-accent, #a9d8ff);
+  outline-offset: 3px;
+}
+.studio-topbar .studio-desktop-install:active { box-shadow: inset 0 2px 5px #102e854d; }
+.studio-topbar .studio-desktop-fullscreen {
   border-color: var(--day-border-default, #365887);
   background: var(--day-accent-dim, #192c48);
   color: var(--day-accent, #c4daff);
   white-space: nowrap;
 }
-.studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen):hover { background: var(--day-bg-hover, #20395e); }
+.studio-topbar .studio-desktop-fullscreen:hover { background: var(--day-bg-hover, #20395e); }
 @media (max-width: 767px) {
   .studio-topbar :is(.studio-desktop-install, .studio-desktop-fullscreen) { display: none; }
 }
@@ -23,8 +54,8 @@
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    min-height: 56px;
-    padding: max(6px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px));
+    min-height: var(--pf-topbar-height);
+    padding: max(var(--pf-topbar-inset), env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) var(--pf-topbar-inset) max(16px, env(safe-area-inset-left, 0px));
   }
   .studio-app .studio-nav.studio-with-mobile-dock > :is(.studio-nav-caption, .studio-primary-nav, .studio-secondary-nav) { display: none; }
   .studio-app .studio-nav .studio-mobile-account > :not(.pf-account-entry, .pf-theme-button) { display: none; }

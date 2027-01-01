@@ -48,9 +48,20 @@ REFERENCE_FAILURE_REASONS = {
 }
 
 
+IMAGE_COPYRIGHT_NOTICE = '图片服务提示生成结果可能涉及版权，请调整提示词或参考图后重试。'
+
+
 def image_failure_code(value, status=None):
-    return 'IMAGE_PROVIDER_TIMEOUT' if is_timeout(value, status) else 'APIMART_TASK_FAILED'
+    if is_timeout(value, status):
+        return 'IMAGE_PROVIDER_TIMEOUT'
+    # Only an explicit provider warning identifies this case. Never store its
+    # raw payload or infer copyright from an ordinary failed task or prompt.
+    if '生成的图片可能涉及版权' in error_text(value):
+        return 'IMAGE_COPYRIGHT_NOTICE'
+    return 'APIMART_TASK_FAILED'
 
 
 def image_failure_reason(code):
+    if code == 'IMAGE_COPYRIGHT_NOTICE':
+        return IMAGE_COPYRIGHT_NOTICE
     return REFERENCE_FAILURE_REASONS.get(code) or (IMAGE_TIMEOUT if code == 'IMAGE_PROVIDER_TIMEOUT' else '图片服务未完成本次任务，已按实际结果退回预留积分。')

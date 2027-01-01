@@ -1,7 +1,7 @@
 /* Paint interface surfaces only. Media players, exports, user backgrounds,
    canvas artwork, slide previews and embedded documents keep their own colors. */
 :root[data-backdrop="aurora"] .studio-app {
-  /* Give each feature its native tokens so nested states continue to work. */
+  /* Match workspace text accents to the overview headline. */
   .cv-layout {
     --cv-line:var(--aurora-edge);--cv-bg:var(--aurora-solid);--cv-control:var(--aurora-input);
     --cv-accent:var(--aurora-link);--cv-fg:var(--aurora-ink);--cv-sub:#d4e6fa;--cv-muted:var(--aurora-muted);
@@ -17,17 +17,17 @@
     --studio-ink:var(--aurora-ink);--studio-hint:var(--aurora-muted);--studio-blue:var(--aurora-link);
   }
   .pfsp {
-    --sp-text:var(--aurora-ink);--sp-soft:#d0e2fc;--sp-dim:var(--aurora-muted);--sp-accent:var(--aurora-link);
+    --sp-accent:var(--aurora-link);--sp-text:var(--aurora-ink);--sp-soft:#d0e2fc;--sp-dim:var(--aurora-muted);
     --sp-border:var(--aurora-edge);--sp-panel:var(--aurora-solid);--sp-control:var(--aurora-control);--sp-well:#0c1e3c;
     background:transparent;
   }
   .tavern-workspace {
     --tavern-bg:#102141;--tavern-raised:var(--aurora-control);--tavern-panel:var(--aurora-solid);
-    --tavern-border:var(--aurora-edge);--tavern-blue:var(--aurora-link);--tavern-muted:var(--aurora-muted);
+    --tavern-blue:var(--aurora-link);--tavern-border:var(--aurora-edge);--tavern-muted:var(--aurora-muted);
     --tavern-text:var(--aurora-ink);--tavern-secondary:#d3e5fa;
   }
   .community-page.studio-page {
-    --cq-ink:var(--aurora-ink);--cq-muted:var(--aurora-muted);--cq-blue:var(--aurora-link);
+    --cq-blue:var(--aurora-link);--cq-ink:var(--aurora-ink);--cq-muted:var(--aurora-muted);
     --cq-line:var(--aurora-edge);--cq-panel:var(--aurora-solid);
   }
   .ai-chat {--chat-line:var(--aurora-edge)}
@@ -50,18 +50,18 @@
   :is(.studio-start-pair>section,.studio-media-card,.studio-feature-entry,.studio-model-card,
       .home-resource,.community-card,.tavern-character-card):hover {border-color:#77a9e7}
   .studio-start-pair :is(.studio-agent-copy,.studio-canvas-feature-copy) p {color:#c1d7f2}
-  .studio-page .studio-eyebrow {color:var(--aurora-link)}
   .studio-scroll {scrollbar-color:#739ed06e transparent}
-  .studio-github-support {background:#0a1a3761;color:#c3dfff;border-color:var(--aurora-line)}
-  .studio-top-drafts,.studio-credit-card {background:var(--aurora-control)}
+  .studio-page .studio-eyebrow {color:var(--aurora-link)}
+  .studio-github-support {background:#0a1a3761;color:var(--aurora-link);border-color:var(--aurora-line)}
+  .studio-top-drafts:not(.studio-desktop-install),.studio-credit-card {background:var(--aurora-control)}
   :is(.pa-compose,.chat-composer,.pfsp-composer,.cv-prompt,.video-prompt-editor):focus-within {
-    border-color:var(--aurora-link);box-shadow:0 0 0 3px #91cfff24;
+    border-color:var(--aurora-focus-ring);box-shadow:0 0 0 3px #91cfff24;
   }
   .pfsp-view {background-color:#0c1d3952}
   .tavern-message-list[data-background=none] {background-color:#0c1d3970}
   :is(.video-references,.video-prompt-editor,.video-model-settings,.video-generation-controls,
       .music-reference-empty,.music-reference-card,.music-track,.studio-form-footer,.ppt-preview-header,
-      .pfsp-composer,.pfsp-dock,.chat-persistent,.tavern-composer-area,.tavern-chat-layout,
+      .pfsp-composer,.pfsp-dock,.tavern-composer-area,.tavern-chat-layout,
       .creative-materials .pf-asset-drawer>summary,.community-search,.community-sort) {
     background:var(--aurora-soft);border-color:var(--aurora-line);
   }

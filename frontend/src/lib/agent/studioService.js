@@ -30,7 +30,7 @@ export async function studioBody(ctx){
   if(!row||row.available===false)throw new Error("专业工作区模型暂不可用。");
   const rates=limits&&{...limits,input_limit:row.input_token_limit??limits.input_limits?.[row.id]??config.studio.input_limits?.[row.id]??limits.input_limit};
   const {body,pause}=await prepareStudioRequest({kind,model:step.model,content,images,rates},
-    {...draft,modify:!!source,prompt:content,effort:"high"},step.rid);
+    {...draft,modify:!!source,prompt:content,effort:step.params.effort||"high"},step.rid);
   if(pause||!body)throw new Error("当前工程超出模型的内容限制或无法完成计数，请先缩小参考范围。");
   return {...body,allow_stop:true,persistent_budget:unitLabel(step.limit),auto_continue:false};
 }

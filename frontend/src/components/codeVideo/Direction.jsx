@@ -1,13 +1,11 @@
 import CinematicPreset from "../CinematicPreset.jsx";
 import { useRef, useState } from 'react';
-import { ChevronDown, FileText, Film, Paperclip, Music2, Sparkles, Square, X, WandSparkles } from 'lucide-react';
+import { FileText, Film, Paperclip, Music2, Sparkles, Square, X, WandSparkles } from 'lucide-react';
 import { isChatImage, pastedChatImages, chatImageTypes } from '../../lib/chatImages.js';
 import { audioFile, picture } from '../../lib/codeVideo/project.js';
-import { effortHint, effortLabels } from '../../lib/reasoningEffort.js';
 import { assistedSearchHint, needsResearch } from '../../lib/webSearch.js';
 import ChatService from '../ChatService';
-import ModelPicker from '../ModelPicker';
-import PersistentMode from '../PersistentMode';
+import CreationModelMenu from '../CreationModelMenu';
 import { canReviewFrames } from '../../lib/codeVideo/review.js';
 import { ServiceButton } from '../ServiceSettings';
 import { readScript, scriptAccept, validateScripts } from '../../lib/codeVideo/scripts.js';
@@ -100,20 +98,15 @@ export default function Direction({project,patch,modify,setModify,session,genera
           <ServiceButton kind="代码视频" custom={custom} className="cv-settings" label={custom?'服务设置':'自带 API Key'}
             configured={!custom||configured} onClick={()=>service.setSettings(true)}/>
         </div>
-        {custom?<button className="cv-btn cv-own" id="cv-model" type="button" onClick={()=>service.setSettings(true)}>
-          <span>自定义 API · {label||'请配置'}</span><ChevronDown size={16}/>
-        </button>:models.length?<ModelPicker id="cv-model" aria-label="代码视频模型" value={model} disabled={blocked}
-          options={models.map(m=>({value:m.id,label:m.label}))} onChange={service.select}/>:
-          service.loading?<small role="status">正在读取模型…</small>:
-            <button type="button" className="cv-link" onClick={service.reload}>模型读取失败，点击重试</button>}
+        <CreationModelMenu id="cv-model" label="代码视频模型" model={model} disabled={blocked}
+          options={models.map(m=>({value:m.id,label:m.label}))} onModel={service.select}
+          custom={custom?{label,open:()=>service.setSettings(true)}:null}
+          efforts={efforts.length>1?efforts:null} effort={effort} onEffort={effort=>patch({effort})}
+          plan={plan} setPlan={setPlan}/>
+        {!custom&&!models.length&&(service.loading?<small role="status">正在读取模型…</small>:
+          <button type="button" className="cv-link" onClick={service.reload}>模型读取失败，点击重试</button>)}
         {!custom&&models.length>0&&!configured&&<small role="status">原模型暂不可用，请重新选择。</small>}
       </div>
-      {!custom&&efforts.length>1&&<div className="cv-flex cv-effort"><label htmlFor="cv-effort">思考强度</label>
-        <select id="cv-effort" title={effortHint} value={effort} onChange={e=>patch({effort:e.target.value})}>
-          {efforts.map(v=><option key={v} value={v}>{effortLabels[v]}</option>)}
-        </select>
-      </div>}
-      <PersistentMode value={plan} onChange={setPlan} disabled={blocked} custom={custom}/>
       {plan&&<small>每版试绘 6 帧，达标后自动结束。
         {canReviewFrames(model,custom,images)?'复核时将抽帧拼图和诊断结果发送给当前模型。':'复核时仅附加诊断文字。'}
       </small>}

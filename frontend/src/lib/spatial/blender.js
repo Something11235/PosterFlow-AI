@@ -4,14 +4,17 @@ import {downloadBlob} from './projects.js';
 export const blenderDownload = 'https://www.blender.org/download/';
 export const blenderHistoryKey = (owner, id) => 'posterflow.blender.v1:' + owner + ':' + id;
 
-export async function downloadGlb({title, project},api) {
+export async function currentGlb({project},api) {
   if(project.mode==='three'){
     if(!api?.exportAsset)throw new Error('请先运行场景。');
-    return downloadBlob(title,'glb',await api.exportAsset('glb'));
+    return api.exportAsset('glb');
   }
   checkScene(project);
   const {exportModel} = await import('./stage.js');
-  downloadBlob(title, 'glb', await exportModel(project));
+  return exportModel(project);
+}
+export async function downloadGlb(draft,api){
+  return downloadBlob(draft.title,'glb',await currentGlb(draft,api));
 }
 
 const role = [

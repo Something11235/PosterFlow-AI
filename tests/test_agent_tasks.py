@@ -227,6 +227,7 @@ class Transitions(unittest.TestCase):
         for original, tool, model, payload in (
                 ("draft", "finalVideo", "seedance-2.5", {"draft_request_id": True}),
                 ("movie", "continueVideo", "gemini-omni-1.1-flash", {"continue_request_id": True, "task": "extend"}),
+                ("generate", "mjVariation", "midjourney-v9", {"mj_parent_request_id": True, "mj_action": "variation", "count": 4, "mj_index": 1}),
                 ("generate", "mjVariation", "midjourney-v8.2", {"mj_parent_request_id": True, "mj_action": "variation", "count": 4, "mj_index": 2})):
             parent = step(original, model=model, state="done")
             child = step(tool, model=model, allowUpload=True, deps=[parent["id"]])

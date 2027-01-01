@@ -16,13 +16,13 @@ class SeedanceFastTests(unittest.TestCase):
             with self.subTest(bad=bad),self.assertRaises(p.VideoError):p.normalized_video_parameters({'model':s.FAST_MODEL,'prompt':'fixture',**bad})
 
     def test_exact_twenty_percent_rates_and_video_only_reference_discount(self):
-        for resolution,price,reserve,usd in [('480p','4.5','7.5','.1992'),('720p','9.5','15.5','.428')]:
+        for resolution,price,reserve,usd in [('480p','4.5','5.5','.1992'),('720p','9.5','11.5','.428')]:
             body=s.normalized_parameters({'model':s.FAST_MODEL,'prompt':'fixture','resolution':resolution,'duration':5})
             q=s.estimate(body,[]);self.assertEqual(q['estimated'],Decimal(price));self.assertEqual(q['reserved'],Decimal(reserve));self.assertEqual(q['estimated_usd'],Decimal(usd));self.assertEqual(q['profile'],s.FAST_PROFILE)
         body=s.normalized_parameters({'model':s.FAST_MODEL,'prompt':'fixture','resolution':'480p'})
         video={'kind':'video','id':'v','width':854,'height':480,'duration_ms':3000}
         audio={'kind':'audio','id':'a','duration_ms':3000}
-        quote=s.estimate(body,[video,audio]);self.assertEqual(quote['estimated_usd'],Decimal('.18944'));self.assertEqual(quote['estimated'],Decimal('4.5'));self.assertEqual(quote['reserved'],Decimal('7'))
+        quote=s.estimate(body,[video,audio]);self.assertEqual(quote['estimated_usd'],Decimal('.18944'));self.assertEqual(quote['estimated'],Decimal('4.5'));self.assertEqual(quote['reserved'],Decimal('5.5'))
         self.assertEqual(s.PROFILE['markup'],'1.2');self.assertEqual(s.FAST_PROFILE['markup'],'1.2')
         self.assertEqual(s.cost_credits(Decimal('.33')),Decimal('7.5'))
 

@@ -18,11 +18,11 @@ class Seedance25Tests(unittest.TestCase):
     def test_flash_gold_rates_auto_reservation_and_reference_seconds(self):
         refs=[video(duration_ms=3250),audio(duration_ms=5000)]
         cases=[
-            ('480p',5,[],'.06312','.3156',7,11.5),
-            ('720p',5,[],'.14192','.7096',16,25.5),
-            ('480p',5,refs,'.0384','.3168',7.5,11.5),
-            ('720p',5,refs,'.0864','.7128',16,25.5),
-            ('720p',-1,refs,'.0864','2.8728',64,102),
+            ('480p',5,[],'.06312','.3156',7,8.5),
+            ('720p',5,[],'.14192','.7096',16,19.5),
+            ('480p',5,refs,'.0384','.3168',7.5,9),
+            ('720p',5,refs,'.0864','.7128',16,19.5),
+            ('720p',-1,refs,'.0864','2.8728',64,77),
         ]
         for resolution,duration,media,rate,usd,estimated,reserved in cases:
             with self.subTest(resolution=resolution,duration=duration,media=bool(media)):
@@ -37,9 +37,9 @@ class Seedance25Tests(unittest.TestCase):
         body=s.normalized_parameters({'model':s.MODEL,'draft_request_id':'11111111-1111-4111-8111-111111111111'})
         source=draft_source(requested_duration=11,reference_duration_ms=22000)
         quote=s.estimate(body,[],source)
-        self.assertEqual((quote['reference_ms'],quote['estimated_usd'],quote['estimated'],quote['reserved']),(22000,Decimal('10.5336'),Decimal('233'),Decimal('373')))
+        self.assertEqual((quote['reference_ms'],quote['estimated_usd'],quote['estimated'],quote['reserved']),(22000,Decimal('10.5336'),Decimal('233'),Decimal('280')))
         auto=s.estimate(body,[],draft_source(requested_duration=-1,reference_duration_ms=22000))
-        self.assertEqual((auto['estimated'],auto['reserved']),(Decimal('367'),Decimal('587.5')))
+        self.assertEqual((auto['estimated'],auto['reserved']),(Decimal('367'),Decimal('440.5')))
         with self.assertRaises(p.VideoError):s.estimate(body,[video()],source)
 
     def test_draft_three_day_boundary_and_metadata_are_validated(self):
@@ -154,7 +154,7 @@ class Seedance25Tests(unittest.TestCase):
         automatic=s.normalized_parameters({'model':s.MODEL,'prompt':'替换人物，并修改字幕','duration':-1,'size':'adaptive','resolution':'480p'})
         self.assertEqual(s.validate_references([video(duration_ms=8000)],automatic),8000)
         quote=s.estimate(automatic,[video(duration_ms=8000)])
-        self.assertEqual((quote['estimated'],quote['reserved']),(Decimal('48.5'),Decimal('77.5')))
+        self.assertEqual((quote['estimated'],quote['reserved']),(Decimal('48.5'),Decimal('58.5')))
         self.assertEqual(automatic['omni_reference_task_type'],'auto')
         self.assertEqual(automatic['prompt'],'替换人物，并修改字幕')
         for invalid in [automatic|{'duration':8},automatic|{'size':'16:9'}]:
@@ -191,11 +191,11 @@ class Seedance25Tests(unittest.TestCase):
 
     def test_reservations_are_distinct_from_estimates_and_actual_settlement(self):
         body=s.normalized_parameters({'model':s.MODEL,'prompt':'clip','resolution':'480p','duration':5,'omni_reference_task_type':'reference'})
-        quote=s.estimate(body,[]);self.assertEqual((quote['estimated'],quote['reserved']),(Decimal('11'),Decimal('17')))
+        quote=s.estimate(body,[]);self.assertEqual((quote['estimated'],quote['reserved']),(Decimal('11'),Decimal('12.5')))
         self.assertEqual(s.estimate(body,[audio()])['estimated'],Decimal('11'))
-        self.assertEqual(s.estimate(body,[video(),audio()])['reserved'],Decimal('16.5'))
+        self.assertEqual(s.estimate(body,[video(),audio()])['reserved'],Decimal('13'))
         final=s.normalized_parameters({'model':s.MODEL,'draft_request_id':'11111111-1111-4111-8111-111111111111'})
-        quote=s.estimate(final,[],draft_source());self.assertEqual(quote['reference_ms'],0);self.assertEqual(quote['reserved'],95)
+        quote=s.estimate(final,[],draft_source());self.assertEqual(quote['reference_ms'],0);self.assertEqual(quote['reserved'],65.5)
 
     def test_draft_final_whitelist_and_task_constraints_are_not_mini_rules(self):
         draft=s.normalized_parameters({'model':s.MODEL,'prompt':'clip','draft':True});self.assertEqual(draft['resolution'],'480p')

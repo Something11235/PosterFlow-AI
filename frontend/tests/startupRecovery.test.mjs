@@ -6,7 +6,8 @@ import { runInNewContext } from 'node:vm';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const [startup, retryButton] = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), match => match[1]);
 
-function boot(storage = new Map()) {
+function boot(storage = new Map(), preferences) {
+  const meta = {};
   const dataset = {}, timers = new Map(), listeners = new Map();
   let reloads = 0;
   const events = {
@@ -15,7 +16,8 @@ function boot(storage = new Map()) {
   };
   const context = {
     window: events,
-    document: { documentElement: {dataset}, getElementById: () => events },
+    document: { documentElement: {dataset}, getElementById: () => events, querySelector: () => meta },
+    localStorage: preferences && {getItem: key => preferences.get(key)},
     sessionStorage: {getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)},
     location: {reload() { reloads++; }},
     setTimeout(fn, delay) { timers.set(delay,fn); return delay; },
@@ -24,12 +26,25 @@ function boot(storage = new Map()) {
   runInNewContext(startup, context);
   runInNewContext(retryButton, context);
   return {
+    dataset,meta,
     status: () => dataset.boot,
     reloads: () => reloads,
     fire: (name, target) => listeners.get(name)?.({target, payload: target, detail: target}),
     tick: ms => timers.get(ms)?.(),
   };
 }
+test('first paint uses the same Aurora default and legacy theme choices as the workspace', () => {
+  for(const [theme,old,backdrop,color] of [
+    [null,null,'aurora','#0d1a35'],['dark',null,'original','#090d14'],['light','aurora','original','#f1f5fa'],
+    ['aurora','original','aurora','#0d1a35'],[null,'original','original','#090d14'],['dark','aurora','aurora','#0d1a35'],
+  ]){
+    const page=boot(new Map(), new Map([['posterflow.theme.v1',theme],['posterflow.backdrop.v1',old]]));
+    assert.equal(page.dataset.backdrop,backdrop);
+    assert.equal(page.meta.content,color);
+  }
+  assert.equal(boot().dataset.backdrop,'aurora');
+});
+
 const entry = {tagName:'SCRIPT',type:'module',src:'/assets/main.js'};
 
 test('a failing lazy workspace retries once across successful shell mounts and keeps a recovery UI', () => {

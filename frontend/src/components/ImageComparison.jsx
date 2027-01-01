@@ -1,10 +1,12 @@
+import { reviewPromptCopies } from "./reviewPromptCopies.js";
+import { imagePromptFields, promptExcerpt, reviewFields } from "../lib/promptDelivery.js";
 import FeatureGuide from "./FeatureGuide.jsx";
 import NamedAssets from "./NamedAssets";
 import {numberProblem} from "../lib/namedReferences.js";
 import WebReference from "./WebReference";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronRight, Columns2, ImagePlus, LoaderCircle, Minus, Plus, RotateCcw, Star, X } from "lucide-react";
-import { isMidjourney, IMAGE_RATIOS, imagePickerOptions } from "../lib/provider";
+import { isMidjourney, MIDJOURNEY_V9, IMAGE_RATIOS, imagePickerOptions } from "../lib/provider";
 import { comparisonReferenceLimits, imageComparePlan } from "../lib/imageComparePlan";
 import { prepareReferenceBatch, referenceBatchFeedback, referenceFileKey, REFERENCE_FILE_ACCEPT, removeReferenceMentions } from "../lib/referenceSelection";
 import { pastedChatImages } from "../lib/chatImages";
@@ -25,7 +27,8 @@ const originChanged = "图片服务已变更，请用当前配置重新对比。
 const center = {scale:1, x:0, y:0};
 
 function Setup({limit,form, models, constraints, access, balance, onConfirm, onBack, onSetup, activeCount, previous}) {
-  const initial = previous?.draft ?? form;
+  // A new round starts from the complete draft. Retries use only the approved request.
+  const initial = previous?.original ?? form;
   const [draft, setDraft] = useState(() => initial);
   const [negativeText, setNegativeText] = useState(initial.negativePrompt);
   const promptRef = useRef(null), picker = useRef(null), pending = useRef(null);
@@ -36,18 +39,29 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
     const retained = previous?.jobs.map(job => job.model).filter(model => models.includes(model));
     return retained?.length ? retained : form.model ? [form.model] : [];
   });
-  const input = {...draft, ...constraints};
+  const needsReview = reviewFields(imagePromptFields(draft.prompt, draft.negativePrompt)).length > 0;
+  const input = {...draft, ...constraints, prompt:promptExcerpt(draft.prompt), negativePrompt:promptExcerpt(draft.negativePrompt)};
   const plan = imageComparePlan(input,selected);
   const platform = draft.billingMode === "platform";
   const outputCount = selected.reduce((total, id) => total + (isMidjourney(id) ? 4 : 1), 0);
   const short = platform && lowBalance(balance,plan.total);
   const conflict = plan.items.some(item => item.reason);
-  const issue = form.source !== draft.source ? originChanged : access || numberProblem(draft.prompt,draft.referenceFiles.length) || plan.reason || (short ? "积分不足，请减少模型数量或先补充积分。" : "");
+  const issue = form.source !== draft.source ? originChanged : access || (!needsReview && numberProblem(input.prompt,draft.referenceFiles.length)) || plan.reason || (short ? "积分不足，请减少模型数量或先补充积分。" : "");
   const patch = next => setDraft(old => ({...old,...next}));
   const enabled = !reading && !issue && selected.length >= 2 && selected.length <= 4 && !conflict;
   const files = draft.referenceFiles;
   const limits = comparisonReferenceLimits(selected);
   const full = files.length >= limits.limit;
+
+  async function confirmComparison() {
+    if (!enabled) return;
+    const copies = await reviewPromptCopies(imagePromptFields(draft.prompt, draft.negativePrompt));
+    if (!copies) return;
+    const reviewed = {...draft, ...copies};
+    const problem = numberProblem(reviewed.prompt, reviewed.referenceFiles.length);
+    if (problem) {setFeedback({warning:true,text:problem}); return;}
+    onConfirm(reviewed, imageComparePlan({...reviewed, ...constraints}, selected), draft);
+  }
 
   async function addReferences(incoming) {
     if (!incoming.length || pending.current) return;
@@ -83,7 +97,7 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
   function mention(index) {
     const field = promptRef.current;
     const tag = "@图" + (index + 1);
-    if (field.value.length - (field.selectionEnd-field.selectionStart) + tag.length > field.maxLength) {
+    if (field.maxLength >= 0 && field.value.length - (field.selectionEnd-field.selectionStart) + tag.length > field.maxLength) {
       setFeedback({warning:true,text:"提示词已达字数上限，请先删减后再插入引用。"});
       return;
     }
@@ -99,10 +113,11 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
       onDrop={e=>{if(e.dataTransfer.files.length){e.preventDefault();addReferences(Array.from(e.dataTransfer.files));}}}>
       <div className="ic-caption">
         <label htmlFor="ic-prompt">共用提示词</label>
-        <WebReference value={draft.prompt} onChange={prompt=>patch({prompt})} maxLength={6000} plain/>
+        <WebReference value={draft.prompt} onChange={prompt=>patch({prompt})} plain/>
         <span>{selected.some(isMidjourney) ? "Midjourney 每组 4 张，其余各 1 张" : "每个模型 1 张"}</span>
       </div>
-      <textarea ref={promptRef} id="ic-prompt" rows={2} maxLength={6000} placeholder="描述你想对比的画面" value={draft.prompt} onChange={e => patch({prompt:e.target.value})}/>
+      <textarea ref={promptRef} id="ic-prompt" aria-describedby={needsReview ? "ic-length-warning" : undefined} rows={2} placeholder="描述你想对比的画面" value={draft.prompt} onChange={e => patch({prompt:e.target.value})}/>
+      {needsReview && <small id="ic-length-warning" role="status">提示词超出单次发送长度，开始对比前可确认节选。原稿保留。</small>}
       <NamedAssets owner={form.source.owner} prompt={draft.prompt} field={promptRef} files={files} limits={limits} onChange={patch} disabled={reading}/>
       <div className="ic-refs" role="group" aria-label="共用参考图">
         <div className="ic-ref-controls">
@@ -128,9 +143,15 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
           <small role={feedback.warning ? "alert" : "status"} className={feedback.warning ? "ic-warn" : ""}>{feedback.text}</small>}
       </div>
       <div className="ic-settings">
-        {selected.some(isMidjourney) && <select aria-label="Midjourney 速度" value={draft.mjSettings?.mj_speed || "relax"}
+        {selected.includes(MIDJOURNEY_V9) && <>
+          <label><input type="checkbox" checked={!!draft.mjSettings?.mj_hd}
+            onChange={e=>patch({mjSettings:{...draft.mjSettings,mj_hd:e.target.checked}})}/>MJ 原生高清</label>
+          <label><input type="checkbox" checked={!!draft.mjSettings?.mj_thinking}
+            onChange={e=>patch({mjSettings:{...draft.mjSettings,mj_thinking:e.target.checked}})}/>V9 思考模式</label>
+        </>}
+        {selected.some(id => isMidjourney(id) && id !== MIDJOURNEY_V9) && <select aria-label="Midjourney 速度" value={draft.mjSettings?.mj_speed || "relax"}
           onChange={e=>patch({mjSettings:{...draft.mjSettings,mj_speed:e.target.value}})}>
-          <option value="relax">Relax 悠闲</option><option value="fast">Fast 快速</option>
+          <option value="relax">V8.2 / Niji 8 · Relax</option><option value="fast">V8.2 / Niji 8 · Fast</option>
         </select>}
         <select aria-label="对比清晰度" value={draft.resolution} onChange={e=>patch({resolution:e.target.value})}>
           {["1K","1.5K","2K","4K"].map(tier => <option key={tier}>{tier}</option>)}
@@ -158,7 +179,7 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
             <span className="ic-model"><strong>{item.label}</strong>
               {item.reason ? <small className="ic-warn">{item.reason}</small> : <small>{item.config}</small>}
             </span>
-            {!item.reason && <span className="ic-price">{cost(item.price)}</span>}
+            {!item.reason && <span className="ic-price">{platform && draft.outputFormat === "svg" && "预留 "}{cost(item.price)}</span>}
           </button>;
         })}
       </div>
@@ -172,7 +193,7 @@ function Setup({limit,form, models, constraints, access, balance, onConfirm, onB
       <div className="ic-actions">
         <button type="button" onClick={onBack}>{previous ? "返回结果" : "取消"}</button>
         {access ? <button type="button" className="ic-primary" onClick={onSetup}>{platform ? "登录" : "配置服务"}</button> :
-          <button type="button" className="ic-primary" disabled={!enabled} onClick={() => enabled && onConfirm(draft,plan)}>开始对比{enabled && " · " + outputCount + " 张"}</button>}
+          <button type="button" className="ic-primary" disabled={!enabled} onClick={confirmComparison}>开始对比{enabled && " · " + outputCount + " 张"}</button>}
       </div>
     </footer>
   </>;
@@ -338,10 +359,10 @@ export default function ImageComparison({limit,open,owner,form,configured,servic
     }
   },[rows,tasks,changed,access,batch,constraints,onSubmit,limit]);
 
-  function confirm(draft,plan) {
+  function confirm(draft,plan,original) {
     if (plan.reason || !editing) return;
     reserved.current.clear();
-    setBatch({draft,total:plan.total,jobs:plan.items.map(item=>({...item,id:createId()}))});
+    setBatch({draft,original,total:plan.total,jobs:plan.items.map(item=>({...item,id:createId()}))});
     setEditing(false);
   }
 

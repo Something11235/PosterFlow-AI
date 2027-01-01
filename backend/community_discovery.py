@@ -57,14 +57,14 @@ def validate_options(data, identifier, text, invalid, write=False):
             result["group"]=identifier(data.get("group"))
         return result
     action=data.get("action")
-    if action not in ("collection","theme","ungroup","follow","feature","membership","private"):
+    if action not in ("collection","theme","ungroup","follow","feature","membership","private","adult"):
         raise invalid("无效的广场操作。")
     result={"action":action}
-    if action in ("follow","feature","membership","private"):
+    if action in ("follow","feature","membership","private","adult"):
         result["post"]=identifier(data.get("post"))
     if action in ("membership","ungroup"):
         result["group"]=identifier(data.get("group"))
-    if action in ("follow","feature","membership"):
+    if action in ("follow","feature","membership","adult"):
         if type(data.get("active")) is not bool:raise invalid("请选择操作状态。")
         result["active"]=data["active"]
     if action in ("theme","collection"):
@@ -82,9 +82,9 @@ def validate_options(data, identifier, text, invalid, write=False):
 
 def curate(store,viewer,action,**options):
     if __package__:
-        from .community_store import CommunityError,missing,timestamp
+        from .community_store import CommunityError,encoded,missing,timestamp
     else:
-        from community_store import CommunityError,missing,timestamp
+        from community_store import CommunityError,encoded,missing,timestamp
     denied=CommunityError("COMMUNITY_FORBIDDEN","没有权限修改这项内容。",403)
     actor,now=viewer['id'],timestamp()
     with store.connect(write=True) as conn:
@@ -121,6 +121,16 @@ def curate(store,viewer,action,**options):
                 conn.execute("insert or ignore into community_follows values(?,?,?,?)",(actor,creator,viewer["name"],now))
             else:
                 conn.execute("delete from community_follows where follower=? and creator=?",(actor,creator))
+        elif action=="adult":
+            # BEGIN IMMEDIATE protects the lock check and the document update.
+            document=json.loads(row["document"])
+            if not viewer["can_moderate"] and (creator!=actor or document.get("adult_locked")):
+                raise denied
+            active=options["active"]
+            flags={"adult":active,"adult_locked":active and viewer["can_moderate"]}
+            document.update(flags)
+            conn.execute("update community_posts set document=? where id=?",(encoded(document),post))
+            return {"ok":True,**flags}
         elif action=="feature":
             if options["active"]:
                 conn.execute("insert or ignore into community_featured values(?,?)",(post,now))

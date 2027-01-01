@@ -46,9 +46,9 @@ function RecipeForm({ recipe, file, currentModel, resolution, imageService, onAp
     </button>
     <h3 className="mb-4 text-lg font-semibold">{recipe.title}</h3>
     <label className="block text-sm text-text-secondary">正面提示词
-      <textarea className={inputStyle} value={text} rows={5} maxLength={6000} onChange={e => setText(e.target.value)}/>
+      <textarea className={inputStyle} value={text} rows={5} onChange={e => setText(e.target.value)}/>
     </label>
-    <WebReference value={text} onChange={setText} maxLength={6000} plain/>
+    <WebReference value={text} onChange={setText} plain/>
     {recipe.hint && <p className="text-xs leading-5 text-text-muted">{recipe.hint}</p>}
     {imageService.billingMode === "platform" ?
       <div className="mt-3 text-sm text-text-secondary">图片模型
@@ -146,6 +146,7 @@ export default function ImageToolbox({ source, authHeaders, authenticated, onClo
     </header>
     <div ref={body} tabIndex={-1} className="max-h-[calc(92dvh-62px)] overflow-y-auto overscroll-contain outline-none">
       {analyzing ? <ImageAnalysis file={image?.file} references={source.files} currentPrompt={currentPrompt}
+        currentModel={options.currentModel} settings={options.analysisSettings}
         onApply={onUsePrompt} onClose={onClose} onBack={source.analysis ? null : goBack} />
         : failure ? <div role="alert" className="space-y-4 p-6 text-sm">
         <p>{failure}</p>

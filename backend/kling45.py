@@ -2,10 +2,12 @@
 from decimal import Decimal
 
 try:
+    from backend.video_reserve import video_estimate
     from backend.music_provider import safe_media_url
     from backend.seedance25 import cost_credits
     from backend.video_provider import KLING45 as MODEL, SIZES, VideoError, video_text
 except ModuleNotFoundError:
+    from video_reserve import video_estimate
     from music_provider import safe_media_url
     from seedance25 import cost_credits
     from video_provider import KLING45 as MODEL, SIZES, VideoError, video_text
@@ -55,8 +57,7 @@ def validate_references(refs, body):
 def estimate(body, refs):
     validate_references(refs, body)
     usd = body['duration'] * RATES[body['resolution']]
-    return {'estimated': cost_credits(usd), 'reserved': cost_credits(usd * Decimal('1.6')),
-            'estimated_usd': usd, 'reference_ms': 0, 'profile': PROFILE}
+    return video_estimate(MODEL, body['resolution'], body['duration'], 0, usd, PROFILE, cost_credits)
 
 
 def payload(body, refs, urls):

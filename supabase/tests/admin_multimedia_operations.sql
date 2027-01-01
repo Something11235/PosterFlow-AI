@@ -38,7 +38,7 @@ begin
  assert (v#>>'{video_metrics,unknown}')::int=1;
  assert (v#>>'{video_metrics,awaiting_balance}')::int=1;
  assert (v#>>'{video_metrics,awaiting_provider}')::int=1;
- assert (v#>>'{video_metrics,reserved}')::numeric=36.5;
+ assert (v#>>'{video_metrics,reserved}')::numeric=27.5;
  assert jsonb_array_length(v->'video_models')=2 and jsonb_array_length(v->'failure_counts')=2;
  assert not v::text like '%fixture.supabase%' and not v::text like '%history_prompt%';
  assert exists(select 1 from jsonb_array_elements(v->'video_jobs') j where j->>'billing_unit'='actual_cost');

@@ -17,8 +17,8 @@
   .pfsp-sidebar, .pfsp-sheet, .pfsp-header-actions button, .pfsp-files button { border-color:var(--sp-border); }
   .pfsp-demo-alert { box-shadow:0 0 0 2px var(--sp-panel); }
   .pfsp-save svg, .pfsp-draft-check .is-valid, .pfsp-vector label:nth-child(2) span { color:var(--color-success); }
-  .pfsp-header-actions button.pfsp-blender, .pfsp-warn { background:#fff4e8; border-color:#edcbae; color:#913e0b; }
-  .pfsp-header-actions button.pfsp-blender:hover:enabled { background:#ffe6ce; color:#803507; border-color:#da935d; }
+  .pfsp-workspaces button.pfsp-blender, .pfsp-warn { background:#fff4e8; border-color:#edcbae; color:#913e0b; }
+  .pfsp-workspaces button.pfsp-blender:hover:enabled { background:#ffe6ce; color:#803507; border-color:#da935d; }
   :is(.pfsp-header-actions,.pfsp-files,.pfsp-export,.pfsp-type-group) button:hover:enabled { background:var(--color-bg-hover); }
   .pfsp-tool:hover:enabled, .pfsp-tool[aria-pressed=true], .pfsp-angle:hover, .pfsp-segment button:hover {
     color:var(--sp-accent); background:var(--color-accent-dim);
@@ -69,8 +69,8 @@
   .pfsp-error, .pfsp-danger, .pfsp-vector label span, .pfsp-ext-html { color:var(--color-error); }
   .pfsp-draft-check .is-invalid, .pfsp-ext-js, .pfsp-stats span:nth-child(2) svg { color:var(--color-gold); }
   .pfsp-brightness input { accent-color:var(--sp-accent); }
-  .pfsp-sheet, .pfbl { box-shadow:var(--pf-shadow); }
-  .pfsp-sheet::backdrop, .pfbl::backdrop { background:var(--pf-overlay); }
+  .pfsp-sheet { box-shadow:var(--pf-shadow); }
+  .pfsp-sheet::backdrop { background:var(--pf-overlay); }
   .pfsp-ended { color:white; }
   .pfsp-file-list i, .pfsp-edit-dot { background:var(--color-gold); }
   .pfsp-file-bar { background:var(--sp-control); border-color:var(--color-border-default); }
@@ -99,13 +99,14 @@
     --bl-line:var(--color-border-subtle); --bl-muted:var(--color-text-muted); --bl-orange:#974310;
     color-scheme:light; color:var(--color-text-primary); background:var(--color-bg-secondary); border-color:var(--bl-line);
   }
-  .pfbl-top, .pfbl-tabs { background:var(--color-bg-tertiary); }
+  .pfsp-workspaces button.pfsp-blender[aria-pressed=true] {background:#a74910;color:white;border-color:#a74910;}
+  .pfbl-tabs { background:var(--color-bg-tertiary); }
   .pfbl-guide figure { color:white; }
   .pfbl-guide li::before { background:var(--color-accent-dim); color:var(--color-accent); }
   .pfbl-guide button, .pfbl .pfbl-welcome button {
     background:var(--color-bg-secondary); border-color:var(--color-border-default); color:var(--color-text-secondary);
   }
-  .pfbl-top button:hover, .pfbl-guide button:hover:enabled, .pfbl .pfbl-welcome button:hover {
+  .pfbl-guide button:hover:enabled, .pfbl .pfbl-welcome button:hover {
     color:var(--color-accent); background:var(--color-bg-hover);
   }
   .pfbl-guide a { color:white; }

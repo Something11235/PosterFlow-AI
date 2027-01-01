@@ -23,12 +23,12 @@ begin
  select balance into before_balance from public.credit_accounts where user_id=u;
  rid:=gen_random_uuid();r:=pg_temp.start_draft25(rid,p);assert (r->>'ok')::boolean,r::text;
  assert (r#>>'{job,requested_duration}')::integer=11 and (r#>>'{job,reference_duration_ms}')::integer=22000;
- assert (r#>>'{job,estimated_credits}')::numeric=233 and (r#>>'{job,reserved_credits}')::numeric=373,r::text;
+ assert (r#>>'{job,estimated_credits}')::numeric=233 and (r#>>'{job,reserved_credits}')::numeric=280,r::text;
  assert r#>>'{job,pricing_profile,markup}'='1.2' and r#>>'{job,pricing_profile,version}'='seedance25-draft3d-original-input-half-v3';
  assert r#>>'{job,reference_metadata}'='[]';
- assert (select balance from public.credit_accounts where user_id=u)=before_balance-373;
+ assert (select balance from public.credit_accounts where user_id=u)=before_balance-280;
  r:=pg_temp.start_draft25(rid,p);assert (r->>'existing')::boolean;
- assert (select balance from public.credit_accounts where user_id=u)=before_balance-373;
+ assert (select balance from public.credit_accounts where user_id=u)=before_balance-280;
  -- No recharging/repricing existing intents, even after their source expires.
  update public.video_jobs set created_at=statement_timestamp()-interval '4 days' where request_id=draft;
  r:=pg_temp.start_draft25(rid,p);assert (r->>'existing')::boolean;
@@ -60,18 +60,18 @@ begin
  -- Auto duration reserves output up to 30 seconds plus the ORIGINAL 22 seconds.
  update public.video_jobs set requested_duration=-1 where request_id=draft;
  rid:=gen_random_uuid();r:=pg_temp.start_draft25(rid,p);assert (r->>'ok')::boolean,r::text;
- assert (r#>>'{job,estimated_credits}')::numeric=367 and (r#>>'{job,reserved_credits}')::numeric=587.5;
+ assert (r#>>'{job,estimated_credits}')::numeric=367 and (r#>>'{job,reserved_credits}')::numeric=440.5;
  perform public.apply_seedance25_job(o,rid,'failed');
  -- Audio does not contribute input video seconds; no-input final prices stay unchanged.
  update public.video_jobs set requested_duration=5,reference_duration_ms=0 where request_id=draft;
  rid:=gen_random_uuid();r:=pg_temp.start_draft25(rid,p);
- assert (r#>>'{job,reserved_credits}')::numeric=95 and (r#>>'{job,estimated_credits}')::numeric=59.5;
+ assert (r#>>'{job,reserved_credits}')::numeric=65.5 and (r#>>'{job,estimated_credits}')::numeric=59.5;
  perform public.apply_seedance25_job(o,rid,'failed');
  -- Insufficient funds cannot create a free task or ledger entry.
  update public.video_jobs set requested_duration=11,reference_duration_ms=22000 where request_id=draft;
  update public.credit_accounts set balance=1 where user_id=u;
  select count(*) into before_jobs from public.video_jobs;select count(*) into before_ledger from public.credit_transactions;
- r:=pg_temp.start_draft25(gen_random_uuid(),p);assert r->>'code'='CREDITS_INSUFFICIENT' and (r->>'required')::numeric=373;
+ r:=pg_temp.start_draft25(gen_random_uuid(),p);assert r->>'code'='CREDITS_INSUFFICIENT' and (r->>'required')::numeric=280;
  assert (select count(*) from public.video_jobs)=before_jobs and (select count(*) from public.credit_transactions)=before_ledger;
  update public.credit_accounts set balance=before_balance where user_id=u;
  -- BYOK is owner-scoped and never changes website balances or ledger.
@@ -87,7 +87,7 @@ begin
  assert (select count(*) from public.credit_transactions)=before_ledger;
  -- Ordinary requests retain their original estimates and reservations.
  rid:=gen_random_uuid();r:=pg_temp.start_draft25(rid,params||'{"draft":false,"duration":5}');
- assert (r#>>'{job,estimated_credits}')::numeric=11 and (r#>>'{job,reserved_credits}')::numeric=17;
+ assert (r#>>'{job,estimated_credits}')::numeric=11 and (r#>>'{job,reserved_credits}')::numeric=12.5;
  perform public.apply_seedance25_job(o,rid,'failed');
  assert (select balance from public.credit_accounts where user_id=u)=before_balance;
  -- Asset review continues to reserve zero website credits.

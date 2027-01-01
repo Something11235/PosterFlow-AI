@@ -43,7 +43,7 @@ self.addEventListener("fetch", event => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === libraryPath || url.pathname.startsWith("/assets/") && !url.search) {
+  if (url.pathname === libraryPath || url.pathname === "/pwa/swift-32.png" || url.pathname === "/pwa/swift-180.png" || url.pathname.startsWith("/assets/") && !url.search) {
     event.respondWith((async () => {
       const online = await fetch(request).catch(() => null);
       if (online?.ok || online?.status === 304) return online;
@@ -55,6 +55,7 @@ self.addEventListener("fetch", event => {
 
   event.respondWith(fetch(request).catch(() => new Response(`<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090d14">
+<link rel="icon" type="image/png" sizes="32x32" href="/pwa/swift-32.png" />
 <title>连接中断 · PosterFlow AI</title>
 <style>
 :root{color-scheme:dark;font:16px/1.6 system-ui,sans-serif;background:#090d14;color:#f1f5f9}body{min-height:95vh;display:grid;place-items:center;margin:0;padding:0 24px}main{max-width:26rem}small{color:#91b8ff}h1{font-size:1.55rem;margin:.55rem 0}p{color:#a8b8ce}a{display:inline-block;border-radius:8px;background:#335fa7;color:white;padding:10px 18px;text-decoration:none}

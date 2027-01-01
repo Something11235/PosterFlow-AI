@@ -1,3 +1,4 @@
+import { combineSignals } from "./abortSignals.js";
 import { generationFetch } from "./generationQueue.js";
 import { clearProfile, readProfile, writeProfile } from './serviceProfiles.js';
 import { sha256 } from 'js-sha256';
@@ -267,7 +268,7 @@ export async function uploadSeedAudioReference(file,options={}) {
   let res;
   try {
     res=await fetch(url.href,{method:'PUT',headers,body:upload,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
-      signal:options.signal?AbortSignal.any([options.signal,timeout]):timeout});
+      signal:combineSignals(options.signal, timeout)});
   } catch(error) {
     if(options.signal?.aborted)throw error;
     throw new Error(timeout.aborted?'上传超时，请重试或使用公网素材链接。':'无法连接素材存储，请重试或使用公网素材链接。');

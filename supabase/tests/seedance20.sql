@@ -13,11 +13,11 @@ begin
  assert private.seedance20_charge(1)=22.5;
  assert private.seedance25_charge(0.48)=11; -- Existing 2.5 20% markup is unchanged.
  r:=public.begin_seedance20_job(o,u,rid,'platform','generate',repeat('a',64),p,'[]');
- assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=7.5 and (r#>>'{job,reserved_credits}')::numeric=12,r::text;
+ assert (r->>'ok')::boolean and (r#>>'{job,estimated_credits}')::numeric=7.5 and (r#>>'{job,reserved_credits}')::numeric=8.5,r::text;
  assert r#>>'{job,pricing_profile,markup}'='1.2';
- assert (r->>'balance')::numeric=988;
+ assert (r->>'balance')::numeric=991.5;
  r:=public.begin_seedance20_job(o,u,rid,'platform','generate',repeat('a',64),p,'[]');assert (r->>'existing')::boolean;
- assert (select balance from public.credit_accounts where user_id=u)=988;
+ assert (select balance from public.credit_accounts where user_id=u)=991.5;
  r:=public.begin_seedance20_job(o,u,rid,'platform','generate',repeat('b',64),p,'[]');assert r->>'code'='VIDEO_REQUEST_CONFLICT';
  r:=public.apply_seedance20_job('user-other',rid,'completed',null,null,'[]',.33);assert r->>'code'='VIDEO_NOT_FOUND';
  r:=public.apply_seedance20_job(o,rid,'submitted','task_standard_fixture_0001');
@@ -32,9 +32,9 @@ begin
  assert (select count(*) from public.credit_transactions where user_id=u)=before_tx;
  -- References use the lower video-input rate and add video seconds only.
  rid:=gen_random_uuid();r:=public.begin_seedance20_job(o,u,rid,'platform','generate',repeat('c',64),p,refs);
- assert (r#>>'{job,estimated_credits}')::numeric=7.5 and (r#>>'{job,reserved_credits}')::numeric=11.5,r::text;
+ assert (r#>>'{job,estimated_credits}')::numeric=7.5 and (r#>>'{job,reserved_credits}')::numeric=9,r::text;
  assert (r#>>'{job,reference_duration_ms}')::int=3000;
- before_balance:=(select balance+11.5 from public.credit_accounts where user_id=u);
+ before_balance:=(select balance+9 from public.credit_accounts where user_id=u);
  r:=public.apply_seedance20_job(o,rid,'failed',null,'VIDEO_REFERENCE_DURATION');
  assert (r->>'balance')::numeric=before_balance;
  before_tx:=(select count(*) from public.credit_transactions where user_id=u);
@@ -42,7 +42,7 @@ begin
  -- All documented output resolutions; upfront reserve is not the final charge.
  foreach p in array array[p||'{"resolution":"720p"}',p||'{"resolution":"1080p"}',p||'{"resolution":"4k"}'] loop
   rid:=gen_random_uuid();r:=public.begin_seedance20_job(o,u,rid,'platform','generate',repeat('d',64),p,'[]');assert (r->>'ok')::boolean,r::text;
-  assert (r#>>'{job,reserved_credits}')::numeric=case p->>'resolution' when '720p' then 25.5 when '1080p' then 63 else 128 end;
+  assert (r#>>'{job,reserved_credits}')::numeric=case p->>'resolution' when '720p' then 18 when '1080p' then 43.5 else 128 end;
   r:=public.apply_seedance20_job(o,rid,'failed');
  end loop;
  p:=p||'{"resolution":"480p"}';
@@ -50,9 +50,9 @@ begin
  rid:=gen_random_uuid();r:=public.begin_seedance20_job(o,u,rid,'platform','generate',repeat('e',64),p,'[]');
  update public.credit_accounts set balance=0 where user_id=u;
  r:=public.apply_seedance20_job(o,rid,'completed',null,null,'[]',1);assert r#>>'{job,billing_status}'='awaiting_balance';
- assert (r#>>'{job,charged_credits}')::numeric=0 and (r->>'required_credits')::numeric=10.5;
+ assert (r#>>'{job,charged_credits}')::numeric=0 and (r->>'required_credits')::numeric=14;
  r:=public.begin_seedance20_job(o,u,gen_random_uuid(),'platform','generate',repeat('f',64),p,'[]');assert r->>'code'='VIDEO_UNSETTLED_BALANCE';
- update public.credit_accounts set balance=10.5 where user_id=u;
+ update public.credit_accounts set balance=14 where user_id=u;
  r:=public.apply_seedance20_job(o,rid,'completed',null,null,'[]',.1); -- Stored actual cost stays 1 USD.
  assert r#>>'{job,billing_status}'='settled' and (r#>>'{job,charged_credits}')::numeric=22.5,r::text;
  assert (select balance from public.credit_accounts where user_id=u)=0;

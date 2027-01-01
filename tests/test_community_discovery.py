@@ -26,6 +26,112 @@ class DiscoverTests(unittest.TestCase):
         self.assertEqual(response.status_code,200,response.json)
         self.assertNotIn("demo-",str(response.json))
         return response.json
+
+    def test_adult_label_publishing_and_retries(self):
+        for malformed in (1, 'true', None):
+            item=base.payload(content='山间',adult=malformed)
+            self.assertEqual(self.author.post(B+'/posts',json=item).status_code,400)
+        item=base.payload(content='山间')
+        for field in ('adult_locked','can_moderate'):
+            self.assertEqual(self.author.post(B+'/posts',json={**item,field:True}).status_code,400)
+        prior=self.author.post(B+'/posts',json=item).json['post']
+        self.assertIs(prior['adult'],False)
+        self.assertIs(prior['adult_locked'],False)
+        self.assertEqual(self.author.post(B+'/posts',json={**item,'adult':False}).status_code,200)
+        self.assertEqual(self.author.post(B+'/posts',json={**item,'adult':True}).status_code,409)
+        data=base.payload(content='夜色',adult=True)
+        post=self.author.post(B+'/posts',json=data).json['post']
+        self.assertIs(post['adult'],True)
+        self.assertIs(post['adult_locked'],False)
+        self.curate(self.author,'adult',post=post['id'],active=False)
+        self.assertIs(self.author.post(B+'/posts',json=data).json['post']['adult'],False)
+        self.curate(self.author,'adult',post=post['id'],active=True)
+        saved=self.make_app().test_client().get(B+'/posts/'+post['id']).json['post']
+        self.assertEqual(saved,dict(post,is_mine=False))
+
+    def test_adult_flag_is_post_metadata_for_every_category(self):
+        examples=[base.payload(kind,source_id=str(uuid.uuid4())) for kind in ('image','music','video')]
+        examples.extend([
+            base.payload('prompt',content='海上日出'),
+            base.payload('character',content=base.CARD,attribution=base.RIGHTS),
+            base.payload('worldbook',content=base.BOOK,attribution=base.RIGHTS),
+            base.payload('game',content=base.GAME,cover=base.jpeg()),
+            base.payload('3d',content=base.SCENE,cover=base.jpeg()),
+            base.payload('workflow',content={'format':'posterflow-workflow-1',
+                'nodes':[dict(type='prompt',x=0,y=0,text='海面'),dict(type='image',x=300,y=0)],
+                'edges':[[0,1]]}),
+        ])
+        for sample in examples:
+            with self.subTest(kind=sample['kind']):
+                original=base.routes.publication(sample)
+                self.assertEqual(base.routes.publication({**sample,'adult':True}),dict(original,adult=True))
+                self.assertEqual(base.routes.publication({**sample,'adult':False}),original)
+
+    def test_adult_feed_filters_before_pagination(self):
+        a,b=self.prepare()
+        self.curate(self.author,'adult',post=a,active=True)
+        self.curate(self.admin,'adult',post=b,active=True)
+        self.reader.put(B+'/posts/'+a+'/save',json={'active':True})
+        self.reader.post(B+'/posts',json=base.payload(content='无标签'))
+
+        def page(client=self.guest,**params):
+            response=client.get(B+'/posts',query_string={'sort':'adult',**params})
+            self.assertEqual(response.status_code,200,response.json)
+            return [row['id'] for row in response.json['posts']],response.json['has_more']
+
+        self.assertEqual(len(self.guest.get(B+'/posts').json['posts']),3)
+        self.assertEqual(page(limit=1),([b],True))
+        self.assertEqual(page(offset=1,limit=1),([a],False))
+        self.assertEqual(page(kind='prompt',q='海边'),([b,a],False))
+        self.assertEqual(page(kind='video'),([],False))
+        self.assertEqual(page(q='无匹配'),([],False))
+        self.assertEqual(page(self.reader,scope='saved'),([a],False))
+        self.assertEqual(page(self.reader,scope='mine'),([b],False))
+        self.admin.post(B+'/moderation/post/'+a,json={'hidden':True,'reason':'检查'})
+        self.assertEqual(page(),([b],False))
+        self.reader.delete(B+'/posts/'+b)
+        self.assertEqual(page(),([],False))
+
+    def test_adult_label_admin_lock_permissions_and_feeds(self):
+        post,_=self.prepare()
+        path=B+'/posts/'+post
+        self.curate(self.guest,'adult',401,post=post,active=True)
+        self.curate(self.reader,'adult',403,post=post,active=True)
+        self.curate(self.reader,'adult',400,post=post,active=True,admin=True)
+        self.curate(self.admin,'adult',400,post=post,active='false')
+        self.curate(self.admin,'adult',400,post=post)
+        self.curate(self.author,'adult',post=post,active=True)
+        for _ in range(2):
+            self.assertEqual(self.curate(self.admin,'adult',post=post,active=True),
+                             dict(ok=True,adult=True,adult_locked=True))
+        for active in (False,True):
+            self.curate(self.author,'adult',403,post=post,active=active)
+        self.curate(self.admin,'feature',post=post,active=True)
+        self.curate(self.reader,'follow',post=post,active=True)
+        self.reader.put(path+'/save',json={'active':True})
+        for posts in (self.feed('featured')['posts'],self.feed('following')['posts'],
+                      self.feed('rank')['posts'],self.feed('author',post=post)['posts'],
+                      self.guest.get(B+'/posts?q=海边').json['posts'],
+                      self.reader.get(B+'/posts?scope=saved').json['posts'],
+                      [self.guest.get(path).json['post']]):
+            row=next(p for p in posts if p['id']==post)
+            self.assertIs(row['adult'],True)
+            self.assertIs(row['adult_locked'],True)
+        manage=B+'/moderation/post/'+post
+        self.admin.post(manage,json={'hidden':True,'reason':'检查'})
+        self.curate(self.admin,'adult',404,post=post,active=False)
+        hidden=self.admin.get(B+'/moderation').json['items'][0]
+        self.assertIs(hidden['adult'],True)
+        self.assertIs(hidden['adult_locked'],True)
+        self.assertNotIn('document',hidden)
+        self.admin.post(manage,json={'hidden':False})
+        self.assertEqual(self.curate(self.admin,'adult',post=post,active=False),
+                         dict(ok=True,adult=False,adult_locked=False))
+        self.curate(self.author,'adult',post=post,active=True)
+        self.curate(self.author,'private',post=post)
+        self.assertIs(self.feed('private',self.author)['posts'][0]['adult'],True)
+        self.curate(self.admin,'adult',404,post=post,active=True)
+
     def test_theme_membership_private_and_moderation(self):
         a,b=self.prepare()
         when=(datetime.now(timezone.utc)+timedelta(days=1)).isoformat()

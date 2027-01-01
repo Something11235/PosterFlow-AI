@@ -20,7 +20,7 @@ begin
  assert public.begin_kling45_job(owner,u,rid,'platform','generate',fp,base,frames-0)->>'code'='VIDEO_REFERENCE_INVALID';
  assert public.begin_kling45_job(owner,u,rid,'platform','generate',fp,base||'{"resolution":"720p"}','[]')->>'code'='INVALID_VIDEO_INPUT';
  result:=public.begin_kling45_job(owner,u,rid,'platform','generate',fp,base,frames);
- assert (result#>>'{job,estimated_credits}')::numeric=22 and (result#>>'{job,reserved_credits}')::numeric=35.5,result::text;
+ assert (result#>>'{job,estimated_credits}')::numeric=22 and (result#>>'{job,reserved_credits}')::numeric=24.5,result::text;
  assert public.begin_kling45_job(owner,u,rid,'platform','generate',fp,base,frames)->>'existing'='true';
  perform public.apply_kling45_job(owner,rid,'submitted','task_kling45_one');
  result:=public.apply_kling45_job(owner,rid,'completed');
@@ -30,7 +30,7 @@ begin
  perform public.apply_kling45_job(owner,rid,'completed',p_cost_usd=>0.99265);
  rid:=gen_random_uuid();
  result:=public.begin_kling45_job(owner,u,rid,'platform','generate',fp,base||'{"resolution":"480p"}','[]');
- assert (result#>>'{job,estimated_credits}')::numeric=6 and (result#>>'{job,reserved_credits}')::numeric=9.5,result::text;
+ assert (result#>>'{job,estimated_credits}')::numeric=6 and (result#>>'{job,reserved_credits}')::numeric=7,result::text;
  perform public.apply_kling45_job(owner,rid,'failed');
  perform public.apply_kling45_job(owner,rid,'failed');
  rid:=gen_random_uuid();

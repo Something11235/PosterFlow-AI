@@ -3,8 +3,10 @@ import { BookOpen, ChevronDown, CircleHelp, FolderOpen, GitBranch, Hand, List, M
 import CreationCanvasCard from "./CreationCanvasCard";
 import CreationCanvasNodeMenu from "./CreationCanvasNodeMenu";
 import CanvasContextMenu, { CanvasNodeChoices } from "./CanvasContextMenu";
-import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, canvasNodeBox, canvasNodeAtPoint, resizeCanvasNode, connectionPath, incomingNodes, isCanvasAudioNode, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
+import { CANVAS_NODE_TYPES, NODE_HEIGHT, NODE_WIDTH, canvasNodeBox, canvasNodeAtPoint, placeCanvasNode, resizeCanvasNode, connectionPath, incomingNodes, isCanvasAudioNode, needsFrameUpdate, newCanvasNode } from "./creationCanvasLayout";
 import "./creationCanvasDrag.css";
+import { referenceLayout } from "../lib/canvasReferenceOrder.js";
+import { ReferenceDialog } from "./CanvasReferenceOrder";
 
 const scaleInRange = number => Math.max(0.32, Math.min(1.8, number));
 const interactive = "button,textarea,input,video,audio,a,label,select,summary,[contenteditable=true],[role=dialog],.cc-menu";
@@ -20,7 +22,7 @@ function frameView(nodes, width, height) {
   return { x: (width + inset - w * k) / 2 - left * k, y: (height - h * k) / 2 - top * k - 8, k };
 }
 
-export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTour, onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
+export default function CreationCanvasGraph({ extracting = {}, taskFocus, workspaceActions, onTour, onLibrary, project, owner, downloadScope, quote, onRun, onCancel, onUpload, onExtract, onNextShot, onOrderChange, onOpenAudio, onVideoAudio, onText, onAssist, onMove, onEdit, onConnect, onError, onModelChange, onParamChange }) {
   const board = useRef(null);
   const stage = useRef(null);
   const viewRef = useRef({ x: 50, y: 85, k: 1 });
@@ -31,6 +33,8 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
   const menuAnchor = useRef(null);
   const [selected, setSelected] = useState(null);
   const [source, setSource] = useState(null);
+  const [order, setOrder] = useState(null);
+  const [highlight, setHighlight] = useState(null);
   const [floating, setFloating] = useState(null);
   const [dragging, setDragging] = useState(null);
   const [help, setHelp] = useState(false);
@@ -256,8 +260,9 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
     gesture.current = null;
     touchMovedCanvas.current = !cancelled && drag.pointerType === "touch" && drag.moved && drag.kind !== "line";
     if (drag.kind === "line") {
-      const destination = !cancelled && drag.moved ? document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-input-port]") : null;
-      if (destination) { onConnect(drag.id, destination.dataset.inputPort); setSource(null); }
+      const destination = !cancelled && drag.moved ? document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-input-port],[data-reference-port]") : null;
+      if (destination?.dataset.referencePort) assignPicture(destination.dataset.referencePort, Number(destination.dataset.order), drag.id);
+      else if (destination) { onConnect(drag.id, destination.dataset.inputPort); setSource(null); }
       else if (cancelled || (!drag.moved && drag.was === drag.id)) setSource(null);
       setFloating(null);
     } else if (drag.kind === "node" || drag.kind === "resize") {
@@ -311,6 +316,32 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
     if (!source) { onError("先点源节点右侧的输出端口，再选目标节点的输入。"); return; }
     onConnect(source, id); setSource(null); setFloating(null);
   }
+  function reveal(node) {
+    const el = board.current;
+    if (!el) return;
+    if (list) {
+      requestAnimationFrame(() => el.querySelector('[data-node-id="'+CSS.escape(node.id)+'"]')?.scrollIntoView({block:"nearest"}));
+      return;
+    }
+    const {width,height} = canvasNodeBox(node);
+    const v = viewRef.current;
+    const shift = (start,extent,available) => start < 16 ? 16-start : Math.min(0,available-16-start-extent);
+    const x = v.x + shift(v.x+node.x*v.k,width*v.k,el.clientWidth);
+    const y = v.y + shift(v.y+node.y*v.k,height*v.k,el.clientHeight-26);
+    if (x !== v.x || y !== v.y) {
+      const next = {...v,x,y};
+      updateView(next);
+      return next;
+    }
+  }
+  async function branch(node, kind) {
+    const saved = await onNextShot(node,kind);
+    if (!saved || saved.id !== projectRef.current.id) return;
+    const next = saved.nodes.at(-1);
+    setSelected(next.id);
+    const viewport = reveal(next);
+    if (viewport) void onEdit(p => ({...p,viewport}));
+  }
   function add(type, point) {
     const el = board.current;
     const v = viewRef.current;
@@ -318,11 +349,11 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
     let y = el ? (el.clientHeight / 2 - v.y) / v.k - NODE_HEIGHT / 2 : 0;
     if (point && el) {
       ({x,y}=canvasNodeAtPoint(type,point,v,el.clientWidth,el.clientHeight));
-    } else {
-      while (project.nodes.some(n => Math.abs(n.x - x) < 40 && Math.abs(n.y - y) < 40)) { x += 48; y += 38; }
     }
-    const node = newCanvasNode(type, Math.round(x), Math.round(y));
-    void onEdit(p => ({ ...p, nodes: [...p.nodes, node] }));
+    const seed = newCanvasNode(type, Math.round(x), Math.round(y));
+    const node = point || !el ? seed : placeCanvasNode(project.nodes,seed,v,el.clientWidth,el.clientHeight);
+    const viewport = reveal(node);
+    void onEdit(p => ({ ...p, nodes: [...p.nodes, node], ...(viewport && {viewport}) }));
     if (isCanvasAudioNode(node)) onOpenAudio(node.id);
     setSelected(node.id); setMenu(""); setHelp(false);
   }
@@ -336,14 +367,41 @@ export default function CreationCanvasGraph({ taskFocus, workspaceActions, onTou
   const from = id => { const n = ports.get(id); return n && { x: n.x + n.width, y: n.y + n.height / 2 }; };
   const to = id => { const n = ports.get(id); return n && { x: n.x, y: n.y + n.height / 2 }; };
   const currentMenuNode = project.nodes.find(n => n.id === menu);
-  const cards = project.nodes.map(node => <CreationCanvasCard key={node.id} node={node} owner={owner} projectId={project.id}
+  const frameStatus = new Map(project.nodes.filter(n => n.type === "frame").map(n =>
+    [n.id, extracting[n.id] ? "正在提取尾帧…" : needsFrameUpdate(project, n) ? "请重新提取尾帧" : n.assetId || n.url ? "" : "等待提取尾帧"]));
+  const scope = {nodes:project.nodes, owner, projectId:project.id, frameStatus};
+  const orderTarget = order?.projectId === project.id && project.nodes.find(n => n.id === order.id && n.run?.status !== "pending");
+  const layoutFor = node => referenceLayout(quote(node),incomingNodes(project,node.id));
+  const dialogLayout = orderTarget && layoutFor(orderTarget);
+  function assignPicture(target, index, sourceId = source) {
+    const node = project.nodes.find(n => n.id === target);
+    const layout = node && layoutFor(node);
+    setSource(null); setFloating(null); setHighlight(null);
+    if (layout) void onOrderChange(target, {action:"assign",sourceId,index,stamp:layout.stamp}).catch(onError);
+  }
+  const receiving = project.nodes.find(n => n.id === selected && ["image","video"].includes(n.type));
+  const labels = new Map(receiving ? layoutFor(receiving)?.items.map(({node,label})=>[node.id,label]) : []);
+  const hints = new Map();
+  if (project.agentDraft) for (const shot of project.storyboard?.shots || []) {
+    if (project.edges.some(e => e.from === shot.imagePromptNodeId && e.to === shot.imageNodeId))
+      hints.set(shot.imagePromptNodeId, shot.description);
+    if (project.edges.some(e => e.from === shot.videoPromptNodeId && e.to === shot.videoNodeId))
+      hints.set(shot.videoPromptNodeId, [shot.description, shot.camera].filter(Boolean).join(" · "));
+  }
+  const cards = project.nodes.map(node => <CreationCanvasCard key={node.id} node={node} shotHint={hints.get(node.id)} owner={owner} projectId={project.id}
     position={ports.get(node.id)} selected={selected === node.id} connectSource={source} list={list} staleFrame={needsFrameUpdate(project,node)}
+    extracting={!!extracting[node.id]} frameStatus={frameStatus}
+    scope={scope} referenceLabel={labels.get(node.id)} highlighted={highlight === node.id} onHighlight={setHighlight} onAssign={assignPicture}
+    onOrder={initial => { setSource(null); setHighlight(null); setOrder({projectId:project.id,id:node.id,initial}); }}
+    onOrderChange={change => onOrderChange(node.id,change).catch(onError)}
     inputs={incomingNodes(project, node.id)} outgoing={project.edges.filter(e => e.from === node.id).length}
     quote={["image","video"].includes(node.type) ? quote(node) : null}
     onSelect={setSelected} onMenu={toggleNodeMenu} menuOpen={menu === node.id} onParamChange={onParamChange} onEdit={onEdit}
     onConnectStart={id => setSource(s => s === id ? null : id)} onConnectEnd={endConnection}
-    onRun={onRun} onCancel={onCancel} onUpload={onUpload} onExtract={onExtract} onNextShot={onNextShot} onOpenAudio={onOpenAudio} onVideoAudio={onVideoAudio} onText={onText} onAssist={onAssist} onModelChange={onModelChange} />);
+    onRun={onRun} onCancel={onCancel} onUpload={onUpload} onExtract={onExtract} onNextShot={branch} onOpenAudio={onOpenAudio} onVideoAudio={onVideoAudio} onText={onText} onAssist={onAssist} onModelChange={onModelChange} />);
   return <div className="cc-graph" data-layout={list ? "list" : "canvas"}>
+    {dialogLayout && <ReferenceDialog key={orderTarget.id} scope={scope} target={orderTarget} layout={dialogLayout}
+      initial={order.initial} onClose={() => setOrder(null)} onChange={(change,file)=>onOrderChange(orderTarget.id,change,file)}/>}
     <div className="cc-toolbar">
       <div className="cc-toolbar-set"><button className="cc-add" title="添加节点" aria-label="添加节点" aria-expanded={menu === "add"} onClick={() => { setMenu(menu === "add" ? "" : "add"); setHelp(false); }}><Plus size={16} /><span>添加节点</span><ChevronDown size={13} /></button>
         {!list && <div className="cc-dock">

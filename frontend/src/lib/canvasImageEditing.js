@@ -22,6 +22,13 @@ export function interactiveEditInstructions(target, annotations) {
   }).filter(Boolean).join("、");
 }
 
+export function canvasReferenceCount(model, workflow, selection) {
+  if (workflow === "frame") return 0;
+  const images = selection.imageCount ?? selection.images?.length ?? 0;
+  const preview = selection.annotationCount && canvasEditCapability(model).kind !== "region";
+  return images + (images && preview ? 1 : 0);
+}
+
 export function canvasReferenceError(model, imageCount, annotationCount, objects = []) {
   const { referenceLimit, kind } = canvasEditCapability(model);
   if (kind === "disabled") return "当前模型未确认支持局部编辑，已禁用无限画布，请切换模型。";

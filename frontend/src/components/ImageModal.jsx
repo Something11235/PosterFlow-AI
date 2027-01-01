@@ -1,10 +1,11 @@
+import { reviewPromptCopies } from "./reviewPromptCopies.js";
 import PromptAssistButton from "./PromptAssistButton";
 import React, { useCallback, useEffect, useState } from "react";
 import { Download, Loader2, RefreshCw, X } from "lucide-react";
 import { fetchImageBlob } from "../lib/client";
 import BackupImageDownload from "./BackupImageDownload";
 
-export default function ImageModal({ filename, onClose, onModify, onDownloadImage, isDownloading = false, authenticated = false, authHeaders }) {
+export default function ImageModal({ filename, onClose, onModify, editPrice, onDownloadImage, isDownloading = false, authenticated = false, authHeaders }) {
   const [modifyText, setModifyText] = useState("");
   const [assetUrl, setAssetUrl] = useState("");
   const [assetError, setAssetError] = useState("");
@@ -115,7 +116,7 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
                 <label htmlFor="modal-modify" className="text-sm font-medium text-text-secondary">
                   迭代修改
                 </label>
-                <PromptAssistButton value={modifyText} onApply={setModifyText} purpose="image" fieldLabel="图像迭代修改要求" maxLength={6000} />
+                <PromptAssistButton value={modifyText} onApply={setModifyText} purpose="image" fieldLabel="图像迭代修改要求" freePrompt />
               </div>
               <textarea
                 id="modal-modify"
@@ -128,8 +129,10 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
               <button
                 type="button"
                 disabled={!modifyText.trim()}
-                onClick={() => {
-                  onModify(modifyText, filename);
+                onClick={async () => {
+                  const copies = await reviewPromptCopies([{key:"prompt", label:"迭代提示词", value:modifyText}]);
+                  if (!copies) return;
+                  onModify(copies.prompt ?? modifyText, filename);
                   onClose();
                 }}
                 className={`mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition ${
@@ -139,7 +142,7 @@ export default function ImageModal({ filename, onClose, onModify, onDownloadImag
                 }`}
               >
                 <RefreshCw size={17} />
-                生成迭代版
+                生成迭代版{editPrice && " · " + editPrice}
               </button>
             </div>
           )}

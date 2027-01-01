@@ -21,8 +21,8 @@ test('Flash preserves its own model, supported options and history without sendi
 test('Flash estimates all four price tiers, 30s automatic output and independent reservation rounding',()=>{
   const values=defaultSeedance25(SEEDANCE25_FLASH);
   for(const [resolution,videoMs,expected,reserved] of [
-    ['480p',0,'7','11.5'],['480p',4000,'8','12.5'],
-    ['720p',0,'16','25.5'],['720p',4000,'17.5','28'],
+    ['480p',0,'7','8.5'],['480p',4000,'8','10'],
+    ['720p',0,'16','19.5'],['720p',4000,'17.5','21'],
   ]){
     const refs=[{kind:'audio',duration_ms:10000}];
     if(videoMs)refs.push({kind:'video',duration_ms:videoMs});
@@ -59,8 +59,8 @@ test('Flash enforces reference counts, frame roles, reference duration and file 
 test('final Seedance quote includes original input video and three-day source eligibility',()=>{
  const values={...defaultSeedance25(),workflow:'final',draft_request_id:'11111111-1111-4111-8111-111111111111'};
  const source=draftSource({requested_duration:11,reference_duration_ms:22000});
- const q=videoQuote(values,[],source);assert.equal(q.text,'233');assert.equal(q.reservedText,'373');assert.equal(q.referenceSeconds,22);
- const auto=videoQuote(values,[],{...source,requested_duration:-1});assert.equal(auto.text,'367');assert.equal(auto.reservedText,'587.5');
+ const q=videoQuote(values,[],source);assert.equal(q.text,'233');assert.equal(q.reservedText,'280');assert.equal(q.referenceSeconds,22);
+ const auto=videoQuote(values,[],{...source,requested_duration:-1});assert.equal(auto.text,'367');assert.equal(auto.reservedText,'440.5');
  const now=Date.now(),limit=now-SEEDANCE25_DRAFT_TTL_MS;
  assert.ok(seedance25DraftAvailable({...source,created_at:new Date(limit+1).toISOString()},now));
  assert.equal(seedance25DraftAvailable({...source,created_at:new Date(limit).toISOString()},now),false);
@@ -80,7 +80,7 @@ test('2.5 native auto with video uses compatible constraints and manual editing 
  assert.equal(videoReferenceInput(items,'unified','seedance-2.5',automatic).length,1);
  assert.equal(buildVideoParameters(automatic).duration,-1);
  assert.equal(videoQuote(automatic,items.map(i=>i.reference)).text,'48.5');
- assert.equal(videoQuote(automatic,items.map(i=>i.reference)).reservedText,'77.5');
+ assert.equal(videoQuote(automatic,items.map(i=>i.reference)).reservedText,'58.5');
  assert.throws(()=>videoReferenceInput([{...items[0],reference:{...items[0].reference,duration_ms:3000}}],'unified','seedance-2.5',automatic),/4–30/);
  assert.equal(videoReferenceInput(items,'unified','seedance-2.5',{...values,omni_reference_task_type:'reference'}).length,1);
  assert.throws(()=>videoReferenceInput(items,'unified','seedance-2.5',{...values,omni_reference_task_type:'edit'}),/自动时长/);
@@ -110,10 +110,10 @@ test('model order matches the roadmap and Mini, standard and 2.5 are available',
 });
 test('2.5 quote uses half-credit units with a separate reservation and excludes audio duration',()=>{
  const v={...defaultSeedance25(),prompt:'clip'};
- assert.equal(videoQuote(v).text,'11');assert.equal(videoQuote(v).reservedText,'17');
+ assert.equal(videoQuote(v).text,'11');assert.equal(videoQuote(v).reservedText,'12.5');
  assert.equal(videoQuote(v,[{kind:'audio',duration_ms:3000}]).text,'11');
- assert.equal(videoQuote(v,[{kind:'video',duration_ms:3000}]).reservedText,'16.5');
- assert.equal(videoQuote({...v,workflow:'final',draft_request_id:'11111111-1111-4111-8111-111111111111'},[{kind:'video',duration_ms:3000}],draftSource()).reservedText,'95');
+ assert.equal(videoQuote(v,[{kind:'video',duration_ms:3000}]).reservedText,'13');
+ assert.equal(videoQuote({...v,workflow:'final',draft_request_id:'11111111-1111-4111-8111-111111111111'},[{kind:'video',duration_ms:3000}],draftSource()).reservedText,'65.5');
 });
 test('draft final inherits fields and restores safely without resending the prompt or files',()=>{
  const values={...defaultSeedance25(),prompt:'clip',workflow:'final',resolution:'1080p',seed:'0',draft_request_id:'11111111-1111-4111-8111-111111111111',watermark:true,output_format:'mov',api_key:'secret'};

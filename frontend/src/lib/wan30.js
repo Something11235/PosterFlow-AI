@@ -33,6 +33,8 @@ export function validateWanReferences(refs,values={},requireContent=true){
 export function wan30Quote(values,refs=[],verified=true,rates){
   const body=buildWan30(values),ms=verified?validateWanReferences(refs,body,false):refs.filter(r=>r.kind==='video').reduce((s,r)=>s+r.duration_ms,0);
   const totalMs=body.duration===-1?30000:body.duration*1000+ms;
-  const estimate = videoCost(WAN30, rates, { tier: body.resolution.toUpperCase(), outputMs: totalMs });
+  const estimate = videoCost(WAN30, rates, {
+    tier: body.resolution.toUpperCase(), outputMs: totalMs - ms, referenceMs: ms, automatic: body.duration === -1,
+  });
   return { ...estimate, referenceSeconds: ms / 1000, generatedSeconds: (totalMs - ms) / 1000, automatic: body.duration === -1 };
 }

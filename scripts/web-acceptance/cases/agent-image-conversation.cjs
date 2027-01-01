@@ -1,0 +1,58 @@
+const {run,setup,assert}=require("./paid.cjs")
+const {product}=require("./agent.cjs")
+const {openPanel,models,dismiss}=require("./agent-toolbar.cjs")
+run(async browser=>{
+  const t=await setup(browser,1440),{p,btn,calls}=t
+  p.setDefaultTimeout(8500)
+  const compose=p.locator("#pa-goal:enabled")
+  const send=async text=>{await compose.fill(text);await compose.press("Enter")}
+  const images=()=>calls.filter(c=>c.headers["x-posterflow-agent"]&&c.method==="POST")
+  const chats=()=>calls.filter(c=>c.path==="/api/chat/messages").map(c=>c.body)
+  const turn=()=>p.locator(".pa-create article").last()
+  const full=async()=>{
+    const panel=await openPanel(p,"执行权限")
+    await btn("完全访问",panel).click()
+    await panel.waitFor({state:"hidden"})
+  }
+  try{
+    await t.go("agent")
+    await product(p)
+    await compose.waitFor()
+    await full()
+    const panel=await openPanel(p,models)
+    const effort=panel.getByLabel("思考强度",{exact:true})
+    const levels=await effort.locator("option").evaluateAll(nodes=>nodes.map(n=>n.value))
+    const level=levels.find(n=>!["auto","high"].includes(n))||"high"
+    await effort.selectOption(level)
+    await panel.getByRole("switch",{name:"持续模式"}).click()
+    await panel.getByLabel("持续模式积分上限").selectOption("1")
+    await dismiss(p,panel)
+    await send("帮我画一张头像，使用image")
+    await btn("GPT Image 2.6 Sunburst").click()
+    await turn().getByText(/你希望以什么为主体/).waitFor()
+    await turn().getByText(/已完成复核/).waitFor()
+    assert.equal(chats().length,2)
+    assert.equal(images().length,0)
+    assert.equal(chats()[0].reasoning_effort,level)
+    assert.equal(Number(chats()[0].persistent_budget),1)
+    await send("奶白色小猫钓星星，3:4 竖版")
+    await p.locator(".pa-art-files img").first().waitFor()
+    assert.equal(chats().length,4)
+    assert.equal(images().length,1)
+    assert.equal(images()[0].body.platform_model,"gpt-image-2.6-sunburst")
+    assert.equal(images()[0].body.size,"portrait_3_4")
+    assert.match(images()[0].body.prompt,/奶白色的猫咪/)
+    assert.doesNotMatch(images()[0].body.prompt,/生图描述|选择|模型|PF_OK/)
+    await send("不需要画图，先讲讲怎么用这个生图模型")
+    await p.locator(".pa-create article").nth(3).getByText(/已完成复核/).waitFor()
+    assert.equal(images().length,1)
+    await send("画一个漂亮的纸飞机，预算 0 积分")
+    await turn().getByText(/上限|没有提交/).waitFor()
+    assert.equal(images().length,1)
+    console.log("OK selective follow-up, model, reasoning, persistent, budget")
+  }catch(e){
+    console.log("FAIL",chats().length,images().length,(await p.locator(".pa-create").innerText().catch(()=>"")).slice(-670))
+    await t.snap("conversation-error")
+    throw e
+  }finally{await p.close()}
+})

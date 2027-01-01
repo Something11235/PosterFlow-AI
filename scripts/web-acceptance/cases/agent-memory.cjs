@@ -1,0 +1,50 @@
+const {run,setup,assert}=require("./paid.cjs")
+const {product}=require("./agent.cjs")
+run(async browser=>{
+  for(const width of [1440,390]){
+    const t=await setup(browser,width),{p,btn,calls}=t
+    p.setDefaultTimeout(6200)
+    const compose=p.locator("#pa-goal:enabled")
+    const send=async text=>{await compose.fill(text);await compose.press("Enter")}
+    const sent=()=>calls.filter(c=>c.headers["x-posterflow-agent"]&&c.method==="POST")
+    const chats=()=>calls.filter(c=>c.path==="/api/chat/messages"&&c.method==="POST")
+    const ready=async()=>{await compose.waitFor();await p.locator("#pa-chat-cost").filter({hasText:/Token/}).first().waitFor()}
+    const log=p.locator(".pa-thread .chat-log")
+    try{
+      await t.go("agent")
+      await product(p)
+      await ready()
+      await send("画一个蓝色陶瓷小象，背景是桃花，竖版3:4")
+      await btn("确认生成").click()
+      await log.locator(".pa-art-files img").waitFor()
+      const prompt=sent()[0].body.prompt
+      assert.ok(prompt)
+      await p.reload()
+      await ready()
+      await log.locator(".pa-art-files img").waitFor()
+      await send("你刚刚用的是什么样的提示词？")
+      await log.locator("article").nth(1).getByText(prompt,{exact:false}).last().waitFor()
+      assert.match(await log.locator("article").nth(1).innerText(),/GPT Image 2.6 Flare/)
+      assert.equal(chats().length,0)
+      assert.equal(sent().length,1)
+      await t.snap("recall")
+      await send("你判断这张图适合什么样的包装？")
+      await p.waitForFunction(()=>document.querySelectorAll(".chat-log article").length===3)
+      await compose.waitFor()
+      await log.locator("article").nth(2).locator(".pa-use-answer").first().waitFor()
+      assert.ok(JSON.stringify(chats()[0]?.body).includes(prompt))
+      assert.match(JSON.stringify(chats()[0].body),/已生成|制作完成|已完成/)
+      await send("把背景换成月球，加一顶红帽子")
+      await btn("确认生成").click()
+      await log.locator(".pa-art-files img").nth(1).waitFor()
+      assert.equal(sent()[1].body.reference_storage_paths.length,1)
+      await btn("新对话").click()
+      await send("你刚刚用的是什么样的提示词？")
+      await log.locator("article").first().waitFor()
+      await p.waitForTimeout(300)
+      assert.ok(!(await log.innerText()).includes(prompt))
+      assert.equal(sent().length,2)
+      console.log("OK",width,"receipt, exact prompt, history, edit and isolation")
+    }finally{await p.close()}
+  }
+})

@@ -4,6 +4,14 @@ import unicodedata
 from decimal import Decimal
 
 VERSION = 3
+# The tier ledger and its reconciliation RPCs remain v3. Only these models
+# require a new client quote when the amount changes.
+APIMART_VERSION = 4
+NANO3 = 'gemini-nano-banana-3'
+NANO_MODELS = frozenset({NANO3, 'gemini-nano-banana-2.1'})
+APIMART_REPRICED = NANO_MODELS | {'seedream-5-5', 'grok-imagine-image-2.0'}
+SVG_MAX = {'1K': Decimal('2.5'), '2K': Decimal('6')}
+SEEDREAM_SURCHARGE_FROM = {'1K': 5, '1.5K': 5, '2K': 7}
 GPT25 = frozenset({'gpt-image-2.5-flare', 'gpt-image-2.5-sunburst'})
 GPT26 = frozenset({'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'})
 TIERS = {**{model: ('1K', '2K', '4K') for model in GPT25 | GPT26},
@@ -31,15 +39,29 @@ def resolution(model, data):
     return value
 
 
-def unit_cost(model, tier, references=0):
+def unit_cost(model, tier, references=0, *, svg=False, version=APIMART_VERSION):
+    """Maximum per result. The database settles SVG from the provider receipt."""
     if model not in TIERS or tier not in TIERS[model]:
         raise ValueError('不支持的模型或分辨率。')
+    if svg:
+        if model != NANO3 or tier not in SVG_MAX:
+            raise ValueError('不支持的分层 SVG 档位。')
+        if version == APIMART_VERSION:
+            return SVG_MAX[tier]
     base = Decimal('2') if model == 'seedream-5-0-pro' else Decimal('1')
     rank = (1 if tier == '2K' else 0) if model in ('seedream-5-0-pro', 'seedream-5-5') else TIERS[model].index(tier)
     if references and model in GPT26:
         base += Decimal('0.5')
     if references and model == 'grok-imagine-image-2.0':
         base += Decimal('1')
+    if svg:  # Quote from a v3 browser, for the stale-price check only.
+        base += Decimal('0.5')
+    if version == APIMART_VERSION and (
+        (model == 'seedream-5-5' and references >= SEEDREAM_SURCHARGE_FROM[tier])
+        or (model == 'grok-imagine-image-2.0' and not references)
+        or (model in NANO_MODELS and tier == '4K')
+    ):
+        base += Decimal('0.5')
     return base + Decimal('0.5') * rank
 
 

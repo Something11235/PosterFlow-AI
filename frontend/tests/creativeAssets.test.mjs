@@ -2,10 +2,25 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {addVersion,assetFile,assetLink,copyToProject,fileLink} from "../src/lib/personalAssets.js";
 import {insertAsset,moveReference,numberProblem,activeMention} from "../src/lib/namedReferences.js";
-import {recipeData,recipeQuote,importRecipe} from "../src/lib/creativeRecipe.js";
+import {recipeData,recipeQuote,importRecipe,exportRecipe,RECIPE_FILE_BYTES} from "../src/lib/creativeRecipe.js";
 import {DEFAULT_PLATFORM_MODEL} from "../src/lib/provider.js";
 import {bindProjectLibraryAsset} from "../src/lib/canvasProjectLibrary.js";
 import {addStoryboardShots} from "../src/lib/creationCanvasStoryboard.js";
+test("long local recipes preserve both prompts across export/import without exposing credentials",()=>{
+  const prompt="起始"+"夜景🌠".repeat(34000)+"末尾";
+  const negativePrompt="多余文字".repeat(9000)+"不要签名";
+  const input={model:DEFAULT_PLATFORM_MODEL,billingMode:"platform",referenceFiles:[],
+    prompt,negativePrompt:negativePrompt+" https://example.test/private?token=xyz"};
+  const row=recipeData(input,"完整原稿");
+  assert.equal(row.prompt,prompt);
+  assert.equal(row.negativePrompt,negativePrompt+" [链接已移除]");
+  const transferred=importRecipe(exportRecipe(row));
+  assert.equal(transferred.prompt,prompt);
+  assert.equal(transferred.negativePrompt,row.negativePrompt);
+  assert.throws(()=>importRecipe("文".repeat(Math.ceil(RECIPE_FILE_BYTES/3))),/2 MB/);
+  assert.throws(()=>exportRecipe({...row,prompt:"字".repeat(Math.ceil(RECIPE_FILE_BYTES/3))}),/2 MB/);
+});
+
 const version=(id="v1")=>({id,sha256:"hash"+id,blob:new Blob([id],{type:"image/png"}),type:"image/png",createdAt:1});
 const data={title:"车站",category:"scene"}, item={id:"asset-1",...addVersion(null,data,version())};
 test("stable version pinned in project B, only third shot affected",()=>{

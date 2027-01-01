@@ -73,7 +73,7 @@ test("a selected ratio, format, resolution or negative prompt is not silently re
   assert.match(item(grok,{resolution:"4K"}).reason,/4K/);
   assert.match(item(seed,{outputFormat:"svg"}).reason,/SVG/);
   assert.match(item(gpt,{outputFormat:"gif"}).reason,/GIF/);
-  assert.equal(item(nano,{resolution:"2K",outputFormat:"svg"}).price,2);
+  assert.equal(item(nano,{resolution:"2K",outputFormat:"svg"}).price,6);
   assert.match(item(nano,{resolution:"4K",outputFormat:"svg"}).reason,/SVG/);
   assert.match(item(nano,{negativePrompt:"树木",negativeModel:nano}).reason,/负面提示词/);
 });
