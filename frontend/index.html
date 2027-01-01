@@ -57,6 +57,7 @@
         const retry = "posterflow.boot.retried";
         const chunkRetry = "posterflow.workspace.retried";
         const failedAssets = new WeakSet();
+        const publicPage = !location.hash && [...new URLSearchParams(location.search).keys()].every(key => key === "area");
         let untouched = true;
         // A lazy route can fail *after* React has mounted. Never auto-reload
         // once a person might be editing or running a task in this tab.
@@ -81,9 +82,12 @@
         }
         function scriptFailure(event) {
           const tag = event.target;
-          if (!active || tag?.tagName !== "SCRIPT" || tag.type !== "module" || !tag.src) return;
+          if (!active) return;
+          const entry = tag?.tagName === "SCRIPT" && tag.type === "module" && tag.src;
+          const style = tag?.tagName === "LINK" && tag.rel === "stylesheet" && tag.getAttribute("href")?.startsWith("/assets/");
+          if (!entry && !style) return;
           try {
-            if (!sessionStorage.getItem(retry)) {
+            if (untouched && publicPage && !sessionStorage.getItem(retry)) {
               sessionStorage.setItem(retry, "1");
               clear();
               page.dataset.boot = "loading";
@@ -103,7 +107,7 @@
         window.addEventListener("posterflow:render-failed", event => {
           clearTimeout(stable);
           failed();
-          if (!untouched || !failedAssets.has(event.detail)) return;
+          if (!publicPage || !untouched || !failedAssets.has(event.detail)) return;
           try {
             if (sessionStorage.getItem(chunkRetry)) return;
             sessionStorage.setItem(chunkRetry, "1");

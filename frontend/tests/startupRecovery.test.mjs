@@ -6,7 +6,7 @@ import { runInNewContext } from 'node:vm';
 const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const [startup, retryButton] = Array.from(html.matchAll(/<script>([\s\S]*?)<\/script>/g), match => match[1]);
 
-function boot(storage = new Map(), preferences) {
+function boot(storage = new Map(), preferences, search = "") {
   const meta = {};
   const dataset = {}, timers = new Map(), listeners = new Map();
   let reloads = 0;
@@ -19,7 +19,8 @@ function boot(storage = new Map(), preferences) {
     document: { documentElement: {dataset}, getElementById: () => events, querySelector: () => meta },
     localStorage: preferences && {getItem: key => preferences.get(key)},
     sessionStorage: {getItem: k => storage.get(k), setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k)},
-    location: {reload() { reloads++; }},
+    URLSearchParams,
+    location: {search, reload() { reloads++; }},
     setTimeout(fn, delay) { timers.set(delay,fn); return delay; },
     clearTimeout(id) { timers.delete(id); },
   };
@@ -127,4 +128,18 @@ test('blocked storage never causes an automatic reload loop', () => {
   page.fire('error',entry);
   assert.equal(page.status(),'failed');
   assert.equal(page.reloads(),0);
+});
+
+test('only retry an untouched public stylesheet failure, never an auth callback', () => {
+  const style = {tagName:'LINK', rel:'stylesheet', getAttribute: () => '/assets/main-12345678.css'};
+  const page = boot(new Map(), undefined, '?area=image');
+  page.fire('error', style);
+  assert.equal(page.reloads(), 1);
+  const edited = boot();
+  edited.fire('keydown');
+  edited.fire('error', style);
+  assert.equal(edited.reloads(), 0);
+  const callback = boot(new Map(), undefined, '?code=123');
+  callback.fire('error', entry);
+  assert.equal(callback.reloads(), 0);
 });

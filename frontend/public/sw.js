@@ -38,6 +38,31 @@ self.addEventListener("message", event => {
   event.waitUntil(preparation);
 });
 
+// Retry only public page and build resources, never API requests or downloads.
+async function openResource(request) {
+  const { signal } = request;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (signal.aborted) throw signal.reason;
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    signal.addEventListener("abort", cancel, { once: true });
+    // Keep a slow body download alive once headers have arrived.
+    const timer = setTimeout(cancel, attempt ? 9000 : 7000);
+    try {
+      const response = await fetch(request, { signal: controller.signal });
+      if (attempt === 1 || ![502, 503, 504].includes(response.status) ||
+          response.headers.has("Retry-After") || self.navigator.onLine === false) return response;
+      response.body?.cancel().catch(() => {});
+    } catch (error) {
+      if (attempt === 1 || signal.aborted || self.navigator.onLine === false) throw error;
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", cancel);
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+}
+
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
@@ -45,7 +70,8 @@ self.addEventListener("fetch", event => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === libraryPath || url.pathname === "/pwa/swift-32.png" || url.pathname === "/pwa/swift-180.png" || url.pathname.startsWith("/assets/") && !url.search) {
     event.respondWith((async () => {
-      const online = await fetch(request).catch(() => null);
+      const code = /^\/assets\/[^/]+-[\w-]{8}\.(js|css)$/.test(url.pathname) && !request.headers.has("range");
+      const online = await (code ? openResource(request) : fetch(request)).catch(() => null);
       if (online?.ok || online?.status === 304) return online;
       return await cachedAsset(url.pathname, [cacheName, ...await previousCaches()]) || online || Response.error();
     })());
@@ -53,7 +79,8 @@ self.addEventListener("fetch", event => {
   }
   if (request.mode !== "navigate" || url.pathname !== "/") return;
 
-  event.respondWith(fetch(request).catch(() => new Response(`<!doctype html>
+  const publicPage = !request.headers.has("range") && [...url.searchParams.keys()].every(key => key === "area");
+  event.respondWith((publicPage ? openResource(request) : fetch(request)).catch(() => new Response(`<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090d14">
 <link rel="icon" type="image/png" sizes="32x32" href="/pwa/swift-32.png" />
 <title>连接中断 · PosterFlow AI</title>

@@ -47,6 +47,33 @@ function deepSeekVocabulary() {
   };
 }
 
+// A single lost request can prevent the entry module from starting. Group
+// static imports only, keeping the standalone pages and lazy editors separate.
+const startupGroups = new Map();
+function startupGraph() {
+  return {
+    name: "posterflow-startup-graph",
+    apply: "build",
+    buildEnd(error) {
+      startupGroups.clear();
+      if (error) return;
+      for (const id of this.getModuleIds()) {
+        const entry = id.match(/[\\/]src[\\/](main|offlineLocalWorks|legal)\.jsx$/)?.[1];
+        if (!entry) continue;
+        const flag = { main: 1, offlineLocalWorks: 2, legal: 4 }[entry];
+        const queue = [id];
+        while (queue.length) {
+          const current = queue.pop();
+          const mask = startupGroups.get(current) || 0;
+          if (mask & flag) continue;
+          startupGroups.set(current, mask | flag);
+          queue.push(...(this.getModuleInfo(current)?.importedIds || []));
+        }
+      }
+    },
+  };
+}
+
 function offlineLibrary() {
   return {
     name: "posterflow-offline-library",
@@ -89,7 +116,7 @@ export default defineConfig({
       "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": '""',
     },
   } : {}),
-  plugins: [react(), tailwindcss(), offlineLibrary(), threeFrame(), deepSeekVocabulary()],
+  plugins: [react(), tailwindcss(), startupGraph(), offlineLibrary(), threeFrame(), deepSeekVocabulary()],
   worker: {format:"es", plugins: () => [deepSeekVocabulary()]},
   server: {
     fs: {allow:[fileURLToPath(new URL(".", import.meta.url)),fileURLToPath(new URL("../backend/token_data", import.meta.url)),
@@ -112,12 +139,16 @@ export default defineConfig({
         // Shared Lucide symbols otherwise become dozens of tiny HTTP requests per visit.
         codeSplitting: {
           groups: [
-            // Keep the entry button with image setup code. Load the editor only on demand.
-            { name: "provider", test: /[\\/](?:lib[\\/](?:provider|referenceImage|imageToolboxContext)\.js|components[\\/]ImageToolButton\.jsx)$/, includeDependenciesRecursively: false },
-            // Prompt reversal and writing share the same session and request client.
-            { name: "PromptAssistButton", test: /[\\/](?:lib[\\/](?:creationCanvasText|pptProject|promptAssistSession)\.js|components[\\/]PromptAssistButton\.jsx)$/, includeDependenciesRecursively: false },
-            // The order defaults read the badge catalog at startup. Keep them together to avoid a cycle between chunks.
-            { name: "modelBadges", test: /[\\/](?:lib[\\/](?:modelBadges|modelBadgeCatalog|modelOrder|studioCatalog|taskPolling|taskCenter|localCenter|mediaCenter)|components[\\/]studio[\\/]useMediaTasks)\.js$/, includeDependenciesRecursively: false },
+            {
+              name(id) {
+                const mask = startupGroups.get(id);
+                if (!(mask & 1) || !/\.[cm]?(?:[jt]sx?|css|json|svg|png)$/.test(id) || /[\\/]src[\\/](?:main|App)\.jsx$/.test(id)) return;
+                if (/[\\/]lib[\\/]supabase\.js$/.test(id)) return;
+                if (/[\\/]node_modules[\\/]/.test(id)) return mask === 1 ? undefined : "vendor-" + mask;
+                return "startup-" + mask;
+              },
+              includeDependenciesRecursively: false,
+            },
             { name: "icons", test: /[\\/]lucide-react[\\/]/, includeDependenciesRecursively: false },
           ],
         },
